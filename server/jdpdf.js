@@ -193,11 +193,33 @@ class Writer {
     const hasP = paragraphs && String(paragraphs).trim();
     const items = (bullets || []).map((b) => String(b).trim()).filter(Boolean);
     if (!hasP && !items.length) return;
+    this.heading(title);
+    this.bullets(items, hasP ? paragraphs : null);
+  }
+  // Long headings wrap; keep the heading with at least its first line of content.
+  heading(title, keep) {
     this.y += 26;
-    // keep the heading with at least its first line of content
-    this.ensure(19 * 1.3 + 8 + 26);
-    this.text(clean(title), BOX.x, this.y, 19, this.f.bold, C.ink, -0.01);
-    this.y += 19 * 1.3 + 8;
+    const tl = this.wrap(title, this.f.bold, 19, BOX.w, -0.01);
+    this.ensure(19 * 1.3 * tl.length + 8 + (keep || 26));
+    tl.forEach((ln) => { this.text(ln, BOX.x, this.y, 19, this.f.bold, C.ink, -0.01); this.y += 19 * 1.3; });
+    this.y += 8;
+  }
+  // A job in the Experience section: role in bold, then sector and period, then its bullet points.
+  job(e, first) {
+    const role = String(e.role || "").trim();
+    if (!role) return;
+    const sub = [e.sector, e.period].map((v) => String(v || "").trim()).filter(Boolean).join(" · ");
+    this.y += first ? 4 : 18;
+    const rl = this.wrap(role, this.f.bold, 16, BOX.w);
+    const sl = sub ? this.wrap(sub, this.f.regular, 14, BOX.w) : [];
+    this.ensure(rl.length * 22 + sl.length * 20 + 26);
+    rl.forEach((ln) => { this.text(ln, BOX.x, this.y, 16, this.f.bold, C.ink); this.y += 22; });
+    sl.forEach((ln) => { this.text(ln, BOX.x, this.y, 14, this.f.regular, C.soft); this.y += 20; });
+    this.y += 4;
+    this.bullets(lines(e.points).map((b) => String(b).trim()).filter(Boolean), null);
+  }
+  bullets(items, paragraphs) {
+    const hasP = paragraphs && String(paragraphs).trim();
     const lh = 16 * 1.6;
     if (hasP) {
       String(paragraphs).split(/\n\s*\n/).forEach((para, pi) => {
@@ -295,10 +317,11 @@ async function renderProfilePdf(t, opts) {
   w.section("Highlights", null, lines(p.highlights));
   w.section("Skills", lines(p.skills).join(" · "));
   w.section("Certifications", null, lines(p.certifications));
-  (p.experience || []).forEach((e, i) => {
-    const head = [e.role, e.sector].filter(Boolean).join(", ") + (e.period ? " (" + e.period + ")" : "");
-    w.section(i === 0 ? "Experience: " + head : head, null, lines(e.points));
-  });
+  const jobs = (p.experience || []).filter((e) => e && String(e.role || "").trim());
+  if (jobs.length) {
+    w.heading("Experience", 90);
+    jobs.forEach((e, i) => w.job(e, i === 0));
+  }
   w.section("Education", p.education);
   w.section("Working with Nimbl.ai", "Based in Latin America and working US hours as a normal day, as part of your extended workforce. Full CV and an introduction call on request.");
   return Buffer.from(await doc.save());
