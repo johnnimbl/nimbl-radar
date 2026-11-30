@@ -1,7 +1,7 @@
 // LinkedIn posts: drafts Claude writes each week (a scheduled task inserts them), which John edits,
 // copies into LinkedIn himself and marks as posted. The app never posts anything.
 const STATUSES = ["Draft", "Ready", "Posted", "Skipped"];
-const PILLARS = ["Market notes", "Making nearshore work", "Inside the screening", "Career notes", "Other"];
+const PILLARS = ["Market notes", "Making nearshore work", "Inside the screening", "Career notes", "Building with AI", "Other"];
 const FORMATS = ["Text", "Text + image", "PDF carousel", "Poll", "Video"];
 
 const str = (v, max) => String(v == null ? "" : v).slice(0, max);

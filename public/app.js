@@ -1879,7 +1879,7 @@
   var postUrlOpen = {};               // post id -> "Mark posted" form open
   var postAdd = null;                 // { date, hook } while adding an idea
   var postHistoryAll = false;
-  var POST_PILLARS = ["Market notes", "Making nearshore work", "Inside the screening", "Career notes", "Other"];
+  var POST_PILLARS = ["Market notes", "Making nearshore work", "Inside the screening", "Career notes", "Building with AI", "Other"];
   var POST_FORMATS = ["Text", "Text + image", "PDF carousel", "Poll", "Video"];
 
   function loadPosts() {
