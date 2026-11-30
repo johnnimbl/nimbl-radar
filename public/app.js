@@ -1526,6 +1526,203 @@
     '</section>';
   }
 
+  // ---- Reading pasted screening-call notes ----
+  // A plain rule-based reader (no AI in the app): it looks for the usual things John notes on a call
+  // and proposes values. Nothing is saved until he reviews them and presses Apply.
+  var CN_MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre";
+
+  // The sentence (or line) around the first match of `re`, so the reader judges each topic on its own words.
+  function cnAround(text, re) {
+    var m = re.exec(text);
+    if (!m) return null;
+    var start = Math.max(text.lastIndexOf("\n", m.index), text.lastIndexOf(". ", m.index), text.lastIndexOf("; ", m.index));
+    var endCandidates = [text.indexOf("\n", m.index), text.indexOf(". ", m.index), text.indexOf("; ", m.index)].filter(function (i) { return i !== -1; });
+    var end = endCandidates.length ? Math.min.apply(null, endCandidates) : text.length;
+    return text.slice(start === -1 ? 0 : start + 1, end).trim();
+  }
+  function cnQuote(s) { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > 90 ? s.slice(0, 87) + "…" : s; }
+
+  // Lines under a heading such as "Strengths:" until the next heading-like line or a blank line.
+  function cnBlock(text, headRe) {
+    var lines = text.split(/\r?\n/), out = [], on = false;
+    var anyHead = /^\s*[-*•]?\s*(strengths?|pros|positives|good|concerns?|cons|risks?|red flags?|watch[- ]outs?|gaps?|weaknesses|english|notice|rate|availability|interest|us hours|time ?zone|certs?|certifications?|next steps?|summary|notes?|rating|salary|location)\b[^:\n]{0,20}:/i;
+    lines.forEach(function (ln) {
+      var h = new RegExp("^\\s*[-*•]?\\s*(?:" + headRe + ")\\b[^:\\n]{0,20}:\\s*(.*)$", "i").exec(ln);
+      if (h) { on = true; if (h[1].trim()) out.push(h[1].trim()); return; }
+      if (on) {
+        if (!ln.trim() || anyHead.test(ln) || /^\s*[-*•]?\s*(rating|score|overall|next steps?)\b/i.test(ln)) { on = false; return; }
+        out.push(ln.replace(/^\s*[-*•]\s*/, "").trim());
+      }
+    });
+    return out.join("\n").trim();
+  }
+
+  function readCallNotes(raw) {
+    var text = String(raw || "").replace(/ /g, " ");
+    var low = text.toLowerCase();
+    var found = {};
+    function put(key, value, from) { if (value) found[key] = { value: value, from: cnQuote(from) }; }
+
+    var en = cnAround(text, /\b(english|ingl[eé]s)\b/i);
+    if (en) {
+      var e = en.toLowerCase();
+      if (/\b(c1|c2|fluent|native|bilingual|excellent|very good|very strong|flawless)\b/.test(e)) put("english", "Fluent / C1+", en);
+      else if (/\b(b1|intermediate|conversational|okay|ok|decent|average|so-so|needs work|improving)\b/.test(e)) put("english", "Conversational", en);
+      else if (/\b(a1|a2|basic|poor|weak|limited|struggl\w*)\b/.test(e)) put("english", "Basic", en);
+      else if (/\b(b2|good|professional|strong|solid|clear|comfortable|great)\b/.test(e)) put("english", "Professional", en);
+    }
+
+    var us = cnAround(text, /\b(us hours|u\.s\. hours|est|edt|cst|cdt|pst|pdt|eastern|central time|pacific|time ?zones?|overlap|horario)\b/i);
+    if (us) {
+      var u = us.toLowerCase();
+      if (/\b(partial|partly|some overlap|half|until \d|till \d|a few hours|limited)\b/.test(u)) put("usHours", "Partial overlap", us);
+      else if (/\b(can'?t|cannot|won'?t|not able|unable|no overlap|doesn'?t want|does not want)\b/.test(u)) put("usHours", "No", us);
+      else put("usHours", "Yes, full overlap", us);
+    }
+
+    var nt = /\b(?:notice(?: period)?|preaviso|aviso)\b[^.\n]{0,40}?(\d+\s*(?:-\s*\d+\s*)?(?:weeks?|wks?|days?|months?|semanas?|d[ií]as|mes(?:es)?))/i.exec(text) ||
+      /(\d+\s*(?:-\s*\d+\s*)?(?:weeks?|wks?|days?|months?))(?:'s?)?\s+notice/i.exec(text);
+    if (nt) put("notice", nt[1].replace(/\s+/g, " ").replace(/wks?/i, "weeks"), nt[0]);
+    else {
+      var im = /\b(available immediately|can start immediately|start immediately|immediate start|no notice|right away|asap)\b/i.exec(text);
+      if (im) put("notice", "None, can start now", im[0]);
+    }
+
+    var it = cnAround(text, /\b(not (?:actively )?looking|not interested|passive|happy where|happy in (?:his|her|their) current|actively looking|looking to move|wants to (?:move|leave|change)|ready to move|keen|very interested|really interested|interested|open to|would consider|right (?:role|opportunity))\b/i);
+    if (it) {
+      var i2 = it.toLowerCase();
+      if (/\b(not interested|not looking)\b/.test(i2) && !/not actively looking/.test(i2)) put("interest", "Not looking", it);
+      else if (/\b(passive|not actively looking|happy where|happy in)\b/.test(i2)) put("interest", "Passive", it);
+      else if (/\b(actively looking|looking to move|wants to (?:move|leave|change)|ready to move|keen|very interested|really interested)\b/.test(i2)) put("interest", "Actively looking", it);
+      else put("interest", "Open to the right role", it);
+    }
+
+    var ce = cnAround(text, /\b(certs?|certifications?|credentials?|trailhead)\b/i);
+    if (ce) {
+      var c = ce.toLowerCase();
+      var pending = /\b(not (?:yet )?verified|need(?:s)? to (?:verify|check)|to verify|to check|unverified|haven'?t checked|the (?:other|rest))\b/.test(c);
+      var done = /\b\d+\s+(?:verified|checked|confirmed)|(?:verified|checked|confirmed)\s+\d+|\b(some|most|partly|a few)\b[^.]*\b(verified|checked|confirmed)\b/.test(c);
+      if (pending && done) put("certsVerified", "Some verified", ce);
+      else if (pending) put("certsVerified", "Not verified yet", ce);
+      else if (done && /\b(some|most|partly|a few)\b/.test(c)) put("certsVerified", "Some verified", ce);
+      else if (/\b(verified|checked|confirmed|all good|valid)\b/.test(c)) put("certsVerified", "All verified", ce);
+      else if (/\b(no certs?|no certifications?|none)\b/.test(c)) put("certsVerified", "None claimed", ce);
+    }
+
+    var rt = /\b(?:rating|score|overall)\b[^0-9\n]{0,15}([1-5])(?:\s*(?:\/|out of)\s*5)?/i.exec(text) || /\b([1-5])\s*(?:\/|out of)\s*5\b/i.exec(text);
+    if (rt) put("rating", rt[1], rt[0]);
+
+    var st = cnBlock(text, "strengths?|pros|positives|good points|highlights");
+    if (st) put("strengths", st, st);
+    var co = cnBlock(text, "concerns?|cons|risks?|red flags?|watch[- ]outs?|weaknesses|gaps");
+    if (co) put("concerns", co, co);
+
+    var top = {};
+    var rate = /(?:US?\$|\$|usd\s*)\s?\d[\d,.]*\s*(?:k\b)?(?:\s*(?:\/|per|an|a)\s*(?:h(?:ou)?r|hour|month|mo|year|yr))?/i.exec(text) ||
+      /\b\d[\d,.]*\s*(?:usd|dollars)\s*(?:\/|per|an|a)\s*(?:h(?:ou)?r|hour|month|year)\b/i.exec(text);
+    if (rate) top.rate = { value: rate[0].replace(/\s+/g, " ").trim(), from: cnQuote(cnAround(text, new RegExp(rate[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))) || rate[0]) };
+    var av = new RegExp("\\b(?:available|availability|can start|could start|start(?:ing)?|free)\\b[^.\\n]{0,20}?\\b(?:from|in|on|by|early|mid|end of|late)?\\s*((?:early |mid[- ]|end of |late )?(?:" + CN_MONTHS + ")\\.?(?:\\s+\\d{4})?|immediately|now|asap|in \\d+\\s*weeks?)", "i").exec(text);
+    if (av) top.availability = { value: av[1].replace(/^\w/, function (x) { return x.toUpperCase(); }), from: cnQuote(av[0]) };
+    else if (found.notice && /now/.test(found.notice.value)) top.availability = { value: "Now", from: found.notice.from };
+
+    // "Check back in March" / "follow up in 3 weeks" -> the next check-in date.
+    var cb = new RegExp("\\b(?:check back|check in|follow(?:[- ])?up|call (?:him|her|them)? ?again|reconnect|touch base|speak again|ping (?:him|her|them))\\b[^.\\n]{0,15}?\\bin\\s+(\\d+)\\s*(weeks?|months?|days?)\\b|\\b(?:check back|check in|follow(?:[- ])?up|call (?:him|her|them)? ?again|reconnect|touch base|speak again|ping (?:him|her|them))\\b[^.\\n]{0,15}?\\b(?:in|on|early|mid|end of)\\s+(" + CN_MONTHS + ")\\b", "i").exec(text);
+    if (cb) {
+      var today = todayStr(), when = "";
+      if (cb[1]) when = addDays(today, parseInt(cb[1], 10) * (/^w/i.test(cb[2]) ? 7 : /^m/i.test(cb[2]) ? 30 : 1));
+      else {
+        var names = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+        var es = { ene: 0, feb: 1, mar: 2, abr: 3, may: 4, jun: 5, jul: 6, ago: 7, sep: 8, oct: 9, nov: 10, dic: 11 };
+        var key = cb[3].toLowerCase().slice(0, 3);
+        var mi = names.indexOf(key); if (mi === -1 && key in es) mi = es[key];
+        if (mi !== -1) {
+          var y = parseInt(today.slice(0, 4), 10), cur = parseInt(today.slice(5, 7), 10) - 1;
+          if (mi <= cur) y += 1;
+          when = y + "-" + pad2(mi + 1) + "-01";
+        }
+      }
+      if (when) top.nextCheckIn = { value: when, from: cnQuote(cb[0]) };
+    }
+    return { fields: found, top: top };
+  }
+
+  var callPaste = null;               // { tid, text, date, step: "paste" | "review", read, pick: { key: bool }, vet: bool }
+  var CN_LABELS = { english: "English", usHours: "US hours", notice: "Notice period", interest: "Interest", certsVerified: "Certifications",
+    rating: "Your rating", strengths: "Strengths", concerns: "Concerns", rate: "Rate", availability: "Available from", nextCheckIn: "Next check-in" };
+
+  // Each proposal: { key, where: "screening" | "top", value (what will be saved), shown, was, from }
+  function callProposals(t, read) {
+    var s = t.screening || {}, out = [];
+    Object.keys(read.fields).forEach(function (k) {
+      var f = read.fields[k], cur = s[k] || "", val = f.value;
+      if ((k === "strengths" || k === "concerns") && cur && cur.indexOf(val) === -1) val = cur + "\n" + val;
+      if (val === cur) return;
+      out.push({ key: k, where: "screening", value: val, shown: k === "rating" ? f.value + " out of 5" : f.value, was: k === "strengths" || k === "concerns" ? (cur ? "adds to what's there" : "") : cur, from: f.from });
+    });
+    Object.keys(read.top).forEach(function (k) {
+      var f = read.top[k], cur = t[k] || "";
+      if (f.value === cur) return;
+      out.push({ key: k, where: "top", value: f.value, shown: k === "nextCheckIn" ? fmtDate(f.value) : f.value, was: k === "nextCheckIn" ? (cur ? fmtDate(cur) : "") : cur, from: f.from });
+    });
+    var order = ["interest", "english", "usHours", "notice", "availability", "rate", "certsVerified", "rating", "strengths", "concerns", "nextCheckIn"];
+    return out.sort(function (a, b) { return order.indexOf(a.key) - order.indexOf(b.key); });
+  }
+
+  function renderCallPaste(t) {
+    var c = callPaste;
+    if (!c || c.tid !== t.id) {
+      return readOnly ? '' : '<div class="cn-open"><button type="button" class="btn btn-sm" data-action="cn-open" data-tid="' + t.id + '">Paste call notes</button>' +
+        '<span class="th-sub">Paste your notes from the screening call and Radar fills in what it can find.</span></div>';
+    }
+    if (c.step === "paste") {
+      return '<div class="cn-box">' +
+        '<label class="sc-f sc-wide"><span>Notes from the call</span><textarea rows="9" data-action="cn-text" placeholder="Paste your notes as they are: English, US hours, notice, rate, interest, certifications, strengths, concerns...">' + escapeHtml(c.text) + '</textarea></label>' +
+        '<div class="tl-row tl-end"><label class="tl-f"><span>Call date</span><input type="date" data-action="cn-date" value="' + escapeHtml(c.date) + '"></label>' +
+        '<div class="tl-btns"><button type="button" class="btn btn-sm" data-action="cn-cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-action="cn-read">Read notes</button></div></div>' +
+      '</div>';
+    }
+    var props = callProposals(t, c.read);
+    return '<div class="cn-box">' +
+      '<div class="cc-lbl">' + (props.length ? 'Found in your notes · untick anything that\'s wrong' : 'Nothing to fill in automatically') + '</div>' +
+      (props.length ? '<div class="cn-list">' + props.map(function (p) {
+        var on = c.pick[p.key] !== false;
+        return '<label class="cn-item' + (on ? '' : ' cn-off') + '"><input type="checkbox" data-action="cn-pick" data-key="' + p.key + '"' + (on ? ' checked' : '') + '>' +
+          '<span class="cn-main"><span class="cn-k">' + CN_LABELS[p.key] + '</span> <strong class="cn-v">' + escapeHtml(p.shown).replace(/\n/g, '<br>') + '</strong>' +
+            (p.was ? ' <span class="th-sub">(' + (p.was === "adds to what's there" ? p.was : 'was ' + escapeHtml(p.was)) + ')</span>' : '') +
+            (p.from && p.from !== p.shown.replace(/\s+/g, " ") ? '<span class="cn-from">“' + escapeHtml(p.from) + '”</span>' : '') + '</span></label>';
+      }).join("") + '</div>' : '<p class="th-sub">Radar couldn\'t pick out any fields. The notes still go on the timeline; fill the fields below by hand, or paste the notes into Claude for a full read.</p>') +
+      (t.stage === "Sourced" ? '<label class="cn-item"><input type="checkbox" data-action="cn-vet"' + (c.vet ? ' checked' : '') + '><span class="cn-main">Move ' + escapeHtml(talentFirst(t)) + ' to <strong>Vetted</strong></span></label>' : '') +
+      '<p class="th-sub">Your full notes are saved on the timeline as a call on ' + fmtDate(c.date) + '.</p>' +
+      '<div class="tl-row tl-end"><button type="button" class="btn-link" data-action="cn-back">← Edit the notes</button>' +
+        '<div class="tl-btns"><button type="button" class="btn btn-sm" data-action="cn-cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-action="cn-save">Save</button></div></div>' +
+    '</div>';
+  }
+
+  function saveCallPaste() {
+    var c = callPaste;
+    var t = c && findTalent(c.tid);
+    if (!t) return;
+    var props = callProposals(t, c.read).filter(function (p) { return c.pick[p.key] !== false; });
+    var s = {}; Object.keys(t.screening || {}).forEach(function (k) { s[k] = t.screening[k]; });
+    var body = {}, next = "";
+    props.forEach(function (p) {
+      if (p.where === "screening") s[p.key] = p.value;
+      else if (p.key === "nextCheckIn") next = p.value;
+      else body[p.key] = p.value;
+    });
+    s.callDate = c.date;
+    body.screening = s;
+    var stage = t.stage;
+    if (t.stage === "Sourced" && c.vet) { body.stage = "Vetted"; stage = "Vetted"; }
+    if (!next) next = addDays(c.date > todayStr() ? c.date : todayStr(), TALENT_CHECK_DAYS[stage] || 14);
+    var text = c.text.trim();
+    callPaste = null;
+    talentApi("PUT", "/api/talent/" + encodeURIComponent(t.id), body).then(function (res) {
+      if (!res) return;
+      return talentApi("POST", "/api/talent/" + encodeURIComponent(t.id) + "/activities", { type: "Call", direction: "Outbound", date: c.date, summary: "Screening call notes\n\n" + text, nextCheckIn: next });
+    }).then(function (res) { if (res) toast("Screening saved" + (props.length ? " with " + props.length + " field" + (props.length === 1 ? "" : "s") + " filled in" : "") + ". Notes are on the timeline."); });
+  }
+
   function renderScreening(t) {
     var s = t.screening || {};
     var d = readOnly ? " disabled" : "";
@@ -1534,7 +1731,7 @@
         SCREEN_OPTS[key].map(function (o) { return '<option' + (s[key] === o ? ' selected' : '') + '>' + escapeHtml(o) + '</option>'; }).join("") + '</select></label>';
     }
     var rating = parseInt(s.rating || "0", 10);
-    return '<section class="panel tp-panel"><h3>Screening</h3>' +
+    return '<section class="panel tp-panel"><h3>Screening</h3>' + renderCallPaste(t) +
       '<div class="sc-grid">' +
         '<label class="sc-f"><span>Screening call</span><input type="date" data-action="talent-screen" data-tid="' + t.id + '" data-key="callDate" value="' + escapeHtml(s.callDate || "") + '"' + d + '></label>' +
         pick("interest", "Interest") + pick("english", "English") + pick("usHours", "US hours") + pick("certsVerified", "Certifications") +
@@ -4509,6 +4706,14 @@
       else if (lt) openTalent(lt.id, true);
       return;
     }
+    if (action === "cn-open") { callPaste = { tid: t.getAttribute("data-tid"), text: "", date: todayStr(), step: "paste", read: null, pick: {}, vet: true }; render(); var cta = document.querySelector('textarea[data-action="cn-text"]'); if (cta) cta.focus(); return; }
+    if (action === "cn-cancel") { callPaste = null; render(); return; }
+    if (action === "cn-back") { if (callPaste) callPaste.step = "paste"; render(); return; }
+    if (action === "cn-read") {
+      if (!callPaste || !callPaste.text.trim()) { toast("Paste your notes from the call first."); return; }
+      callPaste.read = readCallNotes(callPaste.text); callPaste.pick = {}; callPaste.step = "review"; render(); return;
+    }
+    if (action === "cn-save") { saveCallPaste(); return; }
     if (action === "talent-log-cancel") { talentLog = null; render(); return; }
     if (action === "talent-log-save") { saveTalentLog(); return; }
     if (action === "talent-rate") {
@@ -4623,6 +4828,9 @@
     if (action === "talent-upkind") { talentUploadKind = t.value; return; }
     if (action === "talent-file") { uploadTalentFiles(t.getAttribute("data-tid"), t.files); return; }
     if (action === "tlog-field") { if (talentLog) talentLog[t.getAttribute("data-key")] = t.value; return; }
+    if (action === "cn-date") { if (callPaste && isIsoDate(t.value)) callPaste.date = t.value; return; }
+    if (action === "cn-pick") { if (callPaste) { callPaste.pick[t.getAttribute("data-key")] = t.checked; render(); } return; }
+    if (action === "cn-vet") { if (callPaste) callPaste.vet = t.checked; return; }
     if (action === "talent-text") { saveTalentField(t.getAttribute("data-tid"), t.getAttribute("data-key"), t.value); return; }
     if (action === "set-seq-step") { setSeqStep(id, cid, t.value); return; }
     if (action === "pb-tag") { pbDraft.tag = t.value; return; }
@@ -4682,6 +4890,7 @@
       jdEdits[ej][e.target.getAttribute("data-key")] = e.target.value;
       return;
     }
+    if (e.target.getAttribute("data-action") === "cn-text" && callPaste) { callPaste.text = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "tlog-field" && talentLog) { talentLog[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "talent-search") {
       talentQuery = e.target.value;

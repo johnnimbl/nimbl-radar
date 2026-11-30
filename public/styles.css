@@ -893,3 +893,16 @@ th.cl-col-last{white-space:nowrap;}
 .sc-star.on{color:#c99a1b;}
 .sc-star:focus-visible{outline:2px solid var(--teal);outline-offset:1px;border-radius:4px;}
 .td-up{display:flex;gap:8px;align-items:center;margin-top:10px;}
+
+/* Profile: paste call notes into Screening */
+.cn-open{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--surface-2);}
+.cn-box{border:1px solid var(--ink);border-radius:10px;padding:12px;background:var(--paper);display:flex;flex-direction:column;gap:10px;margin-bottom:14px;}
+.cn-box .sc-wide{margin-top:0;}
+.cn-list{display:flex;flex-direction:column;gap:2px;}
+.cn-item{display:flex;gap:10px;align-items:flex-start;padding:7px 4px;border-bottom:1px solid var(--surface-2);cursor:pointer;font-size:.82rem;line-height:1.45;}
+.cn-item input{margin-top:3px;flex-shrink:0;}
+.cn-off .cn-main{opacity:.5;}
+.cn-main{min-width:0;}
+.cn-k{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);margin-right:4px;}
+.cn-v{font-weight:700;}
+.cn-from{display:block;font-size:.74rem;color:var(--ink-soft);font-style:italic;margin-top:2px;overflow-wrap:anywhere;}
