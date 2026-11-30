@@ -910,3 +910,30 @@ th.cl-col-last{white-space:nowrap;}
 .drop-zone.drop-on{outline-color:var(--teal);background:#eef5f4;}
 .cn-file{font-size:.78rem;}
 .cn-reading{font-size:.84rem;font-weight:600;color:var(--teal);}
+
+/* Posts: weekly LinkedIn drafts */
+.posts{display:flex;flex-direction:column;gap:12px;}
+.ps-stat{display:flex;align-items:baseline;gap:8px;border:1px solid var(--ink);border-radius:12px;padding:8px 14px;background:var(--surface);}
+.ps-gap{margin-top:14px;}
+.pc{background:var(--surface);border:1px solid var(--ink);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;}
+.pc-due{box-shadow:inset 4px 0 0 var(--yellow);}
+.pc-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.pc-when{font-weight:800;font-size:.92rem;}
+.pc-tags{display:flex;gap:6px;flex-wrap:wrap;flex:1;}
+.pc-note{font-size:.78rem;color:var(--ink-soft);line-height:1.45;}
+.pc-body{width:100%;border:1px solid var(--muted);border-radius:10px;padding:10px 12px;font:inherit;font-size:.88rem;line-height:1.55;resize:vertical;background:var(--paper);color:var(--ink);}
+.pc-body:focus{outline:2px solid var(--teal);outline-offset:1px;}
+.pc-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
+.pc-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.pc-acts a.btn{text-decoration:none;}
+.pc-url,.pc-add{display:flex;gap:10px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;}
+.pc-url .tl-f{flex:1;min-width:220px;}
+.pc-url input,.pc-add input{width:100%;}
+.pc-grow{flex:1;min-width:220px;}
+.ph{background:var(--surface);border:1px solid var(--ink);border-radius:14px;padding:4px 16px;}
+.ph-row{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--surface-2);flex-wrap:wrap;font-size:.84rem;}
+.ph-row:last-child{border-bottom:none;}
+.ph-main{flex:1;min-width:220px;}
+.ph-out{display:flex;flex-direction:column;gap:2px;min-width:240px;flex:1;}
+.ph-out input{border:1px solid var(--muted);border-radius:8px;padding:5px 8px;font:inherit;font-size:.8rem;background:var(--paper);color:var(--ink);}
+.posts > .btn{align-self:flex-start;}

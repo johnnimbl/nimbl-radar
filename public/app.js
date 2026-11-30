@@ -43,7 +43,7 @@
   var state = { lastScanned: "", roleTypes: [], leads: [] };
   var filters = { roleType: "All", priority: "All", status: "All", q: "" };
   var expandedId = null;
-  var VIEWS = ["leads", "pipeline", "crm", "talent", "playbook"];
+  var VIEWS = ["leads", "pipeline", "crm", "talent", "posts", "playbook"];
   var crmLeadId = null;               // the prospect whose full client card is open (CRM tab), if any
   var clientQuery = "";               // CRM list search box
   var inClientCard = false;           // true while the full-page client card is being built (contact cards drop their own timeline)
@@ -1871,6 +1871,150 @@
     '</div>';
   }
 
+  /* ---------------- Posts: LinkedIn drafts Claude writes each week ---------------- */
+
+  var posts = [];                     // see server/posts.js
+  var postsBusy = 0;
+  var postEdits = {};                 // post id -> body being edited (kept out of the DOM between renders)
+  var postUrlOpen = {};               // post id -> "Mark posted" form open
+  var postAdd = null;                 // { date, hook } while adding an idea
+  var postHistoryAll = false;
+  var POST_PILLARS = ["Market notes", "Making nearshore work", "Inside the screening", "Career notes", "Other"];
+  var POST_FORMATS = ["Text", "Text + image", "PDF carousel", "Poll", "Video"];
+
+  function loadPosts() {
+    return fetch("/api/posts").then(function (res) {
+      if (res.status === 401) { window.location.href = "/auth/login"; return null; }
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    }).then(function (data) {
+      if (!data || postsBusy > 0) return;
+      if (JSON.stringify(data.items) !== JSON.stringify(posts)) {
+        posts = data.items;
+        var a = document.activeElement;
+        var typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+        if (!typing && (view === "posts" || postsDueCount())) render();
+      }
+    }).catch(function () { /* optional feature */ });
+  }
+
+  function postsApi(method, url, body) {
+    postsBusy++;
+    return fetch(url, { method: method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined })
+      .then(function (res) {
+        if (res.status === 401) { window.location.href = "/auth/login"; return null; }
+        return res.json().then(function (j) { if (!res.ok) throw new Error(j.error || ("HTTP " + res.status)); return j; });
+      })
+      .then(function (p) {
+        if (p && p.id) {
+          var found = false;
+          posts = posts.map(function (x) { if (x.id === p.id) { found = true; return p; } return x; });
+          if (!found) posts.unshift(p);
+        }
+        return p;
+      })
+      .catch(function (err) { toast("Couldn't save: " + (err && err.message ? err.message : "unknown error")); })
+      .finally(function () { postsBusy--; render(); });
+  }
+  function findPost(id) { return posts.filter(function (p) { return p.id === id; })[0] || null; }
+  function savePost(id, body) {
+    var p = findPost(id);
+    if (!p) return;
+    Object.keys(body).forEach(function (k) { p[k] = body[k]; });
+    return postsApi("PUT", "/api/posts/" + encodeURIComponent(id), body);
+  }
+
+  function openPosts(p) { return p.status === "Draft" || p.status === "Ready"; }
+  // Drafts dated today or earlier that haven't gone out yet.
+  function postsDueCount() {
+    var today = todayStr();
+    return posts.filter(function (p) { return openPosts(p) && isIsoDate(p.postDate) && p.postDate <= today; }).length;
+  }
+  function weekdayName(iso) { return ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(iso + "T12:00:00Z").getUTCDay()]; }
+  function postWhen(p) {
+    if (!isIsoDate(p.postDate)) return "No date";
+    var d = diffDays(p.postDate, todayStr());
+    var label = weekdayName(p.postDate) + " " + fmtDate(p.postDate).replace(/, \d{4}$/, "");
+    return d === 0 ? "Today · " + label : d === 1 ? "Tomorrow · " + label : d < 0 ? label + " · " + (-d) + (d === -1 ? " day" : " days") + " late" : label;
+  }
+  function postText(p) { return p.id in postEdits ? postEdits[p.id] : p.body; }
+
+  function copyPost(id) {
+    var p = findPost(id);
+    if (!p) return;
+    var text = postText(p);
+    var done = function () { toast("Copied. Paste it into LinkedIn, then mark it posted here."); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+    else { fallbackCopy(text); done(); }
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e) { /* ignore */ }
+    document.body.removeChild(ta);
+  }
+
+  function renderPostCard(p) {
+    var d = readOnly ? " disabled" : "";
+    var text = postText(p);
+    var words = (text.trim().match(/\S+/g) || []).length;
+    var due = isIsoDate(p.postDate) && p.postDate <= todayStr();
+    var dirty = p.id in postEdits && postEdits[p.id] !== p.body;
+    return '<section class="pc' + (due ? ' pc-due' : '') + '" data-post="' + escapeHtml(p.id) + '">' +
+      '<div class="pc-head">' +
+        '<div class="pc-when">' + escapeHtml(postWhen(p)) + '</div>' +
+        '<div class="pc-tags"><span class="ts-pill ts-vetted">' + escapeHtml(p.pillar) + '</span><span class="tm-src">' + escapeHtml(p.format) + '</span></div>' +
+        '<select class="mini" data-action="post-status" data-pid="' + escapeHtml(p.id) + '" aria-label="Status"' + d + '>' +
+          ["Draft", "Ready", "Posted", "Skipped"].map(function (s) { return '<option' + (p.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join("") + '</select>' +
+      '</div>' +
+      (p.notes ? '<div class="pc-note">' + escapeHtml(p.notes) + '</div>' : '') +
+      '<textarea class="pc-body" rows="' + Math.min(18, Math.max(6, Math.ceil(text.length / 70) + (text.match(/\n/g) || []).length)) + '" data-action="post-body" data-pid="' + escapeHtml(p.id) + '" aria-label="Post text"' + d + '>' + escapeHtml(text) + '</textarea>' +
+      '<div class="pc-foot">' +
+        '<span class="th-sub">' + words + ' words' + (dirty ? ' · unsaved changes' : '') + '</span>' +
+        (readOnly ? '' : '<div class="pc-acts">' +
+          (dirty ? '<button type="button" class="btn btn-sm" data-action="post-save" data-pid="' + escapeHtml(p.id) + '">Save edits</button>' : '') +
+          '<button type="button" class="btn btn-sm" data-action="post-copy" data-pid="' + escapeHtml(p.id) + '">Copy text</button>' +
+          '<a class="btn btn-sm" href="https://www.linkedin.com/feed/?shareActive=true" target="_blank" rel="noopener">Open LinkedIn ↗</a>' +
+          '<button type="button" class="btn btn-sm btn-primary" data-action="post-posted" data-pid="' + escapeHtml(p.id) + '">Mark posted</button>' +
+          '<button type="button" class="btn-link" data-action="post-skip" data-pid="' + escapeHtml(p.id) + '">Skip</button>' +
+        '</div>') +
+      '</div>' +
+      (postUrlOpen[p.id] ? '<div class="pc-url"><label class="tl-f"><span>Link to the post (optional)</span><input type="url" data-action="post-url" data-pid="' + escapeHtml(p.id) + '" placeholder="https://www.linkedin.com/posts/..."></label>' +
+        '<div class="tl-btns"><button type="button" class="btn btn-sm" data-action="post-url-cancel" data-pid="' + escapeHtml(p.id) + '">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-action="post-confirm" data-pid="' + escapeHtml(p.id) + '">Done</button></div></div>' : '') +
+    '</section>';
+  }
+
+  function renderPostHistoryRow(p) {
+    return '<div class="ph-row">' +
+      '<div class="ph-main"><div><strong>' + escapeHtml(p.hook || (p.body || "").split("\n")[0].slice(0, 90)) + '</strong></div>' +
+        '<div class="th-sub">' + (isIsoDate(p.postDate) ? fmtDate(p.postDate) : '') + ' · ' + escapeHtml(p.pillar) + ' · ' + escapeHtml(p.status) +
+          (p.postedUrl ? ' · <a href="' + escapeHtml(p.postedUrl) + '" target="_blank" rel="noopener">View on LinkedIn ↗</a>' : '') + '</div></div>' +
+      (p.status === "Posted" ? '<label class="ph-out"><span class="th-sub">What it brought</span><input type="text" value="' + escapeHtml(p.outcome) + '" placeholder="e.g. 3 comments from partners, 1 DM from a candidate" data-action="post-outcome" data-pid="' + escapeHtml(p.id) + '"' + (readOnly ? ' disabled' : '') + '></label>' : '') +
+      (p.status !== "Posted" && !readOnly ? '<button type="button" class="btn-link" data-action="post-reopen" data-pid="' + escapeHtml(p.id) + '">Bring back</button>' : '') +
+    '</div>';
+  }
+
+  function renderPosts() {
+    var upcoming = posts.filter(openPosts).sort(function (a, b) { return (a.postDate || "9999").localeCompare(b.postDate || "9999"); });
+    var done = posts.filter(function (p) { return !openPosts(p); }).sort(function (a, b) { return (b.postDate || "").localeCompare(a.postDate || ""); });
+    var since = addDays(todayStr(), -27);
+    var posted28 = done.filter(function (p) { return p.status === "Posted" && isIsoDate(p.postDate) && p.postDate >= since; }).length;
+    var shown = postHistoryAll ? done : done.slice(0, 8);
+    return '<div class="posts">' +
+      '<div class="tal-head"><div><h2>LinkedIn posts</h2><p class="tal-hint">Claude drafts two posts each Sunday for Tuesday and Thursday. Edit them, copy one into LinkedIn at about 14:30, reply to comments for the next half hour, then mark it posted. Radar never posts for you.</p></div>' +
+        '<div class="ps-stat"><span class="tf-num mono">' + posted28 + '</span><span class="th-sub">posted in the last 4 weeks (goal 8)</span></div></div>' +
+      '<div class="cc-lbl">Coming up · ' + upcoming.length + '</div>' +
+      (upcoming.length ? upcoming.map(renderPostCard).join("") : '<div class="empty">No drafts waiting. The next ones arrive on Sunday, or ask Claude for a post any time.</div>') +
+      (readOnly ? '' : (postAdd ? '<div class="pc pc-add"><div class="tl-row"><label class="tl-f"><span>Date</span><input type="date" data-action="post-add-field" data-key="date" value="' + escapeHtml(postAdd.date) + '"></label>' +
+          '<label class="tl-f pc-grow"><span>Idea or first line</span><input type="text" data-action="post-add-field" data-key="hook" value="' + escapeHtml(postAdd.hook) + '" placeholder="e.g. What I ask every architect on a screening call"></label></div>' +
+          '<div class="tl-btns"><button type="button" class="btn btn-sm" data-action="post-add-cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-action="post-add-save">Add</button></div></div>' :
+        '<button type="button" class="btn btn-sm" data-action="post-add">+ Add a post idea</button>')) +
+      (done.length ? '<div class="cc-lbl ps-gap">Posted and skipped</div><div class="ph">' + shown.map(renderPostHistoryRow).join("") + '</div>' +
+        (done.length > shown.length || postHistoryAll ? '<button type="button" class="btn-link" data-action="post-history">' + (postHistoryAll ? 'Show fewer' : 'Show all ' + done.length) + '</button>' : '') : '') +
+    '</div>';
+  }
+
   function jdVal(j, k) {
     var e = jdEdits[j.id];
     if (e && k in e) return e[k];
@@ -2442,7 +2586,7 @@
     return '<div class="viewtabs" role="tablist">' +
       tab("leads", "Leads", count(fresh, fresh === 1 ? "new lead" : "new leads")) +
       tab("pipeline", "Pipeline", count(overdue, overdue === 1 ? "overdue follow-up" : "overdue follow-ups")) +
-      tab("crm", "CRM", count(crmAlertCount(), crmAlertCount() === 1 ? "new role at a CRM company" : "new roles at CRM companies")) + tab("talent", "Talent", count(talentDueCount(), talentDueCount() === 1 ? "candidate to check in with" : "candidates to check in with")) + tab("playbook", "Playbook") + '</div>';
+      tab("crm", "CRM", count(crmAlertCount(), crmAlertCount() === 1 ? "new role at a CRM company" : "new roles at CRM companies")) + tab("talent", "Talent", count(talentDueCount(), talentDueCount() === 1 ? "candidate to check in with" : "candidates to check in with")) + tab("posts", "Posts", count(postsDueCount(), postsDueCount() === 1 ? "post to publish today" : "posts to publish")) + tab("playbook", "Playbook") + '</div>';
   }
 
   function crmContactsFor(l) {
@@ -4067,7 +4211,7 @@
       (readOnly ? '<div class="readonly-note">This view is read-only — open the artifact in claude.ai as its owner to edit statuses, notes, and contacts.</div>' : '') +
       renderBackupPanel() +
       renderViewTabs() +
-      (view === "pipeline" ? renderCrm() : view === "crm" ? renderClients() : view === "talent" ? renderTalent() : view === "playbook" ? renderPlaybook() : (
+      (view === "pipeline" ? renderCrm() : view === "crm" ? renderClients() : view === "talent" ? renderTalent() : view === "posts" ? renderPosts() : view === "playbook" ? renderPlaybook() : (
       renderNewBanner() +
       renderStats() +
       renderFollowUps() +
@@ -4484,6 +4628,7 @@
     loadFiles();
     loadJds();
     loadTalent();
+    loadPosts();
     fetch("/api/state").then(function (res) {
       if (res.status === 401) { window.location.href = "/auth/login"; return null; }
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -4750,6 +4895,30 @@
       return;
     }
     if (action === "cn-open") { callPaste = { tid: t.getAttribute("data-tid"), text: "", date: todayStr(), step: "paste", read: null, pick: {}, vet: true }; render(); var cta = document.querySelector('textarea[data-action="cn-text"]'); if (cta) cta.focus(); return; }
+    if (action === "post-copy") { copyPost(t.getAttribute("data-pid")); return; }
+    if (action === "post-save") { var ps = t.getAttribute("data-pid"); if (ps in postEdits) { var pb = postEdits[ps]; delete postEdits[ps]; savePost(ps, { body: pb }); } return; }
+    if (action === "post-posted") { postUrlOpen[t.getAttribute("data-pid")] = true; render(); var pu = document.querySelector('input[data-action="post-url"]'); if (pu) pu.focus(); return; }
+    if (action === "post-url-cancel") { delete postUrlOpen[t.getAttribute("data-pid")]; render(); return; }
+    if (action === "post-confirm") {
+      var pc = t.getAttribute("data-pid"), pin = document.querySelector('input[data-action="post-url"][data-pid="' + pc + '"]');
+      var upd = { status: "Posted", postedUrl: pin ? pin.value.trim() : "" };
+      if (upd.postedUrl && !/^https:\/\/(www\.)?linkedin\.com\//.test(upd.postedUrl)) { toast("That doesn't look like a LinkedIn link. Leave it empty or paste the post's link."); return; }
+      if (pc in postEdits) { upd.body = postEdits[pc]; delete postEdits[pc]; }
+      delete postUrlOpen[pc];
+      savePost(pc, upd).then(function (r) { if (r) toast("Marked as posted. Reply to comments for the next half hour."); });
+      return;
+    }
+    if (action === "post-skip") { savePost(t.getAttribute("data-pid"), { status: "Skipped" }); return; }
+    if (action === "post-reopen") { savePost(t.getAttribute("data-pid"), { status: "Draft" }); return; }
+    if (action === "post-history") { postHistoryAll = !postHistoryAll; render(); return; }
+    if (action === "post-add") { postAdd = { date: todayStr(), hook: "" }; render(); return; }
+    if (action === "post-add-cancel") { postAdd = null; render(); return; }
+    if (action === "post-add-save") {
+      if (!postAdd || !postAdd.hook.trim()) { toast("Write the idea or first line first."); return; }
+      var na = postAdd; postAdd = null;
+      postsApi("POST", "/api/posts", { postDate: na.date, hook: na.hook, body: na.hook, pillar: "Other" });
+      return;
+    }
     if (action === "cn-cancel") { callPaste = null; render(); return; }
     if (action === "cn-back") { if (callPaste) callPaste.step = "paste"; render(); return; }
     if (action === "cn-read") {
@@ -4874,6 +5043,10 @@
     if (action === "cn-date") { if (callPaste && isIsoDate(t.value)) callPaste.date = t.value; return; }
     if (action === "cn-pick") { if (callPaste) { callPaste.pick[t.getAttribute("data-key")] = t.checked; render(); } return; }
     if (action === "cn-vet") { if (callPaste) callPaste.vet = t.checked; return; }
+    if (action === "post-status") { savePost(t.getAttribute("data-pid"), { status: t.value }); return; }
+    if (action === "post-body") { var pid = t.getAttribute("data-pid"); var bp = findPost(pid); if (bp && t.value !== bp.body) { delete postEdits[pid]; savePost(pid, { body: t.value }); } return; }
+    if (action === "post-outcome") { savePost(t.getAttribute("data-pid"), { outcome: t.value }); return; }
+    if (action === "post-add-field") { if (postAdd) postAdd[t.getAttribute("data-key")] = t.value; return; }
     if (action === "cn-keep") { if (callPaste) callPaste.keepFile = t.checked; return; }
     if (action === "cn-file") { readNotesFile(t.getAttribute("data-tid"), t.files && t.files[0]); t.value = ""; return; }
     if (action === "talent-text") { saveTalentField(t.getAttribute("data-tid"), t.getAttribute("data-key"), t.value); return; }
@@ -4935,6 +5108,8 @@
       jdEdits[ej][e.target.getAttribute("data-key")] = e.target.value;
       return;
     }
+    if (e.target.getAttribute("data-action") === "post-body") { postEdits[e.target.getAttribute("data-pid")] = e.target.value; return; }
+    if (e.target.getAttribute("data-action") === "post-add-field" && postAdd) { postAdd[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "cn-text" && callPaste) { callPaste.text = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "tlog-field" && talentLog) { talentLog[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "talent-search") {
@@ -5072,6 +5247,7 @@
       loadFiles();
       loadJds();
       loadTalent();
+      loadPosts();
       handleBackupReturn();
       loadBackupStatus().then(render);
     }).catch(function (err) {

@@ -10,7 +10,7 @@ const crypto = require("crypto");
 const TABLES = [
   "leads", "contacts", "activities", "lead_notes", "documents", "role_types", "role_alerts",
   "agent_drafts", "playbook_items", "job_descriptions", "candidates", "candidate_notes",
-  "candidate_documents", "jobs", "meta", "files", "talent", "talent_matches", "talent_activities", "talent_files",
+  "candidate_documents", "jobs", "meta", "files", "talent", "talent_matches", "talent_activities", "talent_files", "linkedin_posts",
 ];
 const BACKUP_EVERY_MS = 7 * 24 * 3600 * 1000;
 const FOLDER_NAME = "Nimbl Radar backups";

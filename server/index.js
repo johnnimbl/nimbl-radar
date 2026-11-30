@@ -15,6 +15,7 @@ const companyli = require("./companyli");
 const { renderJobDescriptionPdf, renderProfilePdf } = require("./jdpdf");
 const talent = require("./talent");
 const { extractText } = require("./textextract");
+const posts = require("./posts");
 const backup = require("./backup");
 const ext = require("./ext");
 const crypto = require("crypto");
@@ -499,6 +500,24 @@ app.post(
     } catch (err) { console.error(err); res.status(500).json({ error: "Failed to save the file." }); }
   }
 );
+// --- LinkedIn posts (drafts only; John posts them himself) -----------------------
+app.get("/api/posts", ensureAuthenticated, async (req, res) => {
+  try { res.json({ items: await posts.listPosts(pool) }); } catch (err) { console.error(err); res.status(500).json({ error: "Failed to load posts." }); }
+});
+app.post("/api/posts", ensureAuthenticated, async (req, res) => {
+  try { res.json(await posts.createPost(actorPool(pool, emailOf(req)), req.body || {})); } catch (err) { console.error(err); res.status(500).json({ error: "Failed to add the post." }); }
+});
+app.put("/api/posts/:id", ensureAuthenticated, async (req, res) => {
+  try {
+    const p = await posts.updatePost(actorPool(pool, emailOf(req)), req.params.id, req.body || {});
+    if (!p) return res.status(404).json({ error: "Post not found." });
+    res.json(p);
+  } catch (err) { console.error(err); res.status(500).json({ error: "Failed to save the post." }); }
+});
+app.delete("/api/posts/:id", ensureAuthenticated, async (req, res) => {
+  try { await posts.deletePost(actorPool(pool, emailOf(req)), req.params.id); res.json({ ok: true }); } catch (err) { console.error(err); res.status(500).json({ error: "Failed to delete the post." }); }
+});
+
 // Reads the text out of a dropped Word/PDF/text file (call notes); nothing is stored.
 app.post(
   "/api/extract-text",

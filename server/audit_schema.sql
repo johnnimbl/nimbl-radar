@@ -227,3 +227,25 @@ do $$ begin
     alter table agent_drafts add constraint agent_drafts_kind_check check (kind in ('message', 'reengage', 'contact', 'talent'));
   end if;
 end $$;
+
+-- LinkedIn posts: weekly drafts written by a scheduled Claude task (two a week, Tue and Thu), edited
+-- and posted by John himself; the app only stores them and tracks what was posted and what it brought.
+create table if not exists linkedin_posts (
+  id text primary key default gen_random_uuid()::text,
+  post_date date,
+  pillar text not null default 'Other',
+  format text not null default 'Text',
+  hook text not null default '',
+  body text not null default '',
+  status text not null default 'Draft',
+  posted_url text not null default '',
+  posted_at timestamptz,
+  outcome text not null default '',
+  notes text not null default '',
+  dedupe_key text unique,
+  created_by text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table linkedin_posts enable row level security;
+alter table linkedin_posts alter column created_by set default radar_actor();
