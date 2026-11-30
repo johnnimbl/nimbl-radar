@@ -43,7 +43,7 @@
   var state = { lastScanned: "", roleTypes: [], leads: [] };
   var filters = { roleType: "All", priority: "All", status: "All", q: "" };
   var expandedId = null;
-  var VIEWS = ["leads", "pipeline", "crm", "playbook"];
+  var VIEWS = ["leads", "pipeline", "crm", "talent", "playbook"];
   var crmLeadId = null;               // the prospect whose full client card is open (CRM tab), if any
   var clientQuery = "";               // CRM list search box
   var inClientCard = false;           // true while the full-page client card is being built (contact cards drop their own timeline)
@@ -1109,6 +1109,165 @@
     }).catch(function () { /* optional feature */ });
   }
 
+  /* ---------------- Talent: candidates and the roles they match ---------------- */
+
+  var talent = [];                    // see server/talent.js
+  var talentQuery = "";
+  var talentOpen = {};                // candidate id -> dismissed matches shown
+  var talentBusy = 0;
+  var TALENT_STATUSES = ["Available", "Interviewing", "Placed", "Not available"];
+
+  function loadTalent() {
+    return fetch("/api/talent").then(function (res) {
+      if (res.status === 401) { window.location.href = "/auth/login"; return null; }
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    }).then(function (data) {
+      if (!data || talentBusy > 0) return;
+      if (JSON.stringify(data.items) !== JSON.stringify(talent)) {
+        talent = data.items;
+        var a = document.activeElement;
+        var typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+        if (!typing && !activityForm && view === "talent") render();
+      }
+    }).catch(function () { /* optional feature */ });
+  }
+
+  function talentApi(method, url, body) {
+    talentBusy++;
+    return fetch(url, { method: method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined })
+      .then(function (res) {
+        if (res.status === 401) { window.location.href = "/auth/login"; return null; }
+        return res.json().then(function (j) { if (!res.ok) throw new Error(j.error || ("HTTP " + res.status)); return j; });
+      })
+      .then(function (t) {
+        if (t && t.id) talent = talent.map(function (x) { return x.id === t.id ? t : x; });
+        return t;
+      })
+      .catch(function (err) { toast("Couldn't save: " + (err && err.message ? err.message : "unknown error")); })
+      .finally(function () { talentBusy--; render(); });
+  }
+
+  function findTalent(id) { return talent.filter(function (t) { return t.id === id; })[0] || null; }
+  function saveTalentField(id, key, value) {
+    var t = findTalent(id);
+    if (!t) return;
+    var body = {}; body[key] = value; t[key] = value;
+    talentApi("PUT", "/api/talent/" + encodeURIComponent(id), body);
+  }
+
+  function talentDraft(m) {
+    var l = findLead(m.leadId);
+    var d = l && (l.agentDrafts || []).filter(function (x) { return x.kind === "talent" && x.meta && x.meta.matchId === m.id; })[0];
+    return d ? { lead: l, draft: d, contact: findContact(l, d.contactId) } : null;
+  }
+
+  // Puts the person into that company's candidate pipeline and marks the match as added.
+  function addMatchToPipeline(tid, mid) {
+    var t = findTalent(tid);
+    var m = t && t.matches.filter(function (x) { return x.id === mid; })[0];
+    var l = m && findLead(m.leadId);
+    if (!l) { toast("That company isn't loaded. Refresh and try again."); return; }
+    var cid = "cd" + Date.now().toString(36);
+    l.candidates = l.candidates || [];
+    l.candidates.push({
+      id: cid, name: t.name || t.headline, jobTitle: m.jobTitle || l.jobTitle || "", linkedin: t.linkedin || "", email: t.email || "",
+      phone: t.phone || "", country: t.location || "", stage: "Identified",
+      notes: [{ date: todayStr(), text: "From Talent (match " + m.score + "/100): " + (m.reasons || "") + (m.gaps ? " Gaps: " + m.gaps : "") }],
+      contractor: { firstName: "", middleName: "", lastName: "", gender: "", payMethod: "", jobTitle: "", paymentRefTemplate: "", mainTask: "", companyName: "", companyTaxId: "", companyAddress: "", companyType: "", birthdate: "", startDate: "", endDate: "" },
+      documents: []
+    });
+    persist();
+    m.status = "added"; m.candidateId = cid;
+    talentApi("POST", "/api/talent-matches/" + encodeURIComponent(mid) + "/added", { candidateId: cid });
+    toast("Added to " + (l.company || "the company") + "'s candidate pipeline.");
+  }
+
+  function scoreClass(n) { return n >= 80 ? "tm-hi" : n >= 60 ? "tm-mid" : "tm-lo"; }
+
+  function renderMatchRow(t, m) {
+    var l = findLead(m.leadId);
+    var td = talentDraft(m);
+    var key = "talent-" + m.id;
+    var open = !!draftOpen[key];
+    var chip = m.source === "market" ? '<span class="tm-src tm-new">New on the market</span>' : (m.inCrm ? '<span class="tm-src">In your CRM</span>' : '<span class="tm-src">In Radar</span>');
+    var dead = DEAD_STATUSES.indexOf(m.leadStatus) !== -1;
+    var acts = readOnly ? "" : (m.status === "added" ? '<span class="tm-done">✓ In pipeline</span>' :
+      m.status === "dismissed" ? '<button type="button" class="btn-link" data-action="match-set" data-tid="' + t.id + '" data-mid="' + m.id + '" data-how="suggested">Restore</button>' :
+      '<button type="button" class="btn btn-sm btn-primary" data-action="match-add" data-tid="' + t.id + '" data-mid="' + m.id + '">Add to pipeline</button>' +
+      '<button type="button" class="btn-link" data-action="match-set" data-tid="' + t.id + '" data-mid="' + m.id + '" data-how="dismissed">Not a match</button>');
+    return '<div class="tm-row' + (m.status === "dismissed" ? ' tm-dismissed' : '') + '" data-match="' + escapeHtml(m.id) + '">' +
+      '<div class="tm-score ' + scoreClass(m.score) + '" title="Match score out of 100">' + m.score + '</div>' +
+      '<div class="tm-main">' +
+        '<div class="tm-role"><button type="button" class="tm-co" data-action="goto-lead" data-id="' + escapeHtml(m.leadId) + '">' + escapeHtml(m.company) + '</button>' +
+          (m.jobUrl ? ' · <a href="' + escapeHtml(m.jobUrl) + '" target="_blank" rel="noopener">' + escapeHtml(m.jobTitle || "Role") + ' ↗</a>' : ' · ' + escapeHtml(m.jobTitle || "")) + ' ' + chip +
+          (dead ? ' <span class="tm-src tm-dead">' + escapeHtml(m.leadStatus) + '</span>' : '') + '</div>' +
+        (m.reasons ? '<div class="tm-why"><span class="cc-lbl">Why</span> ' + escapeHtml(m.reasons) + '</div>' : '') +
+        (m.gaps ? '<div class="tm-why"><span class="cc-lbl">Gaps</span> ' + escapeHtml(m.gaps) + '</div>' : '') +
+        (td && m.status !== "dismissed" ? '<div class="tm-draft"><button type="button" class="btn btn-sm" data-action="move-toggle" data-key="' + key + '" aria-expanded="' + open + '">' + (open ? 'Hide draft' : 'Draft for ' + escapeHtml(td.contact ? (td.contact.name || "the contact") : "the contact")) + '</button></div>' +
+          (open ? renderDraftPanel({ key: key, kind: "talent", lead: td.lead, contact: td.contact, draft: td.draft }) : '') : '') +
+      '</div>' +
+      '<div class="tm-acts">' + acts + '</div>' +
+    '</div>';
+  }
+
+  function renderTalentCard(t) {
+    var d = readOnly ? " disabled" : "";
+    var live = t.matches.filter(function (m) { return m.status !== "dismissed"; });
+    var gone = t.matches.filter(function (m) { return m.status === "dismissed"; });
+    var hasProfile = !!(t.profile && (t.profile.headline || t.profile.summary));
+    var meta = [t.practice, t.seniority, t.yearsExperience ? t.yearsExperience + "+ yrs" : "", t.location, t.english ? "English: " + t.english : ""].filter(Boolean);
+    return '<section class="tal-card" data-talent="' + escapeHtml(t.id) + '">' +
+      '<div class="tal-top">' +
+        '<div class="tal-id">' +
+          '<div class="tal-name">' + escapeHtml(t.name || "(no name)") + '</div>' +
+          (t.headline ? '<div class="tal-headline">' + escapeHtml(t.headline) + '</div>' : '') +
+          (meta.length ? '<div class="tal-meta">' + meta.map(escapeHtml).join(" · ") + '</div>' : '') +
+        '</div>' +
+        '<div class="tal-flags">' +
+          '<label class="tal-check' + (t.vetted ? ' on' : '') + '"><input type="checkbox" data-action="talent-bool" data-tid="' + t.id + '" data-key="vetted"' + (t.vetted ? ' checked' : '') + d + '> Vetted</label>' +
+          '<label class="tal-check' + (t.okToShare ? ' on' : '') + '"><input type="checkbox" data-action="talent-bool" data-tid="' + t.id + '" data-key="okToShare"' + (t.okToShare ? ' checked' : '') + d + '> OK to share</label>' +
+          '<select class="mini" data-action="talent-status" data-tid="' + t.id + '" aria-label="Availability status"' + d + '>' +
+            TALENT_STATUSES.map(function (s) { return '<option' + (t.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join("") + '</select>' +
+        '</div>' +
+      '</div>' +
+      (t.skills.length || t.certifications.length ? '<div class="tal-skills">' + t.skills.slice(0, 14).map(function (s) { return '<span class="tal-skill">' + escapeHtml(s) + '</span>'; }).join("") +
+        t.certifications.slice(0, 8).map(function (s) { return '<span class="tal-skill tal-cert" title="Certification">' + escapeHtml(s) + '</span>'; }).join("") + '</div>' : '') +
+      '<div class="tal-fields">' +
+        '<label>Available from <input type="text" value="' + escapeHtml(t.availability) + '" placeholder="e.g. January 2027" data-action="talent-text" data-tid="' + t.id + '" data-key="availability"' + d + '></label>' +
+        '<label>Rate <input type="text" value="' + escapeHtml(t.rate) + '" placeholder="e.g. $45/h" data-action="talent-text" data-tid="' + t.id + '" data-key="rate"' + d + '></label>' +
+      '</div>' +
+      '<div class="tal-links">' +
+        (/^https?:\/\//.test(t.linkedin) ? '<a href="' + escapeHtml(t.linkedin) + '" target="_blank" rel="noopener">LinkedIn ↗</a>' : '') +
+        (hasProfile ? '<a href="/api/talent/' + encodeURIComponent(t.id) + '/profile.pdf" target="_blank" rel="noopener">Anonymised profile (PDF) ↗</a>' : '<span class="tal-muted">No anonymised profile yet</span>') +
+        '<span class="tal-muted">Added ' + fmtDate(t.createdAt) + (whoName(t.addedBy) ? ' by ' + escapeHtml(whoName(t.addedBy)) : '') + '</span>' +
+      '</div>' +
+      (!t.okToShare ? '<div class="tal-warn">Not cleared to share yet. Tick "OK to share" once ' + escapeHtml((t.name || "they").split(" ")[0]) + ' has agreed to be put forward, even anonymously.</div>' : '') +
+      '<div class="tal-matches"><div class="cc-lbl">Matches · ' + live.length + '</div>' +
+        (live.length ? live.map(function (m) { return renderMatchRow(t, m); }).join("") : '<div class="act-empty">No open matches. Ask Claude to look again when new roles come in.</div>') +
+        (gone.length ? '<button type="button" class="btn-link" data-action="talent-gone" data-tid="' + t.id + '">' + (talentOpen[t.id] ? 'Hide' : 'Show') + ' ' + gone.length + ' marked not a match</button>' +
+          (talentOpen[t.id] ? gone.map(function (m) { return renderMatchRow(t, m); }).join("") : '') : '') +
+      '</div>' +
+      (t.summary || t.notes ? '<details class="tal-notes"><summary>Claude\'s notes</summary>' + (t.summary ? '<p>' + escapeHtml(t.summary) + '</p>' : '') + (t.notes ? '<p>' + escapeHtml(t.notes) + '</p>' : '') + '</details>' : '') +
+    '</section>';
+  }
+
+  function renderTalent() {
+    var q = talentQuery.trim().toLowerCase();
+    var items = talent.filter(function (t) {
+      if (!q) return true;
+      return [t.name, t.headline, t.location, t.practice, t.seniority].concat(t.skills, t.certifications).join(" ").toLowerCase().indexOf(q) !== -1;
+    });
+    return '<div class="tal">' +
+      '<div class="tal-head">' +
+        '<div><h2>Talent</h2><p class="tal-hint">Drop a CV or LinkedIn PDF into Claude and ask it to add the candidate to Radar. Claude saves them here, matches them to roles at the companies Radar tracks, looks for new roles on the market, and drafts the outreach for you to send.</p></div>' +
+        '<input type="search" class="tal-search" placeholder="Search name, skill, location" value="' + escapeHtml(talentQuery) + '" data-action="talent-search" aria-label="Search talent">' +
+      '</div>' +
+      (items.length ? items.map(renderTalentCard).join("") :
+        '<div class="empty">' + (talent.length ? 'Nobody matches that search.' : '<strong>No candidates yet.</strong><br>Drop a CV or a LinkedIn profile PDF into a chat with Claude and say "add this candidate to Radar".') + '</div>') +
+    '</div>';
+  }
+
   function jdVal(j, k) {
     var e = jdEdits[j.id];
     if (e && k in e) return e[k];
@@ -1680,7 +1839,7 @@
     return '<div class="viewtabs" role="tablist">' +
       tab("leads", "Leads", count(fresh, fresh === 1 ? "new lead" : "new leads")) +
       tab("pipeline", "Pipeline", count(overdue, overdue === 1 ? "overdue follow-up" : "overdue follow-ups")) +
-      tab("crm", "CRM", count(crmAlertCount(), crmAlertCount() === 1 ? "new role at a CRM company" : "new roles at CRM companies")) + tab("playbook", "Playbook") + '</div>';
+      tab("crm", "CRM", count(crmAlertCount(), crmAlertCount() === 1 ? "new role at a CRM company" : "new roles at CRM companies")) + tab("talent", "Talent") + tab("playbook", "Playbook") + '</div>';
   }
 
   function crmContactsFor(l) {
@@ -1873,6 +2032,21 @@
         why: "You're talking to " + who + (c.title ? " (" + c.title + ")" : "") + ", but nobody is confirmed as the decision-maker yet. Ask: " +
           QUALIFY_QUESTIONS.map(function (q) { return "\"" + q + "\""; }).join(" "),
         badge: '<span class="due-badge due-soon">Qualify</span>', logLabel: "Log" });
+    });
+
+    // 3d. Candidate offers drafted from Talent matches (one per contact and candidate).
+    crmLeads().forEach(function (l) {
+      if (!leadsInView[l.id] && (l.contacts || []).length) return;
+      if (DEAD_STATUSES.indexOf(l.status) !== -1) return;
+      leadDrafts(l, "talent").forEach(function (d) {
+        var c = findContact(l, d.contactId);
+        if (!c || c.owner || c.stage === "Not interested") return;
+        var x = d.meta || {};
+        moves.push({ key: "talent-" + (x.matchId || d.id), kind: "talent", lead: l, contact: c, owner: "both", score: 76 + prioBoost(l), draft: d,
+          action: "Put forward " + (x.headline ? "a " + x.headline : "a candidate") + " to " + (c.name || "your contact"),
+          why: (x.why || "A candidate in Talent matches a role here.") + (x.okToShare === false ? " Check they agreed to be put forward before sending." : ""),
+          badge: '<span class="due-badge due-soon">Candidate</span>', logLabel: "Log" });
+      });
     });
 
     // 4. Companies gone quiet: reach a second person
@@ -2936,12 +3110,15 @@
       return d.touch > 0 && new RegExp("^Touch " + d.touch + "\\b").test(p.tag || "");
     }).slice(0, 2);
     var ready = leadJds(m.lead.id).filter(function (j) { return j.status === "ready"; });
-    if (!tpls.length && !ready.length) return "";
+    var tal = d.kind === "talent" && d.meta && d.meta.talentId ? findTalent(d.meta.talentId) : null;
+    if (d.kind === "talent") tpls = [];
+    if (!tpls.length && !ready.length && !tal) return "";
     return '<div class="mv-ctx">' +
       tpls.map(function (t) {
         return '<details class="mv-tpl"><summary>Playbook: ' + escapeHtml(t.title || t.tag) + '</summary><div class="mv-tpl-body">' + escapeHtml(t.body) + '</div>' +
           (readOnly ? '' : '<button type="button" class="btn-link" data-action="tpl-use" data-did="' + escapeHtml(d.id) + '" data-tid="' + escapeHtml(t.id) + '">Put this in the draft box</button>') + '</details>';
       }).join("") +
+      (tal ? '<div class="mv-jds"><span class="cc-lbl">Profile to attach</span> <a href="/api/talent/' + encodeURIComponent(tal.id) + '/profile.pdf" target="_blank" rel="noopener">' + escapeHtml((tal.profile && tal.profile.headline) || tal.headline || "Anonymised profile") + ' (PDF) ↗</a>' + (tal.okToShare ? '' : ' <span class="tal-muted">Not cleared to share yet</span>') + '</div>' : '') +
       (ready.length ? '<div class="mv-jds"><span class="cc-lbl">Job descriptions to attach</span> ' + ready.map(function (j) {
         return '<a href="/api/job-descriptions/' + encodeURIComponent(j.id) + '/pdf" target="_blank" rel="noopener">' + escapeHtml(jdTitle(j)) + ' (PDF) ↗</a>';
       }).join(" ") + '</div>' : '') +
@@ -3287,7 +3464,7 @@
       (readOnly ? '<div class="readonly-note">This view is read-only — open the artifact in claude.ai as its owner to edit statuses, notes, and contacts.</div>' : '') +
       renderBackupPanel() +
       renderViewTabs() +
-      (view === "pipeline" ? renderCrm() : view === "crm" ? renderClients() : view === "playbook" ? renderPlaybook() : (
+      (view === "pipeline" ? renderCrm() : view === "crm" ? renderClients() : view === "talent" ? renderTalent() : view === "playbook" ? renderPlaybook() : (
       renderNewBanner() +
       renderStats() +
       renderFollowUps() +
@@ -3703,6 +3880,7 @@
     if (!silent || !dictation.on) loadPlaybook();
     loadFiles();
     loadJds();
+    loadTalent();
     fetch("/api/state").then(function (res) {
       if (res.status === 401) { window.location.href = "/auth/login"; return null; }
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -3953,6 +4131,14 @@
     if (action === "set-view") { setView(t.getAttribute("data-view")); render(); return; }
     if (action === "crm-log") { openActivityForm(id, cid); render(); return; }
     if (action === "ms-toggle") { toggleMilestone(id, t.getAttribute("data-key")); return; }
+    if (action === "match-add") { addMatchToPipeline(t.getAttribute("data-tid"), t.getAttribute("data-mid")); return; }
+    if (action === "match-set") {
+      var mt = findTalent(t.getAttribute("data-tid"));
+      (mt ? mt.matches : []).forEach(function (x) { if (x.id === t.getAttribute("data-mid")) x.status = t.getAttribute("data-how"); });
+      talentApi("POST", "/api/talent-matches/" + encodeURIComponent(t.getAttribute("data-mid")) + "/" + t.getAttribute("data-how"));
+      return;
+    }
+    if (action === "talent-gone") { var gid = t.getAttribute("data-tid"); talentOpen[gid] = !talentOpen[gid]; render(); return; }
     if (action === "dm-set") { setDecider(id, cid); return; }
     if (action === "tpl-use") {
       var tp = playbook.filter(function (p) { return p.id === t.getAttribute("data-tid"); })[0];
@@ -4044,6 +4230,9 @@
     if (action === "set-contact-stage") { setContactStage(id, cid, t.value); return; }
     if (action === "set-followup") { setFollowUp(id, cid, t.value); return; }
     if (action === "set-checkin") { setCheckIn(id, t.value); return; }
+    if (action === "talent-bool") { saveTalentField(t.getAttribute("data-tid"), t.getAttribute("data-key"), t.checked); return; }
+    if (action === "talent-status") { saveTalentField(t.getAttribute("data-tid"), "status", t.value); return; }
+    if (action === "talent-text") { saveTalentField(t.getAttribute("data-tid"), t.getAttribute("data-key"), t.value); return; }
     if (action === "set-seq-step") { setSeqStep(id, cid, t.value); return; }
     if (action === "pb-tag") { pbDraft.tag = t.value; return; }
     if (action === "pb-lang") {
@@ -4100,6 +4289,13 @@
       var ej = e.target.getAttribute("data-jid");
       if (!jdEdits[ej]) jdEdits[ej] = {};
       jdEdits[ej][e.target.getAttribute("data-key")] = e.target.value;
+      return;
+    }
+    if (e.target.getAttribute("data-action") === "talent-search") {
+      talentQuery = e.target.value;
+      render();
+      var ti = document.querySelector('input[data-action="talent-search"]');
+      if (ti) { ti.focus(); ti.setSelectionRange(ti.value.length, ti.value.length); }
       return;
     }
     if (e.target.getAttribute("data-action") === "crm-search") {
@@ -4205,6 +4401,7 @@
       loadPlaybook();
       loadFiles();
       loadJds();
+      loadTalent();
       handleBackupReturn();
       loadBackupStatus().then(render);
     }).catch(function (err) {

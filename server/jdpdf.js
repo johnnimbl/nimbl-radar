@@ -262,4 +262,45 @@ async function renderJobDescriptionPdf(jd) {
   return Buffer.from(await doc.save());
 }
 
-module.exports = { renderJobDescriptionPdf };
+// Anonymised candidate profile on the same letterhead: no name, contact details or employer names
+// are drawn, only what the profile (written for sharing) holds, plus a reference code.
+// t: { id, profile: {headline, summary, highlights[], skills[], certifications[], experience[{role, sector, period, points[]}],
+//      education, location, english, availability}, practice, seniority, yearsExperience }
+async function renderProfilePdf(t, opts) {
+  const p = t.profile || {};
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const fonts = {
+    regular: await doc.embedFont(fontBytes.regular, { subset: true }),
+    bold: await doc.embedFont(fontBytes.bold, { subset: true }),
+  };
+  const title = clean(p.headline || t.headline || "Candidate profile");
+  const ref = "Ref. NR-" + String(t.id || "").replace(/[^a-z0-9]/gi, "").slice(-6).toUpperCase();
+  doc.setTitle(title + " - Nimbl.ai");
+  doc.setAuthor("Nimbl.ai");
+  doc.setCreator("Nimbl Radar");
+  const w = new Writer(doc, fonts, { title, email: (opts || {}).email, phone: (opts || {}).phone });
+  w.newPage();
+  w.eyebrow("Candidate profile · " + ref, 10);
+  w.heading1(title);
+  w.metaRow([
+    { label: "Practice", value: t.practice },
+    { label: "Seniority", value: [t.seniority, t.yearsExperience ? t.yearsExperience + "+ years" : ""].filter(Boolean).join(", ") },
+    { label: "Based in", value: p.location },
+    { label: "English", value: p.english },
+    { label: "Availability", value: t.availability || p.availability },
+  ]);
+  w.section("Summary", p.summary);
+  w.section("Highlights", null, lines(p.highlights));
+  w.section("Skills", lines(p.skills).join(" · "));
+  w.section("Certifications", null, lines(p.certifications));
+  (p.experience || []).forEach((e, i) => {
+    const head = [e.role, e.sector].filter(Boolean).join(", ") + (e.period ? " (" + e.period + ")" : "");
+    w.section(i === 0 ? "Experience: " + head : head, null, lines(e.points));
+  });
+  w.section("Education", p.education);
+  w.section("Working with Nimbl.ai", "Based in Latin America and working US hours as a normal day, as part of your extended workforce. Full CV and an introduction call on request.");
+  return Buffer.from(await doc.save());
+}
+
+module.exports = { renderJobDescriptionPdf, renderProfilePdf };

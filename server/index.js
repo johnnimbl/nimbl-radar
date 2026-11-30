@@ -12,7 +12,8 @@ const { listJds, getJd, createJd, updateJd, deleteJd } = require("./jds");
 const { setRoleClosed, promoteRole } = require("./roles");
 const { findEmail } = require("./emailfinder");
 const companyli = require("./companyli");
-const { renderJobDescriptionPdf } = require("./jdpdf");
+const { renderJobDescriptionPdf, renderProfilePdf } = require("./jdpdf");
+const talent = require("./talent");
 const backup = require("./backup");
 const ext = require("./ext");
 const crypto = require("crypto");
@@ -452,6 +453,37 @@ app.get("/api/job-descriptions/:id/pdf", ensureAuthenticated, async (req, res) =
 });
 
 // --- Agent drafts (written by the morning scan; never sent by the app) ---------
+// --- Talent (candidates and the roles they match) --------------------------------
+app.get("/api/talent", ensureAuthenticated, async (req, res) => {
+  try { res.json({ items: await talent.listTalent(pool) }); } catch (err) { console.error(err); res.status(500).json({ error: "Failed to load talent." }); }
+});
+app.put("/api/talent/:id", ensureAuthenticated, async (req, res) => {
+  try {
+    const t = await talent.updateTalent(actorPool(pool, emailOf(req)), req.params.id, req.body || {});
+    if (!t) return res.status(404).json({ error: "Candidate not found." });
+    res.json(t);
+  } catch (err) { console.error(err); res.status(500).json({ error: "Failed to save the candidate." }); }
+});
+app.post("/api/talent-matches/:id/:how(suggested|added|dismissed)", ensureAuthenticated, async (req, res) => {
+  try {
+    const t = await talent.setMatch(actorPool(pool, emailOf(req)), req.params.id, req.params.how, (req.body || {}).candidateId || "");
+    if (!t) return res.status(404).json({ error: "Match not found." });
+    res.json(t);
+  } catch (err) { console.error(err); res.status(err.status || 500).json({ error: err.status ? err.message : "Failed to update the match." }); }
+});
+app.get("/api/talent/:id/profile.pdf", ensureAuthenticated, async (req, res) => {
+  try {
+    const t = await talent.getTalent(pool, req.params.id);
+    if (!t) return res.status(404).send("Candidate not found.");
+    if (!t.profile.headline && !t.profile.summary) return res.status(400).send("This candidate has no anonymised profile yet.");
+    const pdf = await renderProfilePdf(t, { email: emailOf(req) || "john@nimbl.ai" });
+    const name = (t.profile.headline || "candidate-profile").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename="${name}-nimbl.pdf"`);
+    res.send(pdf);
+  } catch (err) { console.error(err); res.status(500).send("Failed to build the profile PDF."); }
+});
+
 app.post("/api/agent-drafts/:id/:how(used|dismissed)", ensureAuthenticated, async (req, res) => {
   try {
     const col = req.params.how === "used" ? "used_at" : "dismissed_at";

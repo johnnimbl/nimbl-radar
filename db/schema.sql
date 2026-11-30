@@ -239,7 +239,7 @@ create table if not exists agent_drafts (
   id text primary key default gen_random_uuid()::text,
   lead_id text not null references leads(id) on delete cascade,
   contact_id text not null default '',
-  kind text not null check (kind in ('message', 'reengage', 'contact')),
+  kind text not null check (kind in ('message', 'reengage', 'contact', 'talent')),
   touch integer not null default 0,
   dedupe_key text not null unique,
   body text not null default '',

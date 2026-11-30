@@ -121,3 +121,64 @@ do $$ begin
       ('Not contacted','Connection sent','Request pending','Connected','Message sent','Replied','Meeting booked','Not interested','No response'));
   end if;
 end $$;
+
+-- Talent: candidates Nimbl knows (from a CV or LinkedIn PDF John drops into Claude), whether or not
+-- they are attached to a client yet. `profile` is the anonymised version (no name or contact
+-- details) used for the profile PDF and outreach. Matches link a person to roles at tracked
+-- companies, found in Radar or on the market.
+create table if not exists talent (
+  id text primary key,
+  name text not null default '',
+  headline text not null default '',
+  linkedin text not null default '',
+  email text not null default '',
+  phone text not null default '',
+  location text not null default '',
+  practice text not null default '',
+  seniority text not null default '',
+  years_experience numeric,
+  skills text[] not null default '{}',
+  certifications text[] not null default '{}',
+  english text not null default '',
+  rate text not null default '',
+  availability text not null default '',
+  vetted boolean not null default false,
+  ok_to_share boolean not null default false,
+  status text not null default 'Available',
+  summary text not null default '',
+  profile jsonb not null default '{}'::jsonb,
+  notes text not null default '',
+  source text not null default '',
+  added_by text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table talent enable row level security;
+alter table talent alter column added_by set default radar_actor();
+
+create table if not exists talent_matches (
+  id text primary key default gen_random_uuid()::text,
+  talent_id text not null references talent(id) on delete cascade,
+  lead_id text not null references leads(id) on delete cascade,
+  job_title text not null default '',
+  job_url text not null default '',
+  score integer not null default 0,
+  reasons text not null default '',
+  gaps text not null default '',
+  source text not null default 'radar',
+  status text not null default 'suggested',
+  candidate_id text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists talent_matches_uniq on talent_matches(talent_id, lead_id, job_url);
+create index if not exists talent_matches_lead_idx on talent_matches(lead_id);
+alter table talent_matches enable row level security;
+
+-- Outreach drafts that put a Talent candidate forward to a contact (meta: talentId, matchId).
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'agent_drafts_kind_check' and pg_get_constraintdef(oid) like '%talent%') then
+    alter table agent_drafts drop constraint if exists agent_drafts_kind_check;
+    alter table agent_drafts add constraint agent_drafts_kind_check check (kind in ('message', 'reengage', 'contact', 'talent'));
+  end if;
+end $$;
