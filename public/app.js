@@ -1321,7 +1321,7 @@
     talentApi("PUT", "/api/talent/" + encodeURIComponent(id), { screening: s });
   }
 
-  function uploadTalentFiles(id, fileList) {
+  function uploadTalentFiles(id, fileList, kind) {
     var picked = Array.prototype.slice.call(fileList || []).filter(function (f) {
       if (FILE_EXTS.indexOf(fileExt(f.name)) === -1) { toast("“" + f.name + "” isn't a supported type. Use a PDF, an image, or a Word or text file."); return false; }
       if (f.size > FILE_MAX_BYTES) { toast("“" + f.name + "” is over the 10 MB limit."); return false; }
@@ -1334,7 +1334,7 @@
     var chain = Promise.resolve();
     picked.forEach(function (f) {
       chain = chain.then(function () {
-        return fetch("/api/talent/" + encodeURIComponent(id) + "/files?kind=" + encodeURIComponent(talentUploadKind), {
+        return fetch("/api/talent/" + encodeURIComponent(id) + "/files?kind=" + encodeURIComponent(kind || talentUploadKind), {
           method: "POST", headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(f.name) }, body: f
         }).then(function (res) {
           return res.json().then(function (j) {
@@ -1550,6 +1550,7 @@
       var h = new RegExp("^\\s*[-*•]?\\s*(?:" + headRe + ")\\b[^:\\n]{0,20}:\\s*(.*)$", "i").exec(ln);
       if (h) { on = true; if (h[1].trim()) out.push(h[1].trim()); return; }
       if (on) {
+        if (!ln.trim() && !out.length) return;
         if (!ln.trim() || anyHead.test(ln) || /^\s*[-*•]?\s*(rating|score|overall|next steps?)\b/i.test(ln)) { on = false; return; }
         out.push(ln.replace(/^\s*[-*•]\s*/, "").trim());
       }
@@ -1671,12 +1672,17 @@
   function renderCallPaste(t) {
     var c = callPaste;
     if (!c || c.tid !== t.id) {
-      return readOnly ? '' : '<div class="cn-open"><button type="button" class="btn btn-sm" data-action="cn-open" data-tid="' + t.id + '">Paste call notes</button>' +
-        '<span class="th-sub">Paste your notes from the screening call and Radar fills in what it can find.</span></div>';
+      return readOnly ? '' : '<div class="cn-open drop-zone" data-drop="notes" data-tid="' + t.id + '"><button type="button" class="btn btn-sm" data-action="cn-open" data-tid="' + t.id + '">Paste call notes</button>' +
+        cnFileButton(t, "or choose a file") +
+        '<span class="th-sub">Paste your notes from the screening call, or drop a Word or PDF file here, and Radar fills in what it can find.</span></div>';
+    }
+    if (c.reading) {
+      return '<div class="cn-box cn-reading" role="status">Reading ' + escapeHtml(c.reading) + '…</div>';
     }
     if (c.step === "paste") {
-      return '<div class="cn-box">' +
-        '<label class="sc-f sc-wide"><span>Notes from the call</span><textarea rows="9" data-action="cn-text" placeholder="Paste your notes as they are: English, US hours, notice, rate, interest, certifications, strengths, concerns...">' + escapeHtml(c.text) + '</textarea></label>' +
+      return '<div class="cn-box drop-zone" data-drop="notes" data-tid="' + t.id + '">' +
+        '<label class="sc-f sc-wide"><span>Notes from the call</span><textarea rows="9" data-action="cn-text" placeholder="Paste your notes as they are, or drop a Word or PDF file here: English, US hours, notice, rate, interest, certifications, strengths, concerns...">' + escapeHtml(c.text) + '</textarea></label>' +
+        (c.file ? '<div class="th-sub">From ' + escapeHtml(c.file.name) + '</div>' : cnFileButton(t, "Read a Word or PDF file instead")) +
         '<div class="tl-row tl-end"><label class="tl-f"><span>Call date</span><input type="date" data-action="cn-date" value="' + escapeHtml(c.date) + '"></label>' +
         '<div class="tl-btns"><button type="button" class="btn btn-sm" data-action="cn-cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-action="cn-read">Read notes</button></div></div>' +
       '</div>';
@@ -1692,10 +1698,45 @@
             (p.from && p.from !== p.shown.replace(/\s+/g, " ") ? '<span class="cn-from">“' + escapeHtml(p.from) + '”</span>' : '') + '</span></label>';
       }).join("") + '</div>' : '<p class="th-sub">Radar couldn\'t pick out any fields. The notes still go on the timeline; fill the fields below by hand, or paste the notes into Claude for a full read.</p>') +
       (t.stage === "Sourced" ? '<label class="cn-item"><input type="checkbox" data-action="cn-vet"' + (c.vet ? ' checked' : '') + '><span class="cn-main">Move ' + escapeHtml(talentFirst(t)) + ' to <strong>Vetted</strong></span></label>' : '') +
+      (c.file ? '<label class="cn-item"><input type="checkbox" data-action="cn-keep"' + (c.keepFile ? ' checked' : '') + '><span class="cn-main">Keep <strong>' + escapeHtml(c.file.name) + '</strong> in Documents</span></label>' : '') +
       '<p class="th-sub">Your full notes are saved on the timeline as a call on ' + fmtDate(c.date) + '.</p>' +
       '<div class="tl-row tl-end"><button type="button" class="btn-link" data-action="cn-back">← Edit the notes</button>' +
         '<div class="tl-btns"><button type="button" class="btn btn-sm" data-action="cn-cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-action="cn-save">Save</button></div></div>' +
     '</div>';
+  }
+
+  var CN_EXTS = ["pdf", "docx", "doc", "txt", "rtf", "md"];
+  function cnFileButton(t, label) {
+    return '<label class="btn-link file-btn cn-file">' + label +
+      '<input type="file" class="file-input" accept=".pdf,.docx,.doc,.txt,.rtf,.md" data-action="cn-file" data-tid="' + t.id + '"></label>';
+  }
+  // Reads the text out of a dropped or chosen notes file on the server, then shows what was found.
+  function readNotesFile(tid, file) {
+    if (!file) return;
+    if (CN_EXTS.indexOf(fileExt(file.name)) === -1) { toast("Radar can read Word (.docx), PDF, text or RTF files."); return; }
+    if (file.size > FILE_MAX_BYTES) { toast("“" + file.name + "” is over the 10 MB limit."); return; }
+    var prev = callPaste && callPaste.tid === tid ? callPaste : null;
+    callPaste = { tid: tid, text: prev ? prev.text : "", date: prev ? prev.date : todayStr(), step: "paste", read: null, pick: {}, vet: true, reading: file.name, file: null, keepFile: true };
+    render();
+    fetch("/api/extract-text", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) }, body: file })
+      .then(function (res) {
+        if (res.status === 401) { window.location.href = "/auth/login"; return null; }
+        return res.json().then(function (j) { if (!res.ok) throw new Error(j.error || ("HTTP " + res.status)); return j; });
+      })
+      .then(function (j) {
+        if (!j || !callPaste || callPaste.tid !== tid) return;
+        callPaste.reading = "";
+        callPaste.text = (callPaste.text.trim() ? callPaste.text.trim() + "\n\n" : "") + j.text;
+        callPaste.file = file;
+        callPaste.read = readCallNotes(callPaste.text);
+        callPaste.step = "review";
+        render();
+      })
+      .catch(function (err) {
+        if (callPaste && callPaste.tid === tid) { callPaste.reading = ""; if (!callPaste.text) callPaste = null; }
+        toast(err.message || "Couldn't read that file.");
+        render();
+      });
   }
 
   function saveCallPaste() {
@@ -1716,7 +1757,9 @@
     if (t.stage === "Sourced" && c.vet) { body.stage = "Vetted"; stage = "Vetted"; }
     if (!next) next = addDays(c.date > todayStr() ? c.date : todayStr(), TALENT_CHECK_DAYS[stage] || 14);
     var text = c.text.trim();
+    var keep = c.file && c.keepFile ? c.file : null;
     callPaste = null;
+    if (keep) uploadTalentFiles(t.id, [keep], "Call notes");
     talentApi("PUT", "/api/talent/" + encodeURIComponent(t.id), body).then(function (res) {
       if (!res) return;
       return talentApi("POST", "/api/talent/" + encodeURIComponent(t.id) + "/activities", { type: "Call", direction: "Outbound", date: c.date, summary: "Screening call notes\n\n" + text, nextCheckIn: next });
@@ -1757,9 +1800,9 @@
           '<span class="file-meta">' + escapeHtml(f.kind) + ' · ' + fmtSize(f.size) + ' · ' + fmtDate(f.uploadedAt.slice(0, 10)) + '</span>' +
           (readOnly ? '' : '<button type="button" class="act-del" data-action="talent-file-del" data-fid="' + escapeHtml(f.id) + '" aria-label="Delete ' + escapeHtml(f.name) + '">✕</button>') + '</div>';
       }).join("") +
-      (readOnly ? '' : '<div class="td-up"><select class="mini" data-action="talent-upkind" aria-label="Document type">' + ["CV", "LinkedIn PDF", "Other"].map(function (k) { return '<option' + (talentUploadKind === k ? ' selected' : '') + '>' + k + '</option>'; }).join("") + '</select>' +
+      (readOnly ? '' : '<div class="td-up drop-zone" data-drop="docs" data-tid="' + escapeHtml(t.id) + '"><select class="mini" data-action="talent-upkind" aria-label="Document type">' + ["CV", "LinkedIn PDF", "Call notes", "Other"].map(function (k) { return '<option' + (talentUploadKind === k ? ' selected' : '') + '>' + k + '</option>'; }).join("") + '</select>' +
         '<label class="btn btn-sm file-btn' + (busy ? ' is-busy' : '') + '">' + (busy ? 'Uploading…' : '+ Upload') +
-        '<input type="file" class="file-input" accept="' + FILE_EXTS.map(function (e) { return "." + e; }).join(",") + '" data-action="talent-file" data-tid="' + escapeHtml(t.id) + '"' + (busy ? ' disabled' : '') + '></label></div>') +
+        '<input type="file" class="file-input" multiple accept="' + FILE_EXTS.map(function (e) { return "." + e; }).join(",") + '" data-action="talent-file" data-tid="' + escapeHtml(t.id) + '"' + (busy ? ' disabled' : '') + '></label><span class="th-sub">or drop files here</span></div>') +
     '</section>';
   }
 
@@ -4831,6 +4874,8 @@
     if (action === "cn-date") { if (callPaste && isIsoDate(t.value)) callPaste.date = t.value; return; }
     if (action === "cn-pick") { if (callPaste) { callPaste.pick[t.getAttribute("data-key")] = t.checked; render(); } return; }
     if (action === "cn-vet") { if (callPaste) callPaste.vet = t.checked; return; }
+    if (action === "cn-keep") { if (callPaste) callPaste.keepFile = t.checked; return; }
+    if (action === "cn-file") { readNotesFile(t.getAttribute("data-tid"), t.files && t.files[0]); t.value = ""; return; }
     if (action === "talent-text") { saveTalentField(t.getAttribute("data-tid"), t.getAttribute("data-key"), t.value); return; }
     if (action === "set-seq-step") { setSeqStep(id, cid, t.value); return; }
     if (action === "pb-tag") { pbDraft.tag = t.value; return; }
@@ -4958,10 +5003,22 @@
     e.dataTransfer.effectAllowed = "move";
     card.classList.add("dragging");
   });
+  document.addEventListener("dragleave", function (e) {
+    if (!e.relatedTarget) Array.prototype.forEach.call(appEl.querySelectorAll(".drop-on"), function (el) { el.classList.remove("drop-on"); });
+  });
   appEl.addEventListener("dragend", function () {
     Array.prototype.forEach.call(appEl.querySelectorAll(".dragging, .drop"), function (el) { el.classList.remove("dragging", "drop"); });
   });
+  function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], "Files") !== -1; }
   appEl.addEventListener("dragover", function (e) {
+    if (hasFiles(e)) {
+      // Files can only land on a drop zone; anywhere else the browser would open them in place of Radar.
+      e.preventDefault();
+      var z = e.target.closest ? e.target.closest("[data-drop]") : null;
+      Array.prototype.forEach.call(appEl.querySelectorAll(".drop-on"), function (el) { if (el !== z) el.classList.remove("drop-on"); });
+      if (z && !readOnly) { z.classList.add("drop-on"); e.dataTransfer.dropEffect = "copy"; } else e.dataTransfer.dropEffect = "none";
+      return;
+    }
     var col = e.target.closest ? e.target.closest(".board-col") : null;
     if (!col) return;
     e.preventDefault();
@@ -4972,6 +5029,16 @@
     if (col && !col.contains(e.relatedTarget)) col.classList.remove("drop");
   });
   appEl.addEventListener("drop", function (e) {
+    if (hasFiles(e)) {
+      e.preventDefault();
+      Array.prototype.forEach.call(appEl.querySelectorAll(".drop-on"), function (el) { el.classList.remove("drop-on"); });
+      var z = e.target.closest ? e.target.closest("[data-drop]") : null;
+      if (!z || readOnly) return;
+      var files = e.dataTransfer.files;
+      if (z.getAttribute("data-drop") === "notes") readNotesFile(z.getAttribute("data-tid"), files[0]);
+      else uploadTalentFiles(z.getAttribute("data-tid"), files);
+      return;
+    }
     var col = e.target.closest ? e.target.closest(".board-col") : null;
     if (!col || !e.dataTransfer) return;
     e.preventDefault();

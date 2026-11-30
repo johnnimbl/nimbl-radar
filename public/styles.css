@@ -906,3 +906,7 @@ th.cl-col-last{white-space:nowrap;}
 .cn-k{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);margin-right:4px;}
 .cn-v{font-weight:700;}
 .cn-from{display:block;font-size:.74rem;color:var(--ink-soft);font-style:italic;margin-top:2px;overflow-wrap:anywhere;}
+.drop-zone{border-radius:10px;transition:outline-color .15s, background .15s;outline:2px dashed transparent;outline-offset:4px;}
+.drop-zone.drop-on{outline-color:var(--teal);background:#eef5f4;}
+.cn-file{font-size:.78rem;}
+.cn-reading{font-size:.84rem;font-weight:600;color:var(--teal);}

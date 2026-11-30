@@ -9,7 +9,7 @@ const STATUSES = ["Available", "Interviewing", "Placed", "Not available"];
 const STAGES = ["Sourced", "Vetted", "Hotlist", "Put forward", "Interviewing", "Placed", "Parked"];
 const MATCH_STATUSES = ["suggested", "added", "dismissed"];
 const ACTIVITY_TYPES = ["Call", "LinkedIn message", "Email", "WhatsApp", "Note", "Put forward", "Client feedback"];
-const FILE_KINDS = ["CV", "LinkedIn PDF", "Other"];
+const FILE_KINDS = ["CV", "LinkedIn PDF", "Call notes", "Other"];
 // John's screening call, kept to known keys.
 const SCREENING_KEYS = { callDate: 10, english: 40, usHours: 40, notice: 120, certsVerified: 40, interest: 40, rating: 1, strengths: 2000, concerns: 2000 };
 const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null);

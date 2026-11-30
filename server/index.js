@@ -14,6 +14,7 @@ const { findEmail } = require("./emailfinder");
 const companyli = require("./companyli");
 const { renderJobDescriptionPdf, renderProfilePdf } = require("./jdpdf");
 const talent = require("./talent");
+const { extractText } = require("./textextract");
 const backup = require("./backup");
 const ext = require("./ext");
 const crypto = require("crypto");
@@ -496,6 +497,21 @@ app.post(
       if (out.error) return res.status(out.status).json({ error: out.error });
       res.json(out.talent);
     } catch (err) { console.error(err); res.status(500).json({ error: "Failed to save the file." }); }
+  }
+);
+// Reads the text out of a dropped Word/PDF/text file (call notes); nothing is stored.
+app.post(
+  "/api/extract-text",
+  ensureAuthenticated,
+  express.raw({ type: "application/octet-stream", limit: MAX_FILE_BYTES + 1024 }),
+  async (req, res) => {
+    try {
+      let name = String(req.get("X-File-Name") || "");
+      try { name = decodeURIComponent(name); } catch (e) { /* keep as sent */ }
+      const out = await extractText(name, req.body);
+      if (out.error) return res.status(out.status).json({ error: out.error });
+      res.json({ text: out.text });
+    } catch (err) { console.error(err); res.status(500).json({ error: "Couldn't read that file." }); }
   }
 );
 app.get("/api/talent-files/:id", ensureAuthenticated, async (req, res) => {
