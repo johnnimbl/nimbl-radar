@@ -275,7 +275,8 @@ async function renderProfilePdf(t, opts) {
     bold: await doc.embedFont(fontBytes.bold, { subset: true }),
   };
   const title = clean(p.headline || t.headline || "Candidate profile");
-  const ref = "Ref. NR-" + String(t.id || "").replace(/[^a-z0-9]/gi, "").slice(-6).toUpperCase();
+  // A code derived from the record id by hashing, so it can't spell out part of the person's name.
+  const ref = "Ref. NR-" + require("crypto").createHash("sha1").update(String(t.id || "")).digest("hex").slice(0, 6).toUpperCase();
   doc.setTitle(title + " - Nimbl.ai");
   doc.setAuthor("Nimbl.ai");
   doc.setCreator("Nimbl Radar");
