@@ -100,4 +100,4 @@ async function deleteFile(pool, id) {
   await pool.query("delete from files where id = $1", [String(id)]);
 }
 
-module.exports = { listFiles, saveFile, getFile, deleteFile, MAX_FILE_BYTES };
+module.exports = { listFiles, saveFile, getFile, deleteFile, MAX_FILE_BYTES, MAX_TOTAL_BYTES, TYPES, extOf, cleanName };

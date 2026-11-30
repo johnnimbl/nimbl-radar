@@ -1,8 +1,19 @@
 // Talent: people Nimbl could put forward, and the roles they match. Claude creates the records
 // (John drops a CV or LinkedIn PDF into a chat); the app lists them, lets John edit the practical
 // fields (vetted, OK to share, availability, rate, status) and act on each match.
+const crypto = require("crypto");
+const files = require("./files");
+
 const STATUSES = ["Available", "Interviewing", "Placed", "Not available"];
+// Where a person sits with Nimbl. Hotlist = vetted, ready and kept warm for the next good role.
+const STAGES = ["Sourced", "Vetted", "Hotlist", "Put forward", "Interviewing", "Placed", "Parked"];
 const MATCH_STATUSES = ["suggested", "added", "dismissed"];
+const ACTIVITY_TYPES = ["Call", "LinkedIn message", "Email", "WhatsApp", "Note", "Put forward", "Client feedback"];
+const FILE_KINDS = ["CV", "LinkedIn PDF", "Other"];
+// John's screening call, kept to known keys.
+const SCREENING_KEYS = { callDate: 10, english: 40, usHours: 40, notice: 120, certsVerified: 40, interest: 40, rating: 1, strengths: 2000, concerns: 2000 };
+const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null);
+const dateStr = (d) => (d ? (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10)) : "");
 
 function str(v, max) { return String(v == null ? "" : v).slice(0, max); }
 function list(v, max) {
@@ -32,6 +43,22 @@ function cleanProfile(p) {
   };
 }
 
+function cleanScreening(s) {
+  s = s && typeof s === "object" ? s : {};
+  const out = {};
+  Object.keys(SCREENING_KEYS).forEach((k) => { if (s[k] != null && s[k] !== "") out[k] = str(s[k], SCREENING_KEYS[k]).trim(); });
+  if (out.callDate && !isoDate(out.callDate)) delete out.callDate;
+  if (out.rating && !/^[1-5]$/.test(out.rating)) delete out.rating;
+  return out;
+}
+
+function activityJson(a) {
+  return { id: a.id, type: a.type, direction: a.direction, summary: a.summary, date: dateStr(a.activity_date), leadId: a.lead_id || "", author: a.author || "", createdAt: a.created_at.toISOString() };
+}
+function fileJson(f) {
+  return { id: f.id, name: f.name, kind: f.kind, size: f.size, ext: files.extOf(f.name), uploadedAt: f.uploaded_at.toISOString(), uploadedBy: f.uploaded_by || "" };
+}
+
 function matchJson(m) {
   return {
     id: m.id, leadId: m.lead_id, company: m.company || "", leadStatus: m.lead_status || "", inCrm: !!m.in_crm,
@@ -40,13 +67,15 @@ function matchJson(m) {
   };
 }
 
-function toJson(r, matches) {
+function toJson(r, matches, acts, fl) {
   return {
     id: r.id, name: r.name, headline: r.headline, linkedin: r.linkedin, email: r.email, phone: r.phone,
     location: r.location, practice: r.practice, seniority: r.seniority,
     yearsExperience: r.years_experience == null ? null : Number(r.years_experience),
     skills: r.skills || [], certifications: r.certifications || [], english: r.english, rate: r.rate,
     availability: r.availability, vetted: !!r.vetted, okToShare: !!r.ok_to_share, status: r.status,
+    stage: STAGES.includes(r.stage) ? r.stage : "Sourced", lastContacted: dateStr(r.last_contacted), nextCheckIn: dateStr(r.next_check_in),
+    screening: cleanScreening(r.screening), activities: (acts || []).map(activityJson), files: (fl || []).map(fileJson),
     summary: r.summary, profile: cleanProfile(r.profile), notes: r.notes, source: r.source, addedBy: r.added_by || "",
     createdAt: r.created_at.toISOString().slice(0, 10), updatedAt: r.updated_at.toISOString(),
     matches: (matches || []).map(matchJson),
@@ -54,20 +83,30 @@ function toJson(r, matches) {
 }
 
 const MATCH_SQL = `select m.*, l.company, l.status lead_status, l.in_crm from talent_matches m join leads l on l.id = m.lead_id`;
+const ACT_SQL = "select * from talent_activities";
+const FILE_SQL = "select id, talent_id, name, kind, size, uploaded_by, uploaded_at from talent_files";
+
+function group(rows) {
+  const by = {};
+  rows.forEach((r) => { (by[r.talent_id] = by[r.talent_id] || []).push(r); });
+  return by;
+}
 
 async function listTalent(pool) {
   const t = await pool.query("select * from talent order by created_at desc, id");
-  const m = await pool.query(MATCH_SQL + " order by m.score desc, m.created_at desc");
-  const by = {};
-  m.rows.forEach((r) => { (by[r.talent_id] = by[r.talent_id] || []).push(r); });
-  return t.rows.map((r) => toJson(r, by[r.id]));
+  const m = group((await pool.query(MATCH_SQL + " order by m.score desc, m.created_at desc")).rows);
+  const a = group((await pool.query(ACT_SQL + " order by activity_date desc, created_at desc")).rows);
+  const f = group((await pool.query(FILE_SQL + " order by uploaded_at desc")).rows);
+  return t.rows.map((r) => toJson(r, m[r.id], a[r.id], f[r.id]));
 }
 
 async function getTalent(pool, id) {
   const t = await pool.query("select * from talent where id = $1", [String(id)]);
   if (!t.rows.length) return null;
   const m = await pool.query(MATCH_SQL + " where m.talent_id = $1 order by m.score desc", [String(id)]);
-  return toJson(t.rows[0], m.rows);
+  const a = await pool.query(ACT_SQL + " where talent_id = $1 order by activity_date desc, created_at desc", [String(id)]);
+  const f = await pool.query(FILE_SQL + " where talent_id = $1 order by uploaded_at desc", [String(id)]);
+  return toJson(t.rows[0], m.rows, a.rows, f.rows);
 }
 
 async function updateTalent(pool, id, body) {
@@ -78,6 +117,14 @@ async function updateTalent(pool, id, body) {
   if ("vetted" in body) add("vetted", body.vetted === true);
   if ("okToShare" in body) add("ok_to_share", body.okToShare === true);
   if ("status" in body && STATUSES.includes(body.status)) add("status", body.status);
+  if ("stage" in body && STAGES.includes(body.stage)) {
+    add("stage", body.stage);
+    // Vetted and beyond means John has screened them (Parked keeps whatever it was).
+    if (body.stage !== "Sourced" && body.stage !== "Parked" && !("vetted" in body)) add("vetted", true);
+  }
+  if ("nextCheckIn" in body) add("next_check_in", isoDate(body.nextCheckIn));
+  if ("lastContacted" in body) add("last_contacted", isoDate(body.lastContacted));
+  if ("screening" in body) add("screening", JSON.stringify(cleanScreening(body.screening)));
   if ("skills" in body) add("skills", list(body.skills));
   if ("profile" in body) add("profile", JSON.stringify(cleanProfile(body.profile)));
   if (sets.length) {
@@ -101,4 +148,60 @@ async function setMatch(pool, id, how, candidateId) {
   return getTalent(pool, r.rows[0].talent_id);
 }
 
-module.exports = { listTalent, getTalent, updateTalent, setMatch, cleanProfile, STATUSES };
+// Logs a touch with the candidate. Outbound touches and calls move "last contacted" on, and the
+// next check-in is set from the form (or cleared when left empty on purpose).
+async function addActivity(pool, id, body) {
+  const t = await pool.query("select id from talent where id = $1", [String(id)]);
+  if (!t.rows.length) return null;
+  const type = ACTIVITY_TYPES.includes(body.type) ? body.type : "Note";
+  const direction = body.direction === "Inbound" ? "Inbound" : "Outbound";
+  const date = isoDate(body.date) || new Date().toISOString().slice(0, 10);
+  const summary = str(body.summary, 8000).trim();
+  if (!summary) throw Object.assign(new Error("Write what happened first."), { status: 400 });
+  await pool.query("insert into talent_activities (talent_id, type, direction, summary, activity_date, lead_id) values ($1,$2,$3,$4,$5,$6)",
+    [String(id), type, direction, summary, date, str(body.leadId, 80)]);
+  if (type !== "Note" && type !== "Client feedback") {
+    await pool.query("update talent set last_contacted = greatest(coalesce(last_contacted, $2::date), $2::date), updated_at = now() where id = $1", [String(id), date]);
+  }
+  if ("nextCheckIn" in body) await pool.query("update talent set next_check_in = $2, updated_at = now() where id = $1", [String(id), isoDate(body.nextCheckIn)]);
+  return getTalent(pool, id);
+}
+
+async function deleteActivity(pool, actId) {
+  const r = await pool.query("delete from talent_activities where id = $1 returning talent_id", [String(actId)]);
+  return r.rows.length ? getTalent(pool, r.rows[0].talent_id) : null;
+}
+
+// Returns { talent } or { status, error }.
+async function saveTalentFile(pool, { talentId, rawName, kind, body, uploadedBy }) {
+  const name = files.cleanName(rawName);
+  const ext = files.extOf(name);
+  if (!name || !files.TYPES[ext]) return { status: 400, error: "That file type isn't supported. Use a PDF, an image, or a Word or text file." };
+  if (!Buffer.isBuffer(body) || !body.length) return { status: 400, error: "The file was empty." };
+  if (body.length > files.MAX_FILE_BYTES) return { status: 413, error: "That file is over the 10 MB limit." };
+  const t = await pool.query("select 1 from talent where id = $1", [String(talentId)]);
+  if (!t.rowCount) return { status: 404, error: "That candidate no longer exists." };
+  const used = await pool.query("select (select coalesce(sum(size),0) from files) + (select coalesce(sum(size),0) from talent_files) as total");
+  if (Number(used.rows[0].total) + body.length > files.MAX_TOTAL_BYTES) return { status: 507, error: "File storage is full. Delete some older files first." };
+  const k = FILE_KINDS.includes(kind) ? kind : (/linkedin|profile/i.test(name) ? "LinkedIn PDF" : /cv|resume|curr/i.test(name) ? "CV" : "Other");
+  await pool.query("insert into talent_files (id, talent_id, name, kind, mime, size, data, uploaded_by) values ($1,$2,$3,$4,$5,$6,$7,$8)",
+    ["tf" + crypto.randomBytes(9).toString("hex"), String(talentId), name, k, files.TYPES[ext][0], body.length, body, str(uploadedBy, 200)]);
+  return { talent: await getTalent(pool, talentId) };
+}
+
+async function getTalentFile(pool, fileId) {
+  const r = await pool.query("select name, data from talent_files where id = $1", [String(fileId)]);
+  if (!r.rowCount) return null;
+  const type = files.TYPES[files.extOf(r.rows[0].name)] || ["application/octet-stream", false];
+  return { name: r.rows[0].name, data: r.rows[0].data, contentType: type[0], inline: type[1] };
+}
+
+async function deleteTalentFile(pool, fileId) {
+  const r = await pool.query("delete from talent_files where id = $1 returning talent_id", [String(fileId)]);
+  return r.rows.length ? getTalent(pool, r.rows[0].talent_id) : null;
+}
+
+module.exports = {
+  listTalent, getTalent, updateTalent, setMatch, cleanProfile, addActivity, deleteActivity,
+  saveTalentFile, getTalentFile, deleteTalentFile, STATUSES, STAGES, ACTIVITY_TYPES, FILE_KINDS,
+};

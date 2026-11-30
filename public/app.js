@@ -85,11 +85,12 @@
   var cardMore = false;               // client card: show the full company text instead of the short version
   var tlLimit = 12;                   // client card: how many timeline entries are showing
   var view = "leads";
+  var pendingTalentHash = "";        // #talent/board or #talent/<id>, applied once the Talent code below has set up
   var pendingFocus = null;            // #lead/<company>/<contact> link (e.g. from the LinkedIn extension), opened once data loads
   (function readHash() {
     var h = (window.location.hash || "").replace(/^#/, "");
     var parts = h.split("/");
-    if (VIEWS.indexOf(parts[0]) !== -1) { view = parts[0]; if (view === "crm" && parts[1]) crmLeadId = decodeURIComponent(parts[1]); }
+    if (VIEWS.indexOf(parts[0]) !== -1) { view = parts[0]; if (view === "crm" && parts[1]) crmLeadId = decodeURIComponent(parts[1]); if (view === "talent" && parts[1]) pendingTalentHash = decodeURIComponent(parts[1]); }
     if (parts[0] === "lead" && parts[1]) pendingFocus = { id: decodeURIComponent(parts[1]), cid: parts[2] ? decodeURIComponent(parts[2]) : "" };
   }());
   var playbook = [];                 // research notes, objection cheat sheet, templates (see server/playbook.js)
@@ -605,8 +606,10 @@
     view = VIEWS.indexOf(v) !== -1 ? v : "leads";
     activityForm = null;
     crmLeadId = null;
+    talentId = null;
+    talentLog = null;
     stopDictation();
-    try { window.history.replaceState(null, "", view === "leads" ? window.location.pathname : "#" + view); } catch (e) { /* ignore */ }
+    try { window.history.replaceState(null, "", view === "leads" ? window.location.pathname : view === "talent" && talentPage === "board" ? "#talent/board" : "#" + view); } catch (e) { /* ignore */ }
   }
 
   /* ---------------- rendering ---------------- */
@@ -1115,7 +1118,6 @@
   var talentQuery = "";
   var talentOpen = {};                // candidate id -> dismissed matches shown
   var talentBusy = 0;
-  var TALENT_STATUSES = ["Available", "Interviewing", "Placed", "Not available"];
 
   function loadTalent() {
     return fetch("/api/talent").then(function (res) {
@@ -1211,60 +1213,421 @@
     '</div>';
   }
 
-  function renderTalentCard(t) {
-    var d = readOnly ? " disabled" : "";
-    var live = t.matches.filter(function (m) { return m.status !== "dismissed"; });
-    var gone = t.matches.filter(function (m) { return m.status === "dismissed"; });
-    var hasProfile = !!(t.profile && (t.profile.headline || t.profile.summary));
-    var meta = [t.practice, t.seniority, t.yearsExperience ? t.yearsExperience + "+ yrs" : "", t.location, t.english ? "English: " + t.english : ""].filter(Boolean);
-    return '<section class="tal-card" data-talent="' + escapeHtml(t.id) + '">' +
-      '<div class="tal-top">' +
-        '<div class="tal-id">' +
-          '<div class="tal-name">' + escapeHtml(t.name || "(no name)") + '</div>' +
-          (t.headline ? '<div class="tal-headline">' + escapeHtml(t.headline) + '</div>' : '') +
-          (meta.length ? '<div class="tal-meta">' + meta.map(escapeHtml).join(" · ") + '</div>' : '') +
-        '</div>' +
-        '<div class="tal-flags">' +
-          '<label class="tal-check' + (t.vetted ? ' on' : '') + '"><input type="checkbox" data-action="talent-bool" data-tid="' + t.id + '" data-key="vetted"' + (t.vetted ? ' checked' : '') + d + '> Vetted</label>' +
-          '<label class="tal-check' + (t.okToShare ? ' on' : '') + '"><input type="checkbox" data-action="talent-bool" data-tid="' + t.id + '" data-key="okToShare"' + (t.okToShare ? ' checked' : '') + d + '> OK to share</label>' +
-          '<select class="mini" data-action="talent-status" data-tid="' + t.id + '" aria-label="Availability status"' + d + '>' +
-            TALENT_STATUSES.map(function (s) { return '<option' + (t.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join("") + '</select>' +
-        '</div>' +
+  // ---- Talent: home dashboard, stage board and a profile page per person ----
+
+  var TALENT_STAGES = ["Sourced", "Vetted", "Hotlist", "Put forward", "Interviewing", "Placed", "Parked"];
+  var TALENT_STAGE_HINT = {
+    "Sourced": "Found, not screened yet", "Vetted": "Screened on a call", "Hotlist": "Ready, kept warm",
+    "Put forward": "Profile sent to a client", "Interviewing": "In a client process", "Placed": "Working with a client", "Parked": "Not available for now"
+  };
+  // How often to check in with someone at each stage when no date is set.
+  var TALENT_CHECK_DAYS = { "Vetted": 30, "Hotlist": 14, "Put forward": 7, "Interviewing": 7, "Placed": 30 };
+  var TALENT_ACT_TYPES = ["Call", "LinkedIn message", "Email", "WhatsApp", "Note", "Put forward", "Client feedback"];
+  var SCREEN_OPTS = {
+    english: ["Basic", "Conversational", "Professional", "Fluent / C1+"],
+    usHours: ["Yes, full overlap", "Partial overlap", "No"],
+    certsVerified: ["All verified", "Some verified", "Not verified yet", "None claimed"],
+    interest: ["Actively looking", "Open to the right role", "Passive", "Not looking"]
+  };
+  var talentPage = "home";            // "home" | "board"
+  var talentId = null;                // profile open, when set
+  var talentFilter = { practice: "", seniority: "" };
+  var talentLog = null;               // the "log a touch" form on a profile: { tid, type, direction, date, summary, leadId, nextCheckIn }
+  var talentUploadKind = "CV";
+  var talentUploading = {};
+  if (pendingTalentHash === "board") talentPage = "board"; else if (pendingTalentHash) talentId = pendingTalentHash;
+
+  function talentStageIdx(s) { var i = TALENT_STAGES.indexOf(s); return i === -1 ? 0 : i; }
+  function talentFirst(t) { return ((t.name || "").trim().split(/\s+/)[0]) || "them"; }
+  function talentCountry(t) { var p = (t.location || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean); return p.length ? p[p.length - 1] : ""; }
+  function liveMatches(t) { return t.matches.filter(function (m) { return m.status !== "dismissed"; }); }
+  function topMatch(t) { return liveMatches(t).filter(function (m) { return m.status === "suggested"; })[0] || null; }
+
+  // Who needs a check-in: a set date that is due within a week, or no date and too long since the last touch.
+  function talentCheckIn(t) {
+    if (!TALENT_CHECK_DAYS[t.stage]) return null;
+    var today = todayStr();
+    if (isIsoDate(t.nextCheckIn)) {
+      var d = diffDays(t.nextCheckIn, today);
+      if (d < 0) return { level: "overdue", label: "Overdue " + (-d) + (d === -1 ? " day" : " days"), sort: d };
+      if (d === 0) return { level: "due", label: "Due today", sort: 0 };
+      if (d <= 7) return { level: "soon", label: "Due " + fmtDate(t.nextCheckIn).replace(/, \d{4}$/, ""), sort: d };
+      return null;
+    }
+    var limit = TALENT_CHECK_DAYS[t.stage];
+    if (!isIsoDate(t.lastContacted)) return { level: "due", label: "No contact logged", sort: 0 };
+    var since = diffDays(today, t.lastContacted);
+    if (since >= limit) return { level: "overdue", label: since + " days since contact", sort: limit - since };
+    return null;
+  }
+  function talentDueCount() { return talent.filter(function (t) { var c = talentCheckIn(t); return c && c.level !== "soon"; }).length; }
+
+  function talentMatchesQuery(t) {
+    var q = talentQuery.trim().toLowerCase();
+    if (q && [t.name, t.headline, t.location, t.practice, t.seniority, t.stage].concat(t.skills, t.certifications).join(" ").toLowerCase().indexOf(q) === -1) return false;
+    if (talentFilter.practice && t.practice !== talentFilter.practice) return false;
+    if (talentFilter.seniority && t.seniority !== talentFilter.seniority) return false;
+    return true;
+  }
+
+  function openTalent(id, logOpen) {
+    view = "talent";
+    talentId = id;
+    talentLog = logOpen ? newTalentLog(findTalent(id)) : null;
+    try { window.history.pushState(null, "", "#talent/" + encodeURIComponent(id)); } catch (e) { /* ignore */ }
+    render();
+    window.scrollTo(0, 0);
+  }
+  function talentNav(page) {
+    view = "talent";
+    talentId = null;
+    talentLog = null;
+    talentPage = page === "board" ? "board" : "home";
+    try { window.history.pushState(null, "", talentPage === "board" ? "#talent/board" : "#talent"); } catch (e) { /* ignore */ }
+    render();
+    window.scrollTo(0, 0);
+  }
+  function newTalentLog(t) {
+    var days = (t && TALENT_CHECK_DAYS[t.stage]) || 14;
+    return { tid: t ? t.id : "", type: "Call", direction: "Outbound", date: todayStr(), summary: "", leadId: "", nextCheckIn: addDays(todayStr(), days) };
+  }
+
+  function setTalentStage(id, stage) {
+    var t = findTalent(id);
+    if (!t || t.stage === stage || TALENT_STAGES.indexOf(stage) === -1) { render(); return; }
+    t.stage = stage;
+    if (stage !== "Sourced" && stage !== "Parked") t.vetted = true;
+    talentApi("PUT", "/api/talent/" + encodeURIComponent(id), { stage: stage });
+    toast((t.name || "Candidate") + " moved to " + stage + ".");
+  }
+
+  function saveTalentLog() {
+    var f = talentLog;
+    var t = f && findTalent(f.tid);
+    if (!t) return;
+    if (!f.summary.trim()) { toast("Write what happened first."); return; }
+    var bumpStage = f.type === "Put forward" && talentStageIdx(t.stage) < talentStageIdx("Put forward");
+    talentLog = null;
+    talentApi("POST", "/api/talent/" + encodeURIComponent(t.id) + "/activities", { type: f.type, direction: f.direction, date: f.date, summary: f.summary, leadId: f.leadId, nextCheckIn: f.nextCheckIn })
+      .then(function (res) { if (res && bumpStage) setTalentStage(t.id, "Put forward"); });
+  }
+
+  function saveScreening(id, key, value) {
+    var t = findTalent(id);
+    if (!t) return;
+    var s = {}; Object.keys(t.screening || {}).forEach(function (k) { s[k] = t.screening[k]; });
+    if (value === "" || value == null) delete s[key]; else s[key] = String(value);
+    t.screening = s;
+    talentApi("PUT", "/api/talent/" + encodeURIComponent(id), { screening: s });
+  }
+
+  function uploadTalentFiles(id, fileList) {
+    var picked = Array.prototype.slice.call(fileList || []).filter(function (f) {
+      if (FILE_EXTS.indexOf(fileExt(f.name)) === -1) { toast("“" + f.name + "” isn't a supported type. Use a PDF, an image, or a Word or text file."); return false; }
+      if (f.size > FILE_MAX_BYTES) { toast("“" + f.name + "” is over the 10 MB limit."); return false; }
+      if (!f.size) { toast("“" + f.name + "” is empty."); return false; }
+      return true;
+    });
+    if (!picked.length) return;
+    talentUploading[id] = (talentUploading[id] || 0) + picked.length;
+    render();
+    var chain = Promise.resolve();
+    picked.forEach(function (f) {
+      chain = chain.then(function () {
+        return fetch("/api/talent/" + encodeURIComponent(id) + "/files?kind=" + encodeURIComponent(talentUploadKind), {
+          method: "POST", headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(f.name) }, body: f
+        }).then(function (res) {
+          return res.json().then(function (j) {
+            if (!res.ok) throw new Error(j.error || ("HTTP " + res.status));
+            talent = talent.map(function (x) { return x.id === j.id ? j : x; });
+          });
+        }).catch(function (err) { toast("Couldn't upload “" + f.name + "”: " + err.message); })
+          .finally(function () { talentUploading[id]--; render(); });
+      });
+    });
+  }
+
+  function stagePill(s) { return '<span class="ts-pill ts-' + s.toLowerCase().replace(/\s+/g, "-") + '">' + escapeHtml(s) + '</span>'; }
+  function checkBadge(c) { return c ? '<span class="tc-badge tc-' + c.level + '">' + escapeHtml(c.label) + '</span>' : ''; }
+  function nameBtn(t, cls) { return '<button type="button" class="' + (cls || "tal-link") + '" data-action="talent-open" data-tid="' + escapeHtml(t.id) + '">' + escapeHtml(t.name || "(no name)") + '</button>'; }
+
+  function renderTalentHeader() {
+    var practices = {}, levels = {};
+    talent.forEach(function (t) { if (t.practice) practices[t.practice] = 1; if (t.seniority) levels[t.seniority] = 1; });
+    function sel(key, label, opts) {
+      return '<select class="mini" data-action="talent-filter" data-key="' + key + '" aria-label="' + label + '"><option value="">' + label + ': all</option>' +
+        Object.keys(opts).sort().map(function (o) { return '<option' + (talentFilter[key] === o ? ' selected' : '') + '>' + escapeHtml(o) + '</option>'; }).join("") + '</select>';
+    }
+    return '<div class="tal-head">' +
+      '<div class="tal-nav" role="tablist">' +
+        '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + (talentPage === "home") + '" data-action="talent-page" data-page="home">Home</button>' +
+        '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + (talentPage === "board") + '" data-action="talent-page" data-page="board">Board</button>' +
       '</div>' +
-      (t.skills.length || t.certifications.length ? '<div class="tal-skills">' + t.skills.slice(0, 14).map(function (s) { return '<span class="tal-skill">' + escapeHtml(s) + '</span>'; }).join("") +
-        t.certifications.slice(0, 8).map(function (s) { return '<span class="tal-skill tal-cert" title="Certification">' + escapeHtml(s) + '</span>'; }).join("") + '</div>' : '') +
-      '<div class="tal-fields">' +
-        '<label>Available from <input type="text" value="' + escapeHtml(t.availability) + '" placeholder="e.g. January 2027" data-action="talent-text" data-tid="' + t.id + '" data-key="availability"' + d + '></label>' +
-        '<label>Rate <input type="text" value="' + escapeHtml(t.rate) + '" placeholder="e.g. $45/h" data-action="talent-text" data-tid="' + t.id + '" data-key="rate"' + d + '></label>' +
+      '<div class="tal-tools">' +
+        sel("practice", "Practice", practices) + sel("seniority", "Seniority", levels) +
+        '<input type="search" class="tal-search" placeholder="Search name, skill, location" value="' + escapeHtml(talentQuery) + '" data-action="talent-search" aria-label="Search talent">' +
       '</div>' +
-      '<div class="tal-links">' +
-        (/^https?:\/\//.test(t.linkedin) ? '<a href="' + escapeHtml(t.linkedin) + '" target="_blank" rel="noopener">LinkedIn ↗</a>' : '') +
-        (hasProfile ? '<a href="/api/talent/' + encodeURIComponent(t.id) + '/profile.pdf" target="_blank" rel="noopener">Anonymised profile (PDF) ↗</a>' : '<span class="tal-muted">No anonymised profile yet</span>') +
-        '<span class="tal-muted">Added ' + fmtDate(t.createdAt) + (whoName(t.addedBy) ? ' by ' + escapeHtml(whoName(t.addedBy)) : '') + '</span>' +
+    '</div>';
+  }
+
+  function renderTalentHome(items) {
+    var funnel = '<div class="tf-funnel">' + TALENT_STAGES.map(function (s) {
+      var n = items.filter(function (t) { return t.stage === s; }).length;
+      return '<button type="button" class="tf-cell' + (s === "Parked" ? ' tf-parked' : '') + (n ? '' : ' tf-zero') + '" data-action="talent-page" data-page="board" title="' + escapeHtml(TALENT_STAGE_HINT[s]) + '">' +
+        '<span class="tf-lbl">' + s + '</span><span class="tf-num mono">' + n + '</span><span class="tf-hint">' + escapeHtml(TALENT_STAGE_HINT[s]) + '</span></button>';
+    }).join("") + '</div>';
+
+    var due = items.map(function (t) { return { t: t, c: talentCheckIn(t) }; }).filter(function (x) { return x.c; })
+      .sort(function (a, b) { return a.c.sort - b.c.sort; });
+    var dueHtml = due.length ? due.map(function (x) {
+      var t = x.t;
+      return '<div class="th-row">' +
+        '<div class="th-main">' + nameBtn(t) + ' ' + stagePill(t.stage) +
+          '<div class="th-sub">' + escapeHtml(t.headline || "") + '</div>' +
+          '<div class="th-sub">' + (t.lastContacted ? 'Last contact ' + fmtDate(t.lastContacted) : 'No contact logged yet') + '</div></div>' +
+        '<div class="th-side">' + checkBadge(x.c) +
+          (readOnly ? '' : '<button type="button" class="btn btn-sm" data-action="talent-log" data-tid="' + escapeHtml(t.id) + '">Log contact</button>') + '</div>' +
+      '</div>';
+    }).join("") : '<div class="act-empty">Nobody needs a check-in this week.</div>';
+
+    var hot = items.filter(function (t) { return t.stage === "Hotlist"; });
+    var hotHtml = hot.length ? hot.map(function (t) {
+      var m = topMatch(t);
+      return '<div class="th-row">' +
+        '<div class="th-main">' + nameBtn(t) +
+          '<div class="th-sub">' + escapeHtml([t.headline, talentCountry(t)].filter(Boolean).join(" · ")) + '</div>' +
+          '<div class="th-sub">' + (t.availability ? 'Available: ' + escapeHtml(t.availability) : 'Availability not set') + (t.okToShare ? '' : ' · <span class="th-warn">not cleared to share</span>') + '</div></div>' +
+        (m ? '<div class="th-side"><span class="tm-score ' + scoreClass(m.score) + '">' + m.score + '</span><span class="th-sub th-right">' + escapeHtml(m.company) + '</span></div>' : '') +
+      '</div>';
+    }).join("") : '<div class="act-empty">No one on the hotlist yet. Move vetted people you\'d put forward tomorrow into Hotlist on the board.</div>';
+
+    var best = [];
+    items.forEach(function (t) {
+      if (t.stage === "Placed" || t.stage === "Parked") return;
+      t.matches.forEach(function (m) { if (m.status === "suggested" && DEAD_STATUSES.indexOf(m.leadStatus) === -1) best.push({ t: t, m: m }); });
+    });
+    best.sort(function (a, b) { return b.m.score - a.m.score; });
+    var bestHtml = best.length ? best.slice(0, 8).map(function (x) {
+      var td = talentDraft(x.m);
+      return '<div class="th-row th-match">' +
+        '<span class="tm-score ' + scoreClass(x.m.score) + '">' + x.m.score + '</span>' +
+        '<div class="th-main">' + nameBtn(x.t) + ' <span class="th-arrow">→</span> <button type="button" class="tm-co" data-action="goto-lead" data-id="' + escapeHtml(x.m.leadId) + '">' + escapeHtml(x.m.company) + '</button>' +
+          '<div class="th-sub">' + escapeHtml(x.m.jobTitle || "") + '</div>' +
+          '<div class="th-chips">' + (td ? '<span class="tm-src tm-new">Draft ready for ' + escapeHtml(td.contact ? td.contact.name : "contact") + '</span>' : '') +
+            (x.t.okToShare ? '' : '<span class="tm-src tm-dead">Not cleared</span>') + '</div></div>' +
+      '</div>';
+    }).join("") + (best.length > 8 ? '<div class="th-sub">+ ' + (best.length - 8) + ' more on the candidates\' profiles</div>' : '') : '<div class="act-empty">No open matches. Ask Claude to look again when new roles come in.</div>';
+
+    var acts = [];
+    items.forEach(function (t) { (t.activities || []).forEach(function (a) { acts.push({ t: t, a: a }); }); });
+    acts.sort(function (a, b) { return (b.a.date + b.a.createdAt).localeCompare(a.a.date + a.a.createdAt); });
+    var recentHtml = acts.length ? acts.slice(0, 6).map(function (x) {
+      return '<div class="th-row th-act"><div class="th-main">' + nameBtn(x.t) + ' <span class="th-sub">· ' + escapeHtml(x.a.type) + ' · ' + fmtDate(x.a.date) + '</span>' +
+        '<div class="th-sub th-clip">' + escapeHtml(x.a.summary) + '</div></div></div>';
+    }).join("") : '<div class="act-empty">Calls and messages you log on a profile show up here.</div>';
+
+    return funnel +
+      '<div class="th-grid">' +
+        '<section class="th-panel"><h3>Check in this week <span class="mono th-count">' + due.length + '</span></h3>' + dueHtml + '</section>' +
+        '<section class="th-panel"><h3>Hotlist <span class="mono th-count">' + hot.length + '</span></h3>' + hotHtml + '</section>' +
+        '<section class="th-panel"><h3>Best open matches</h3>' + bestHtml + '</section>' +
+        '<section class="th-panel"><h3>Recent activity</h3>' + recentHtml + '</section>' +
+      '</div>';
+  }
+
+  function renderTalentBoard(items) {
+    return '<div class="board tb-board">' + TALENT_STAGES.map(function (s) {
+      var cards = items.filter(function (t) { return t.stage === s; }).sort(function (a, b) {
+        var ca = talentCheckIn(a), cb = talentCheckIn(b);
+        return (ca ? ca.sort : 99) - (cb ? cb.sort : 99) || (a.name || "").localeCompare(b.name || "");
+      });
+      return '<div class="board-col' + (cards.length ? '' : ' is-empty') + '" data-stage="' + s + '" data-board="talent">' +
+        '<div class="board-head"><span title="' + escapeHtml(TALENT_STAGE_HINT[s]) + '">' + s + '</span><span class="mono">' + cards.length + '</span></div>' +
+        '<div class="board-body">' + (cards.length ? cards.map(renderTalentBoardCard).join("") : '<div class="board-empty">' + escapeHtml(TALENT_STAGE_HINT[s]) + '</div>') + '</div>' +
+      '</div>';
+    }).join("") + '</div>';
+  }
+
+  function renderTalentBoardCard(t) {
+    var m = topMatch(t);
+    var c = talentCheckIn(t);
+    var meta = [t.seniority, talentCountry(t), t.yearsExperience ? t.yearsExperience + "+ yrs" : ""].filter(Boolean);
+    return '<div class="kb-card tb-card"' + (readOnly ? '' : ' draggable="true" data-drag="talent|' + escapeHtml(t.id) + '"') + '>' +
+      '<div class="kb-top">' + nameBtn(t, "kb-name") + checkBadge(c) + '</div>' +
+      '<div class="kb-co">' + escapeHtml(t.headline || t.practice || "") + '</div>' +
+      (meta.length ? '<div class="kb-meta">' + meta.map(escapeHtml).join(" · ") + '</div>' : '') +
+      (m ? '<div class="kb-meta"><span class="tb-score ' + scoreClass(m.score) + '">' + m.score + '</span> ' + escapeHtml(m.company) + (liveMatches(t).length > 1 ? ' +' + (liveMatches(t).length - 1) : '') + '</div>' : '') +
+      ((t.stage === "Vetted" || t.stage === "Hotlist") && !t.okToShare ? '<div class="kb-meta th-warn">Not cleared to share</div>' : '') +
+      (readOnly ? '' : '<div class="kb-actions"><select class="mini kb-move" data-action="talent-stage" data-tid="' + escapeHtml(t.id) + '" aria-label="Move ' + escapeHtml(t.name || "candidate") + ' to stage">' +
+        TALENT_STAGES.map(function (s) { return '<option' + (t.stage === s ? ' selected' : '') + '>' + s + '</option>'; }).join("") + '</select></div>') +
+    '</div>';
+  }
+
+  function renderTalentLogForm(t) {
+    var f = talentLog;
+    if (!f || f.tid !== t.id) {
+      return readOnly ? '' : '<button type="button" class="btn btn-sm" data-action="talent-log" data-tid="' + escapeHtml(t.id) + '">+ Log a call, message or note</button>';
+    }
+    var cos = {};
+    t.matches.forEach(function (m) { if (m.status !== "dismissed") cos[m.leadId] = m.company; });
+    function fld(key, label, inner) { return '<label class="tl-f tl-' + key + '"><span>' + label + '</span>' + inner + '</label>'; }
+    return '<div class="tl-form">' +
+      '<div class="tl-row">' +
+        fld("type", "What", '<select class="mini" data-action="tlog-field" data-key="type">' + TALENT_ACT_TYPES.map(function (x) { return '<option' + (f.type === x ? ' selected' : '') + '>' + x + '</option>'; }).join("") + '</select>') +
+        fld("direction", "Who started it", '<select class="mini" data-action="tlog-field" data-key="direction"><option value="Outbound"' + (f.direction === "Outbound" ? ' selected' : '') + '>You</option><option value="Inbound"' + (f.direction === "Inbound" ? ' selected' : '') + '>' + escapeHtml(talentFirst(t)) + '</option></select>') +
+        fld("date", "Date", '<input type="date" data-action="tlog-field" data-key="date" value="' + escapeHtml(f.date) + '">') +
+        (Object.keys(cos).length ? fld("lead", "About a role at", '<select class="mini" data-action="tlog-field" data-key="leadId"><option value="">(none)</option>' +
+          Object.keys(cos).map(function (k) { return '<option value="' + escapeHtml(k) + '"' + (f.leadId === k ? ' selected' : '') + '>' + escapeHtml(cos[k]) + '</option>'; }).join("") + '</select>') : '') +
       '</div>' +
-      (!t.okToShare ? '<div class="tal-warn">Not cleared to share yet. Tick "OK to share" once ' + escapeHtml((t.name || "they").split(" ")[0]) + ' has agreed to be put forward, even anonymously.</div>' : '') +
-      '<div class="tal-matches"><div class="cc-lbl">Matches · ' + live.length + '</div>' +
-        (live.length ? live.map(function (m) { return renderMatchRow(t, m); }).join("") : '<div class="act-empty">No open matches. Ask Claude to look again when new roles come in.</div>') +
-        (gone.length ? '<button type="button" class="btn-link" data-action="talent-gone" data-tid="' + t.id + '">' + (talentOpen[t.id] ? 'Hide' : 'Show') + ' ' + gone.length + ' marked not a match</button>' +
-          (talentOpen[t.id] ? gone.map(function (m) { return renderMatchRow(t, m); }).join("") : '') : '') +
+      '<textarea rows="3" data-action="tlog-field" data-key="summary" placeholder="What did you talk about? Interest, availability, rate, anything that changed.">' + escapeHtml(f.summary) + '</textarea>' +
+      '<div class="tl-row tl-end">' +
+        fld("next", "Next check-in", '<input type="date" data-action="tlog-field" data-key="nextCheckIn" value="' + escapeHtml(f.nextCheckIn) + '">') +
+        '<div class="tl-btns"><button type="button" class="btn btn-sm" data-action="talent-log-cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-action="talent-log-save">Save</button></div>' +
       '</div>' +
-      (t.summary || t.notes ? '<details class="tal-notes"><summary>Claude\'s notes</summary>' + (t.summary ? '<p>' + escapeHtml(t.summary) + '</p>' : '') + (t.notes ? '<p>' + escapeHtml(t.notes) + '</p>' : '') + '</details>' : '') +
+    '</div>';
+  }
+
+  function renderTalentTimeline(t) {
+    var acts = t.activities || [];
+    return '<section class="panel tp-panel"><h3>Timeline</h3>' + renderTalentLogForm(t) +
+      (acts.length ? '<div class="tp-tl">' + acts.map(function (a) {
+        var l = a.leadId ? findLead(a.leadId) : null;
+        return '<div class="tp-tl-item">' +
+          '<div class="tp-tl-head"><strong>' + escapeHtml(a.type) + '</strong>' + (a.direction === "Inbound" ? ' <span class="tm-src">from ' + escapeHtml(talentFirst(t)) + '</span>' : '') +
+            (l ? ' <span class="tm-src">' + escapeHtml(l.company) + '</span>' : '') +
+            '<span class="th-sub">' + fmtDate(a.date) + (whoName(a.author) ? ' · ' + escapeHtml(whoName(a.author)) : '') + '</span>' +
+            (readOnly ? '' : '<button type="button" class="act-del" data-action="talent-act-del" data-aid="' + escapeHtml(a.id) + '" aria-label="Delete this entry">✕</button>') + '</div>' +
+          '<div class="tp-tl-body">' + escapeHtml(a.summary) + '</div></div>';
+      }).join("") + '</div>' : '<div class="act-empty">Nothing logged yet. Log your first call or message so Radar knows when to remind you.</div>') +
     '</section>';
   }
 
-  function renderTalent() {
-    var q = talentQuery.trim().toLowerCase();
-    var items = talent.filter(function (t) {
-      if (!q) return true;
-      return [t.name, t.headline, t.location, t.practice, t.seniority].concat(t.skills, t.certifications).join(" ").toLowerCase().indexOf(q) !== -1;
-    });
-    return '<div class="tal">' +
-      '<div class="tal-head">' +
-        '<div><h2>Talent</h2><p class="tal-hint">Drop a CV or LinkedIn PDF into Claude and ask it to add the candidate to Radar. Claude saves them here, matches them to roles at the companies Radar tracks, looks for new roles on the market, and drafts the outreach for you to send.</p></div>' +
-        '<input type="search" class="tal-search" placeholder="Search name, skill, location" value="' + escapeHtml(talentQuery) + '" data-action="talent-search" aria-label="Search talent">' +
+  function renderTalentMatches(t) {
+    var subs = t.matches.filter(function (m) { return m.status === "added"; });
+    var open = t.matches.filter(function (m) { return m.status === "suggested"; });
+    var gone = t.matches.filter(function (m) { return m.status === "dismissed"; });
+    var subsHtml = subs.map(function (m) {
+      var l = findLead(m.leadId);
+      var cd = l && m.candidateId ? (l.candidates || []).filter(function (c) { return c.id === m.candidateId; })[0] : null;
+      var notes = cd && cd.notes && cd.notes.length ? cd.notes[cd.notes.length - 1] : null;
+      return '<div class="tp-sub">' +
+        '<span class="tm-score ' + scoreClass(m.score) + '">' + m.score + '</span>' +
+        '<div class="th-main"><button type="button" class="tm-co" data-action="goto-lead" data-id="' + escapeHtml(m.leadId) + '">' + escapeHtml(m.company) + '</button> · ' + escapeHtml(m.jobTitle || "") +
+          (notes ? '<div class="th-sub th-clip">Latest: ' + escapeHtml(notes.text) + '</div>' : '') + '</div>' +
+        '<span class="ts-pill ts-client">' + escapeHtml(cd ? cd.stage : "Removed from pipeline") + '</span>' +
+      '</div>';
+    }).join("");
+    return '<section class="panel tp-panel"><h3>Matches and submissions</h3>' +
+      (subs.length ? '<div class="cc-lbl">In client pipelines · ' + subs.length + '</div>' + subsHtml : '') +
+      '<div class="cc-lbl tp-gap">Open matches · ' + open.length + '</div>' +
+      (open.length ? open.map(function (m) { return renderMatchRow(t, m); }).join("") : '<div class="act-empty">No open matches. Ask Claude to look again when new roles come in.</div>') +
+      (gone.length ? '<button type="button" class="btn-link" data-action="talent-gone" data-tid="' + t.id + '">' + (talentOpen[t.id] ? 'Hide' : 'Show') + ' ' + gone.length + ' marked not a match</button>' +
+        (talentOpen[t.id] ? gone.map(function (m) { return renderMatchRow(t, m); }).join("") : '') : '') +
+    '</section>';
+  }
+
+  function renderScreening(t) {
+    var s = t.screening || {};
+    var d = readOnly ? " disabled" : "";
+    function pick(key, label) {
+      return '<label class="sc-f"><span>' + label + '</span><select class="mini" data-action="talent-screen" data-tid="' + t.id + '" data-key="' + key + '"' + d + '><option value="">Not checked</option>' +
+        SCREEN_OPTS[key].map(function (o) { return '<option' + (s[key] === o ? ' selected' : '') + '>' + escapeHtml(o) + '</option>'; }).join("") + '</select></label>';
+    }
+    var rating = parseInt(s.rating || "0", 10);
+    return '<section class="panel tp-panel"><h3>Screening</h3>' +
+      '<div class="sc-grid">' +
+        '<label class="sc-f"><span>Screening call</span><input type="date" data-action="talent-screen" data-tid="' + t.id + '" data-key="callDate" value="' + escapeHtml(s.callDate || "") + '"' + d + '></label>' +
+        pick("interest", "Interest") + pick("english", "English") + pick("usHours", "US hours") + pick("certsVerified", "Certifications") +
+        '<label class="sc-f"><span>Notice period</span><input type="text" data-action="talent-screen" data-tid="' + t.id + '" data-key="notice" value="' + escapeHtml(s.notice || "") + '" placeholder="e.g. 2 weeks"' + d + '></label>' +
       '</div>' +
-      (items.length ? items.map(renderTalentCard).join("") :
-        '<div class="empty">' + (talent.length ? 'Nobody matches that search.' : '<strong>No candidates yet.</strong><br>Drop a CV or a LinkedIn profile PDF into a chat with Claude and say "add this candidate to Radar".') + '</div>') +
+      '<div class="sc-f"><span>Your rating</span><div class="sc-stars" role="radiogroup" aria-label="Your rating">' + [1, 2, 3, 4, 5].map(function (n) {
+        return '<button type="button" role="radio" aria-checked="' + (rating === n) + '" class="sc-star' + (n <= rating ? ' on' : '') + '" data-action="talent-rate" data-tid="' + t.id + '" data-n="' + n + '"' + d + ' aria-label="' + n + ' out of 5">★</button>';
+      }).join("") + '</div></div>' +
+      '<label class="sc-f sc-wide"><span>Strengths</span><textarea rows="2" data-action="talent-screen" data-tid="' + t.id + '" data-key="strengths"' + d + '>' + escapeHtml(s.strengths || "") + '</textarea></label>' +
+      '<label class="sc-f sc-wide"><span>Concerns</span><textarea rows="2" data-action="talent-screen" data-tid="' + t.id + '" data-key="concerns"' + d + '>' + escapeHtml(s.concerns || "") + '</textarea></label>' +
+    '</section>';
+  }
+
+  function renderTalentDocs(t) {
+    var hasProfile = !!(t.profile && (t.profile.headline || t.profile.summary));
+    var busy = talentUploading[t.id] > 0;
+    return '<section class="panel tp-panel"><h3>Documents</h3>' +
+      '<div class="file-item"><span class="file-ext">PDF</span>' + (hasProfile ? '<a class="file-name" href="/api/talent/' + encodeURIComponent(t.id) + '/profile.pdf" target="_blank" rel="noopener">Anonymised profile</a>' : '<span class="file-name tal-muted">Anonymised profile (not built yet)</span>') +
+        '<span class="file-meta">' + (t.okToShare ? 'Made by Claude, safe to send' : 'Not cleared to share yet') + '</span></div>' +
+      (t.files || []).map(function (f) {
+        return '<div class="file-item"><span class="file-ext">' + escapeHtml((f.ext || "file").toUpperCase()) + '</span>' +
+          '<a class="file-name" href="/api/talent-files/' + encodeURIComponent(f.id) + '" target="_blank" rel="noopener">' + escapeHtml(f.name) + '</a>' +
+          '<span class="file-meta">' + escapeHtml(f.kind) + ' · ' + fmtSize(f.size) + ' · ' + fmtDate(f.uploadedAt.slice(0, 10)) + '</span>' +
+          (readOnly ? '' : '<button type="button" class="act-del" data-action="talent-file-del" data-fid="' + escapeHtml(f.id) + '" aria-label="Delete ' + escapeHtml(f.name) + '">✕</button>') + '</div>';
+      }).join("") +
+      (readOnly ? '' : '<div class="td-up"><select class="mini" data-action="talent-upkind" aria-label="Document type">' + ["CV", "LinkedIn PDF", "Other"].map(function (k) { return '<option' + (talentUploadKind === k ? ' selected' : '') + '>' + k + '</option>'; }).join("") + '</select>' +
+        '<label class="btn btn-sm file-btn' + (busy ? ' is-busy' : '') + '">' + (busy ? 'Uploading…' : '+ Upload') +
+        '<input type="file" class="file-input" accept="' + FILE_EXTS.map(function (e) { return "." + e; }).join(",") + '" data-action="talent-file" data-tid="' + escapeHtml(t.id) + '"' + (busy ? ' disabled' : '') + '></label></div>') +
+    '</section>';
+  }
+
+  function renderTalentProfile(t) {
+    var d = readOnly ? " disabled" : "";
+    var meta = [t.practice, t.seniority, t.yearsExperience ? t.yearsExperience + "+ years" : "", t.location].filter(Boolean);
+    var c = talentCheckIn(t);
+    return '<div class="tp">' +
+      '<button type="button" class="btn-link tp-back" data-action="talent-page" data-page="' + talentPage + '">← ' + (talentPage === "board" ? "Board" : "Talent home") + '</button>' +
+      '<section class="panel tp-head">' +
+        '<div class="tp-top">' +
+          '<div class="tp-id"><h2>' + escapeHtml(t.name || "(no name)") + '</h2>' +
+            (t.headline ? '<div class="tal-headline">' + escapeHtml(t.headline) + '</div>' : '') +
+            (meta.length ? '<div class="tal-meta">' + meta.map(escapeHtml).join(" · ") + '</div>' : '') +
+            '<div class="tal-links">' + (/^https?:\/\//.test(t.linkedin) ? '<a href="' + escapeHtml(t.linkedin) + '" target="_blank" rel="noopener">LinkedIn ↗</a>' : '') +
+              (t.email ? '<a href="mailto:' + escapeHtml(t.email) + '">' + escapeHtml(t.email) + '</a>' : '') + (t.phone ? '<span>' + escapeHtml(t.phone) + '</span>' : '') +
+              '<span class="tal-muted">Added ' + fmtDate(t.createdAt) + (whoName(t.addedBy) ? ' by ' + escapeHtml(whoName(t.addedBy)) : '') + '</span></div>' +
+          '</div>' +
+          '<div class="tal-flags">' +
+            '<label class="tp-stage"><span>Stage</span><select class="mini" data-action="talent-stage" data-tid="' + t.id + '"' + d + '>' + TALENT_STAGES.map(function (s) { return '<option' + (t.stage === s ? ' selected' : '') + '>' + s + '</option>'; }).join("") + '</select></label>' +
+            '<label class="tal-check' + (t.vetted ? ' on' : '') + '"><input type="checkbox" data-action="talent-bool" data-tid="' + t.id + '" data-key="vetted"' + (t.vetted ? ' checked' : '') + d + '> Vetted</label>' +
+            '<label class="tal-check' + (t.okToShare ? ' on' : '') + '"><input type="checkbox" data-action="talent-bool" data-tid="' + t.id + '" data-key="okToShare"' + (t.okToShare ? ' checked' : '') + d + '> OK to share</label>' +
+          '</div>' +
+        '</div>' +
+        '<div class="tp-facts">' +
+          '<label>Available from <input type="text" value="' + escapeHtml(t.availability) + '" placeholder="e.g. January 2027" data-action="talent-text" data-tid="' + t.id + '" data-key="availability"' + d + '></label>' +
+          '<label>Rate <input type="text" value="' + escapeHtml(t.rate) + '" placeholder="e.g. $45/h" data-action="talent-text" data-tid="' + t.id + '" data-key="rate"' + d + '></label>' +
+          '<div class="tp-fact"><span>Last contact</span><strong>' + (t.lastContacted ? fmtDate(t.lastContacted) : 'Never') + '</strong></div>' +
+          '<label>Next check-in <input type="date" value="' + escapeHtml(t.nextCheckIn) + '" data-action="talent-text" data-tid="' + t.id + '" data-key="nextCheckIn"' + d + '>' + checkBadge(c) + '</label>' +
+        '</div>' +
+        (!t.okToShare ? '<div class="tal-warn">Not cleared to share yet. Tick "OK to share" once ' + escapeHtml(talentFirst(t)) + ' has agreed to be put forward, even anonymously.</div>' : '') +
+      '</section>' +
+      '<div class="tp-grid">' +
+        '<div class="tp-col">' + renderTalentTimeline(t) + renderTalentMatches(t) + '</div>' +
+        '<div class="tp-col">' + renderScreening(t) + renderTalentDocs(t) +
+          '<section class="panel tp-panel"><h3>Skills and certifications</h3>' +
+            (t.skills.length || t.certifications.length ? '<div class="tal-skills">' + t.skills.map(function (s) { return '<span class="tal-skill">' + escapeHtml(s) + '</span>'; }).join("") +
+              t.certifications.map(function (s) { return '<span class="tal-skill tal-cert" title="Certification">' + escapeHtml(s) + '</span>'; }).join("") + '</div>' : '<div class="act-empty">None recorded.</div>') +
+          '</section>' +
+          '<section class="panel tp-panel"><h3>Notes</h3>' +
+            (t.summary ? '<div class="cc-lbl">Claude\'s read</div><p class="tp-note">' + escapeHtml(t.summary) + '</p>' : '') +
+            '<label class="sc-f sc-wide"><span>Your notes</span><textarea rows="4" data-action="talent-text" data-tid="' + t.id + '" data-key="notes"' + d + '>' + escapeHtml(t.notes || "") + '</textarea></label>' +
+          '</section>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderTalent() {
+    if (talentId) {
+      var t = findTalent(talentId);
+      if (t) return renderTalentProfile(t);
+      if (talent.length) talentId = null; else return '<div class="empty">Loading candidate…</div>';
+    }
+    var items = talent.filter(talentMatchesQuery);
+    var body;
+    if (!talent.length) {
+      body = '<div class="empty"><strong>No candidates yet.</strong><br>Drop a CV or a LinkedIn profile PDF into a chat with Claude and say "add this candidate to Radar".</div>';
+    } else if (!items.length) {
+      body = '<div class="empty">Nobody matches that search or filter.</div>';
+    } else {
+      body = talentPage === "board" ? renderTalentBoard(items) : renderTalentHome(items);
+    }
+    return '<div class="tal">' + renderTalentHeader() + body +
+      '<p class="tal-hint">To add someone, drop their CV or LinkedIn PDF into a chat with Claude and say "add this candidate to Radar". Claude matches them to roles and drafts the outreach.</p>' +
     '</div>';
   }
 
@@ -1839,7 +2202,7 @@
     return '<div class="viewtabs" role="tablist">' +
       tab("leads", "Leads", count(fresh, fresh === 1 ? "new lead" : "new leads")) +
       tab("pipeline", "Pipeline", count(overdue, overdue === 1 ? "overdue follow-up" : "overdue follow-ups")) +
-      tab("crm", "CRM", count(crmAlertCount(), crmAlertCount() === 1 ? "new role at a CRM company" : "new roles at CRM companies")) + tab("talent", "Talent") + tab("playbook", "Playbook") + '</div>';
+      tab("crm", "CRM", count(crmAlertCount(), crmAlertCount() === 1 ? "new role at a CRM company" : "new roles at CRM companies")) + tab("talent", "Talent", count(talentDueCount(), talentDueCount() === 1 ? "candidate to check in with" : "candidates to check in with")) + tab("playbook", "Playbook") + '</div>';
   }
 
   function crmContactsFor(l) {
@@ -4138,6 +4501,29 @@
       talentApi("POST", "/api/talent-matches/" + encodeURIComponent(t.getAttribute("data-mid")) + "/" + t.getAttribute("data-how"));
       return;
     }
+    if (action === "talent-open") { openTalent(t.getAttribute("data-tid")); return; }
+    if (action === "talent-page") { talentNav(t.getAttribute("data-page")); return; }
+    if (action === "talent-log") {
+      var lt = findTalent(t.getAttribute("data-tid"));
+      if (talentId === (lt && lt.id)) { talentLog = newTalentLog(lt); render(); var ta = document.querySelector('textarea[data-key="summary"]'); if (ta) ta.focus(); }
+      else if (lt) openTalent(lt.id, true);
+      return;
+    }
+    if (action === "talent-log-cancel") { talentLog = null; render(); return; }
+    if (action === "talent-log-save") { saveTalentLog(); return; }
+    if (action === "talent-rate") {
+      var rt = findTalent(t.getAttribute("data-tid"));
+      var rn = t.getAttribute("data-n");
+      if (rt) saveScreening(rt.id, "rating", rt.screening && rt.screening.rating === rn ? "" : rn);
+      return;
+    }
+    if (action === "talent-act-del") { talentApi("DELETE", "/api/talent-activities/" + encodeURIComponent(t.getAttribute("data-aid"))); return; }
+    if (action === "talent-file-del") {
+      var tfn = t.closest(".file-item");
+      if (!window.confirm("Delete " + (tfn ? tfn.querySelector(".file-name").textContent : "this file") + "? This can't be undone.")) return;
+      talentApi("DELETE", "/api/talent-files/" + encodeURIComponent(t.getAttribute("data-fid")));
+      return;
+    }
     if (action === "talent-gone") { var gid = t.getAttribute("data-tid"); talentOpen[gid] = !talentOpen[gid]; render(); return; }
     if (action === "dm-set") { setDecider(id, cid); return; }
     if (action === "tpl-use") {
@@ -4231,7 +4617,12 @@
     if (action === "set-followup") { setFollowUp(id, cid, t.value); return; }
     if (action === "set-checkin") { setCheckIn(id, t.value); return; }
     if (action === "talent-bool") { saveTalentField(t.getAttribute("data-tid"), t.getAttribute("data-key"), t.checked); return; }
-    if (action === "talent-status") { saveTalentField(t.getAttribute("data-tid"), "status", t.value); return; }
+    if (action === "talent-stage") { setTalentStage(t.getAttribute("data-tid"), t.value); return; }
+    if (action === "talent-screen") { saveScreening(t.getAttribute("data-tid"), t.getAttribute("data-key"), t.value); return; }
+    if (action === "talent-filter") { talentFilter[t.getAttribute("data-key")] = t.value; render(); return; }
+    if (action === "talent-upkind") { talentUploadKind = t.value; return; }
+    if (action === "talent-file") { uploadTalentFiles(t.getAttribute("data-tid"), t.files); return; }
+    if (action === "tlog-field") { if (talentLog) talentLog[t.getAttribute("data-key")] = t.value; return; }
     if (action === "talent-text") { saveTalentField(t.getAttribute("data-tid"), t.getAttribute("data-key"), t.value); return; }
     if (action === "set-seq-step") { setSeqStep(id, cid, t.value); return; }
     if (action === "pb-tag") { pbDraft.tag = t.value; return; }
@@ -4291,6 +4682,7 @@
       jdEdits[ej][e.target.getAttribute("data-key")] = e.target.value;
       return;
     }
+    if (e.target.getAttribute("data-action") === "tlog-field" && talentLog) { talentLog[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "talent-search") {
       talentQuery = e.target.value;
       render();
@@ -4376,6 +4768,8 @@
     e.preventDefault();
     var parts = (e.dataTransfer.getData("text/plain") || "").split("|");
     if (parts.length !== 2) { render(); return; }
+    if (parts[0] === "talent") { if (col.getAttribute("data-board") === "talent") setTalentStage(parts[1], col.getAttribute("data-stage")); else render(); return; }
+    if (col.getAttribute("data-board") === "talent") { render(); return; }
     setContactStage(parts[0], parts[1], col.getAttribute("data-stage"));
   });
 
@@ -4417,6 +4811,9 @@
     stopDictation();
     view = next;
     crmLeadId = next === "crm" && parts[1] ? decodeURIComponent(parts[1]) : null;
+    talentLog = null;
+    talentId = next === "talent" && parts[1] && parts[1] !== "board" ? decodeURIComponent(parts[1]) : null;
+    if (next === "talent") talentPage = parts[1] === "board" ? "board" : (talentId ? talentPage : "home");
     if (parts[0] === "lead" && parts[1]) {
       if (state.leads.length) focusLead(decodeURIComponent(parts[1]), parts[2] ? decodeURIComponent(parts[2]) : "");
       return;

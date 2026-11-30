@@ -175,6 +175,51 @@ create unique index if not exists talent_matches_uniq on talent_matches(talent_i
 create index if not exists talent_matches_lead_idx on talent_matches(lead_id);
 alter table talent_matches enable row level security;
 
+-- Talent pipeline: where each person sits (Sourced → Vetted → Hotlist → Put forward → Interviewing →
+-- Placed, or Parked), when John last spoke to them and when to check in next, and his screening notes.
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_name = 'talent' and column_name = 'stage') then
+    alter table talent add column stage text not null default 'Sourced';
+    -- first run only: carry the old availability status over to the stage
+    update talent set stage = case status when 'Placed' then 'Placed' when 'Interviewing' then 'Interviewing'
+      when 'Not available' then 'Parked' else case when vetted then 'Vetted' else 'Sourced' end end;
+  end if;
+end $$;
+alter table talent add column if not exists last_contacted date;
+alter table talent add column if not exists next_check_in date;
+alter table talent add column if not exists screening jsonb not null default '{}'::jsonb;
+
+-- Every touch with a candidate (calls, messages, notes), newest first on their profile.
+create table if not exists talent_activities (
+  id text primary key default gen_random_uuid()::text,
+  talent_id text not null references talent(id) on delete cascade,
+  type text not null default 'Note',
+  direction text not null default 'Outbound',
+  summary text not null default '',
+  activity_date date not null default current_date,
+  lead_id text not null default '',
+  author text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists talent_activities_talent_idx on talent_activities(talent_id, activity_date desc);
+alter table talent_activities enable row level security;
+alter table talent_activities alter column author set default radar_actor();
+
+-- CVs and LinkedIn PDFs kept with the candidate (the bytes stay out of the talent list query).
+create table if not exists talent_files (
+  id text primary key,
+  talent_id text not null references talent(id) on delete cascade,
+  name text not null,
+  kind text not null default 'Other',
+  mime text not null default 'application/octet-stream',
+  size integer not null default 0,
+  data bytea not null,
+  uploaded_by text not null default '',
+  uploaded_at timestamptz not null default now()
+);
+create index if not exists talent_files_talent_idx on talent_files(talent_id);
+alter table talent_files enable row level security;
+
 -- Outreach drafts that put a Talent candidate forward to a contact (meta: talentId, matchId).
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'agent_drafts_kind_check' and pg_get_constraintdef(oid) like '%talent%') then

@@ -471,6 +471,54 @@ app.post("/api/talent-matches/:id/:how(suggested|added|dismissed)", ensureAuthen
     res.json(t);
   } catch (err) { console.error(err); res.status(err.status || 500).json({ error: err.status ? err.message : "Failed to update the match." }); }
 });
+app.post("/api/talent/:id/activities", ensureAuthenticated, async (req, res) => {
+  try {
+    const t = await talent.addActivity(actorPool(pool, emailOf(req)), req.params.id, req.body || {});
+    if (!t) return res.status(404).json({ error: "Candidate not found." });
+    res.json(t);
+  } catch (err) { if (!err.status) console.error(err); res.status(err.status || 500).json({ error: err.status ? err.message : "Failed to log that." }); }
+});
+app.delete("/api/talent-activities/:id", ensureAuthenticated, async (req, res) => {
+  try {
+    const t = await talent.deleteActivity(actorPool(pool, emailOf(req)), req.params.id);
+    if (!t) return res.status(404).json({ error: "That entry no longer exists." });
+    res.json(t);
+  } catch (err) { console.error(err); res.status(500).json({ error: "Failed to delete that entry." }); }
+});
+// Raw file body, name in a header (as for company files).
+app.post(
+  "/api/talent/:id/files",
+  ensureAuthenticated,
+  express.raw({ type: "application/octet-stream", limit: MAX_FILE_BYTES + 1024 }),
+  async (req, res) => {
+    try {
+      const out = await talent.saveTalentFile(pool, { talentId: req.params.id, rawName: req.get("X-File-Name"), kind: req.query.kind, body: req.body, uploadedBy: emailOf(req) });
+      if (out.error) return res.status(out.status).json({ error: out.error });
+      res.json(out.talent);
+    } catch (err) { console.error(err); res.status(500).json({ error: "Failed to save the file." }); }
+  }
+);
+app.get("/api/talent-files/:id", ensureAuthenticated, async (req, res) => {
+  try {
+    const f = await talent.getTalentFile(pool, req.params.id);
+    if (!f) return res.status(404).send("File not found.");
+    res.set({
+      "Content-Type": f.contentType,
+      "Content-Length": String(f.data.length),
+      "Content-Disposition": (f.inline ? "inline" : "attachment") + "; filename*=UTF-8''" + encodeURIComponent(f.name),
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+    });
+    res.end(f.data);
+  } catch (err) { console.error(err); res.status(500).send("Failed to load the file."); }
+});
+app.delete("/api/talent-files/:id", ensureAuthenticated, async (req, res) => {
+  try {
+    const t = await talent.deleteTalentFile(pool, req.params.id);
+    if (!t) return res.status(404).json({ error: "That file no longer exists." });
+    res.json(t);
+  } catch (err) { console.error(err); res.status(500).json({ error: "Failed to delete the file." }); }
+});
 app.get("/api/talent/:id/profile.pdf", ensureAuthenticated, async (req, res) => {
   try {
     const t = await talent.getTalent(pool, req.params.id);
