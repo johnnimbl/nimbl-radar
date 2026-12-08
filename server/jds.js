@@ -1,5 +1,6 @@
 // Job descriptions: a posting John saves (link and/or pasted text, status 'waiting'), which Claude
 // rewrites into the Nimbl layout (status 'ready'), and which the app turns into a letterhead PDF.
+const { snapshot } = require("./snapshot");
 const TEXT_KEYS = ["title", "practice", "location", "type", "level", "about", "language", "apply"];
 const LIST_KEYS = ["responsibilities", "requirements", "niceToHave"];
 
@@ -21,6 +22,7 @@ function toJson(r) {
     id: r.id, leadId: r.lead_id, roleAlertId: r.role_alert_id || "", status: r.status, sourceUrl: r.source_url, sourceText: r.source_text,
     content: cleanContent(r.content), showClient: r.show_client, clientLabel: r.client_label,
     contactEmail: r.contact_email, contactPhone: r.contact_phone, createdBy: r.created_by || "",
+    sourceSavedAt: r.source_saved_at ? r.source_saved_at.toISOString() : "",
     createdAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString(),
   };
 }
@@ -49,13 +51,34 @@ async function createJd(pool, leadId, body, defaults) {
     const r = await pool.query("select id from role_alerts where lead_id = $1 and job_url = $2 order by found_at desc limit 1", [String(leadId), url]);
     roleAlertId = r.rows.length ? r.rows[0].id : null;
   }
+  // Save a copy of the posting now, while it's still up, unless its text was pasted.
+  let text = str(body.sourceText, 60000);
+  let snap = null;
+  if (url && !text.trim()) {
+    snap = await snapshot(url).catch((e) => ({ ok: false, error: e.message }));
+    if (snap.ok) text = "Saved from " + url + " on " + new Date().toISOString().slice(0, 10) + " (via " + snap.via + ")\n\n" + snap.text;
+  }
   const res = await pool.query(
-    `insert into job_descriptions (lead_id, role_alert_id, source_url, source_text, contact_email, contact_phone)
-     values ($1, $2, $3, $4, $5, $6) returning *`,
-    [String(leadId), roleAlertId, url, str(body.sourceText, 60000),
-      str(body.contactEmail || defaults.email, 200).trim(), str(body.contactPhone, 60).trim()]
+    `insert into job_descriptions (lead_id, role_alert_id, source_url, source_text, contact_email, contact_phone, source_saved_at)
+     values ($1, $2, $3, $4, $5, $6, $7) returning *`,
+    [String(leadId), roleAlertId, url, text,
+      str(body.contactEmail || defaults.email, 200).trim(), str(body.contactPhone, 60).trim(), snap && snap.ok ? new Date() : null]
   );
-  return toJson(res.rows[0]);
+  return Object.assign(toJson(res.rows[0]), { snapshot: snap ? { ok: !!snap.ok, words: snap.words || 0, error: snap.error || "" } : null });
+}
+
+// Tries again to save a copy of the posting behind a job description's link.
+async function snapshotJd(pool, id) {
+  const r = await pool.query("select source_url from job_descriptions where id = $1", [String(id)]);
+  if (!r.rows.length) return null;
+  const url = r.rows[0].source_url;
+  if (!url) return { jd: await getJd(pool, id), snapshot: { ok: false, error: "there's no link to read" } };
+  const snap = await snapshot(url).catch((e) => ({ ok: false, error: e.message }));
+  if (snap.ok) {
+    const text = "Saved from " + url + " on " + new Date().toISOString().slice(0, 10) + " (via " + snap.via + ")\n\n" + snap.text;
+    await pool.query("update job_descriptions set source_text = $2, source_saved_at = now(), updated_at = now() where id = $1", [String(id), text]);
+  }
+  return { jd: await getJd(pool, id), snapshot: { ok: !!snap.ok, words: snap.words || 0, error: snap.error || "" } };
 }
 
 async function updateJd(pool, id, body) {
@@ -79,4 +102,4 @@ async function deleteJd(pool, id) {
   await pool.query("delete from job_descriptions where id = $1", [String(id)]);
 }
 
-module.exports = { listJds, getJd, createJd, updateJd, deleteJd, cleanContent };
+module.exports = { snapshotJd, listJds, getJd, createJd, updateJd, deleteJd, cleanContent };

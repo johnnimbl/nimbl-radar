@@ -53,7 +53,7 @@ function cleanScreening(s) {
 }
 
 function activityJson(a) {
-  return { id: a.id, type: a.type, direction: a.direction, summary: a.summary, date: dateStr(a.activity_date), leadId: a.lead_id || "", author: a.author || "", createdAt: a.created_at.toISOString() };
+  return { id: a.id, type: a.type, direction: a.direction, summary: a.summary, date: dateStr(a.activity_date), leadId: a.lead_id || "", author: a.author || "", pinned: !!a.pinned, createdAt: a.created_at.toISOString() };
 }
 function fileJson(f) {
   return { id: f.id, name: f.name, kind: f.kind, size: f.size, ext: files.extOf(f.name), uploadedAt: f.uploaded_at.toISOString(), uploadedBy: f.uploaded_by || "" };
@@ -75,7 +75,7 @@ function toJson(r, matches, acts, fl) {
     skills: r.skills || [], certifications: r.certifications || [], english: r.english, rate: r.rate,
     availability: r.availability, vetted: !!r.vetted, okToShare: !!r.ok_to_share, status: r.status,
     stage: STAGES.includes(r.stage) ? r.stage : "Sourced", lastContacted: dateStr(r.last_contacted), nextCheckIn: dateStr(r.next_check_in),
-    screening: cleanScreening(r.screening), activities: (acts || []).map(activityJson), files: (fl || []).map(fileJson),
+    screening: cleanScreening(r.screening), hasSourceText: !!(r.source_text && r.source_text.length), activities: (acts || []).map(activityJson), files: (fl || []).map(fileJson),
     summary: r.summary, profile: cleanProfile(r.profile), notes: r.notes, source: r.source, addedBy: r.added_by || "",
     createdAt: r.created_at.toISOString().slice(0, 10), updatedAt: r.updated_at.toISOString(),
     matches: (matches || []).map(matchJson),
@@ -158,13 +158,54 @@ async function addActivity(pool, id, body) {
   const date = isoDate(body.date) || new Date().toISOString().slice(0, 10);
   const summary = str(body.summary, 8000).trim();
   if (!summary) throw Object.assign(new Error("Write what happened first."), { status: 400 });
-  await pool.query("insert into talent_activities (talent_id, type, direction, summary, activity_date, lead_id) values ($1,$2,$3,$4,$5,$6)",
-    [String(id), type, direction, summary, date, str(body.leadId, 80)]);
+  await pool.query("insert into talent_activities (talent_id, type, direction, summary, activity_date, lead_id, pinned) values ($1,$2,$3,$4,$5,$6,$7)",
+    [String(id), type, direction, summary, date, str(body.leadId, 80), body.pinned === true]);
   if (type !== "Note" && type !== "Client feedback") {
     await pool.query("update talent set last_contacted = greatest(coalesce(last_contacted, $2::date), $2::date), updated_at = now() where id = $1", [String(id), date]);
   }
   if ("nextCheckIn" in body) await pool.query("update talent set next_check_in = $2, updated_at = now() where id = $1", [String(id), isoDate(body.nextCheckIn)]);
   return getTalent(pool, id);
+}
+
+async function pinActivity(pool, actId, pinned) {
+  const r = await pool.query("update talent_activities set pinned = $2 where id = $1 returning talent_id", [String(actId), pinned === true]);
+  return r.rows.length ? getTalent(pool, r.rows[0].talent_id) : null;
+}
+
+// "https://www.linkedin.com/in/Jane-Doe-123/?x" -> "jane-doe-123"
+function linkedinSlug(url) {
+  const m = /linkedin\.com\/in\/([^/?#]+)/i.exec(String(url || ""));
+  if (!m) return "";
+  try { return decodeURIComponent(m[1]).toLowerCase(); } catch (e) { return m[1].toLowerCase(); }
+}
+
+async function findByLinkedin(pool, url) {
+  const slug = linkedinSlug(url);
+  if (!slug) return null;
+  const r = await pool.query("select id, linkedin from talent where linkedin <> ''");
+  const hit = r.rows.find((x) => linkedinSlug(x.linkedin) === slug);
+  return hit ? hit.id : null;
+}
+
+// A new candidate added by hand (Talent tab) or from a LinkedIn profile (Chrome extension).
+// Returns { talent } or { status, error, existingId }.
+async function createTalent(pool, body) {
+  const name = str(body.name, 200).trim().replace(/\s+/g, " ");
+  if (!name) return { status: 400, error: "Add the candidate's name." };
+  const linkedin = /^https?:\/\//.test(String(body.linkedin || "")) ? str(body.linkedin, 500).trim() : "";
+  const existing = await findByLinkedin(pool, linkedin);
+  if (existing) return { status: 409, error: "This person is already in Talent.", existingId: existing };
+  const base = "tal-" + (name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "candidate");
+  let id = base;
+  for (let i = 2; (await pool.query("select 1 from talent where id = $1", [id])).rowCount; i++) id = base + "-" + i;
+  await pool.query(
+    `insert into talent (id, name, headline, linkedin, email, phone, location, practice, seniority, skills, certifications, notes, source, source_text, stage)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'Sourced')`,
+    [id, name, str(body.headline, 200).trim(), linkedin, str(body.email, 200).trim(), str(body.phone, 60).trim(),
+      str(body.location, 120).trim(), str(body.practice, 60).trim(), str(body.seniority, 60).trim(),
+      list(body.skills, 40), list(body.certifications, 30), str(body.notes, 8000).trim(),
+      str(body.source, 120).trim() || "Added in Radar", str(body.sourceText, 60000)]);
+  return { talent: await getTalent(pool, id) };
 }
 
 async function deleteActivity(pool, actId) {
@@ -202,6 +243,6 @@ async function deleteTalentFile(pool, fileId) {
 }
 
 module.exports = {
-  listTalent, getTalent, updateTalent, setMatch, cleanProfile, addActivity, deleteActivity,
+  listTalent, getTalent, updateTalent, setMatch, cleanProfile, addActivity, deleteActivity, pinActivity, createTalent, findByLinkedin, linkedinSlug,
   saveTalentFile, getTalentFile, deleteTalentFile, STATUSES, STAGES, ACTIVITY_TYPES, FILE_KINDS,
 };

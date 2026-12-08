@@ -8,13 +8,13 @@ const { getState, putState, leadHistory } = require("./state");
 const { emailOf, isOwner, requireOwner, actorPool, testUser } = require("./actor");
 const { listPlaybook, upsertPlaybookItem, deletePlaybookItem } = require("./playbook");
 const { listFiles, saveFile, getFile, deleteFile, MAX_FILE_BYTES } = require("./files");
-const { listJds, getJd, createJd, updateJd, deleteJd } = require("./jds");
+const { listJds, getJd, createJd, updateJd, deleteJd, snapshotJd } = require("./jds");
 const { setRoleClosed, promoteRole } = require("./roles");
 const { findEmail } = require("./emailfinder");
 const companyli = require("./companyli");
 const { renderJobDescriptionPdf, renderProfilePdf } = require("./jdpdf");
 const talent = require("./talent");
-const { extractText } = require("./textextract");
+const { extractText, readCandidate } = require("./textextract");
 const posts = require("./posts");
 const backup = require("./backup");
 const ext = require("./ext");
@@ -180,6 +180,18 @@ extApi.post("/contacts", wrap((req) => ext.addContact(as(req), req.body || {})))
 extApi.post("/contacts/:id/checked", wrap((req) => ext.markChecked(as(req), req.params.id)));
 extApi.post("/activities", wrap((req) => ext.logActivity(as(req), req.body || {})));
 extApi.post("/notes", wrap((req) => ext.addNote(as(req), req.body || {})));
+// Save the LinkedIn profile on screen as a candidate in Talent.
+extApi.post("/talent", async (req, res) => {
+  try {
+    const b = req.body || {};
+    const out = await talent.createTalent(as(req), {
+      name: b.name, headline: b.headline, location: b.location, linkedin: b.linkedin,
+      sourceText: b.profileText, source: "LinkedIn (Chrome extension)", notes: b.notes,
+    });
+    if (out.error) return res.status(out.status).json({ error: out.error, existingId: out.existingId || "" });
+    res.json({ id: out.talent.id, name: out.talent.name, stage: out.talent.stage });
+  } catch (err) { console.error(err); res.status(500).json({ error: "Couldn't save the candidate." }); }
+});
 extApi.post("/job-descriptions", wrap(async (req) => {
   const b = req.body || {};
   const lead = await pool.query("select id from leads where id = $1", [String(b.leadId || "")]);
@@ -428,6 +440,13 @@ app.post("/api/leads/:id/job-descriptions", ensureAuthenticated, async (req, res
     res.json(await createJd(actorPool(pool, emailOf(req)), req.params.id, req.body || {}, { email: emailOf(req) }));
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to save the job description." }); }
 });
+app.post("/api/job-descriptions/:id/snapshot", ensureAuthenticated, async (req, res) => {
+  try {
+    const out = await snapshotJd(actorPool(pool, emailOf(req)), req.params.id);
+    if (!out) return res.status(404).json({ error: "Job description not found." });
+    res.json(out);
+  } catch (err) { console.error(err); res.status(500).json({ error: "Couldn't read the posting." }); }
+});
 app.put("/api/job-descriptions/:id", ensureAuthenticated, async (req, res) => {
   try {
     const jd = await updateJd(actorPool(pool, emailOf(req)), req.params.id, req.body || {});
@@ -480,6 +499,37 @@ app.post("/api/talent/:id/activities", ensureAuthenticated, async (req, res) => 
     res.json(t);
   } catch (err) { if (!err.status) console.error(err); res.status(err.status || 500).json({ error: err.status ? err.message : "Failed to log that." }); }
 });
+app.put("/api/talent-activities/:id", ensureAuthenticated, async (req, res) => {
+  try {
+    const t = await talent.pinActivity(actorPool(pool, emailOf(req)), req.params.id, (req.body || {}).pinned === true);
+    if (!t) return res.status(404).json({ error: "That entry no longer exists." });
+    res.json(t);
+  } catch (err) { console.error(err); res.status(500).json({ error: "Failed to update that entry." }); }
+});
+// Add a candidate by hand (Talent tab), optionally from a CV or LinkedIn PDF read by /api/talent/read.
+app.post("/api/talent", ensureAuthenticated, async (req, res) => {
+  try {
+    const out = await talent.createTalent(actorPool(pool, emailOf(req)), req.body || {});
+    if (out.error) return res.status(out.status).json({ error: out.error, existingId: out.existingId || "" });
+    res.json(out.talent);
+  } catch (err) { console.error(err); res.status(500).json({ error: "Failed to add the candidate." }); }
+});
+// Reads a CV or LinkedIn PDF and proposes the candidate's details; nothing is stored.
+app.post(
+  "/api/talent/read",
+  ensureAuthenticated,
+  express.raw({ type: "application/octet-stream", limit: MAX_FILE_BYTES + 1024 }),
+  async (req, res) => {
+    try {
+      let name = String(req.get("X-File-Name") || "");
+      try { name = decodeURIComponent(name); } catch (e) { /* keep as sent */ }
+      const out = await readCandidate(name, req.body);
+      if (out.error) return res.status(out.status).json({ error: out.error });
+      const existingId = out.fields.linkedin ? await talent.findByLinkedin(pool, out.fields.linkedin) : null;
+      res.json({ fields: out.fields, text: out.text, existingId: existingId || "" });
+    } catch (err) { console.error(err); res.status(500).json({ error: "Couldn't read that file." }); }
+  }
+);
 app.delete("/api/talent-activities/:id", ensureAuthenticated, async (req, res) => {
   try {
     const t = await talent.deleteActivity(actorPool(pool, emailOf(req)), req.params.id);

@@ -175,7 +175,14 @@ async function lookup(pool, q) {
     contact.location = loc;
   }
   const companies = q.company ? await matchLeads(pool, q.company) : [];
-  return { contact, companies };
+  // Is this person also a candidate in Talent?
+  let talent = null;
+  const tid = await require("./talent").findByLinkedin(pool, q.linkedin).catch(() => null);
+  if (tid) {
+    const t = (await pool.query("select id, name, headline, stage, ok_to_share from talent where id = $1", [tid])).rows[0];
+    if (t) talent = { id: t.id, name: t.name, headline: t.headline, stage: t.stage, okToShare: t.ok_to_share };
+  }
+  return { contact, companies, talent };
 }
 
 async function matchLeads(pool, company) {

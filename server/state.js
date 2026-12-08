@@ -103,6 +103,8 @@ async function getState(pool) {
     isNew: l.is_new,
     inCrm: !!l.in_crm,
     crmSavedAt: dateOrEmpty(l.crm_saved_at),
+    wonBy: l.won_by || "",
+    wonAt: dateOrEmpty(l.won_at),
     clientInfo: l.client_info || emptyClientInfo(),
     agentDrafts: (draftsByLead[l.id] || []).map((d) => ({
       id: d.id, contactId: d.contact_id || "", kind: d.kind, touch: d.touch || 0, body: d.body || "",
@@ -116,7 +118,7 @@ async function getState(pool) {
     contacts: (contactsByLead[l.id] || []).map((c) => ({
       id: c.id, name: c.name || "", title: c.title || "", email: c.email || "",
       phone: c.phone || "", linkedin: c.linkedin || "", roles: c.roles || [],
-      location: c.location || "", owner: c.owner || "",
+      location: c.location || "", owner: c.owner || "", sticky: c.sticky || "",
       stage: c.stage || "Not contacted",
       nextFollowUp: dateOrEmpty(c.next_follow_up),
       lastContacted: dateOrEmpty(c.last_contacted),
@@ -139,7 +141,7 @@ async function getState(pool) {
       notes: (candNotesByCand[c.id] || []).map((n) => ({ date: dateOrEmpty(n.note_date), text: n.text || "" })),
       documents: (candDocsByCand[c.id] || []).map((d) => ({ id: d.id, name: d.name || "" })),
     })),
-    notes: (notesByLead[l.id] || []).map((n) => ({ date: dateOrEmpty(n.note_date), text: n.text || "", author: n.author || "" })),
+    notes: (notesByLead[l.id] || []).map((n) => ({ date: dateOrEmpty(n.note_date), text: n.text || "", author: n.author || "", pinned: !!n.pinned })),
   }));
 
   return {
@@ -184,10 +186,11 @@ function leadFingerprint(l, current) {
     clientInfo: l.clientInfo || emptyClientInfo(),
     inCrm: typeof l.inCrm === "boolean" ? l.inCrm : !!(current && current.inCrm),
     crmSavedAt: d10(l.crmSavedAt) || (current ? d10(current.crmSavedAt) : ""),
-    notes: arr(l.notes).map((n) => [d10(n.date), n.text || ""]),
+    wonBy: l.wonBy || "",
+    notes: arr(l.notes).map((n) => [d10(n.date), n.text || "", n.pinned === true]),
     contacts: arr(l.contacts).map((c) => [
       c.id, c.name || "", c.title || "", c.email || "", c.phone || "", c.linkedin || "", c.roles || [],
-      c.location || "", c.owner || "",
+      c.location || "", c.owner || "", String(c.sticky || "").trim(),
       CONTACT_STAGES.includes(c.stage) ? c.stage : "Not contacted", d10(c.nextFollowUp), d10(c.lastContacted),
       Math.min(5, Math.max(0, parseInt(c.sequenceStep, 10) || 0)), c.isPrimary === true,
       c.agentFound === true, String(c.sourceUrl || "").slice(0, 1000),
@@ -217,6 +220,7 @@ function describeChanges(cur, l) {
   if ((l.status || "Not Started") !== cur.status) add("status", "Status: " + cur.status + " → " + (l.status || "Not Started"));
   if ((l.priority || "Medium") !== cur.priority) add("priority", "Priority: " + cur.priority + " → " + (l.priority || "Medium"));
   if (typeof l.inCrm === "boolean" && l.inCrm !== cur.inCrm) add("crm", l.inCrm ? "Saved to the CRM" : "Removed from the CRM");
+  if ((l.wonBy || "") !== (cur.wonBy || "") && l.wonBy) add("company", "Won by: " + l.wonBy);
   const fields = [["company", "name"], ["website", "website"], ["roleType", "role type"], ["jobTitle", "role"], ["jobUrl", "job link"],
     ["employmentType", "employment type"], ["estSize", "size"], ["endClient", "end client"], ["companyProfile", "company profile"],
     ["requiredSkills", "required skills"], ["nearshoreFit", "nearshore fit"]];
@@ -235,6 +239,7 @@ function describeChanges(cur, l) {
       if ((c.name || "") !== o.name || (c.title || "") !== o.title || (c.email || "") !== o.email || (c.phone || "") !== o.phone || (c.linkedin || "") !== o.linkedin || (c.location || "") !== (o.location || ""))
         add("contact", "Edited contact " + (c.name || o.name));
       if (c.isPrimary === true && !o.isPrimary) add("contact", (c.name || o.name) + " is now the first person to contact");
+      if (String(c.sticky || "").trim() !== (o.sticky || "")) add("note", String(c.sticky || "").trim() ? "Sticky note on " + (c.name || o.name) + ": " + String(c.sticky).trim().slice(0, 140) : "Removed the sticky note on " + (c.name || o.name));
       if ((c.owner || "") !== (o.owner || "")) add("contact", (c.name || o.name) + (c.owner ? " is " + c.owner + "'s contact" : " is no longer marked as someone else's contact"));
     }
     const had = new Set(arr(o && o.activities).map((a) => a.id));
@@ -254,6 +259,12 @@ function describeChanges(cur, l) {
   }
   const removed = Object.values(curNotes).reduce((s, v) => s + v, 0);
   if (removed) add("note", removed === 1 ? "Deleted a note" : "Deleted " + removed + " notes");
+  const pinnedNow = {}; for (const n of arr(cur.notes)) if (n.pinned) pinnedNow[noteKey(n)] = true;
+  for (const n of arr(l.notes)) {
+    const k = noteKey(n);
+    if (n.pinned === true && !pinnedNow[k]) add("note", "Pinned a note: " + String(n.text || "").slice(0, 120));
+    if (n.pinned !== true && pinnedNow[k]) add("note", "Unpinned a note: " + String(n.text || "").slice(0, 120));
+  }
 
   const curCands = {}; for (const c of arr(cur.candidates)) curCands[c.id] = c;
   for (const c of arr(l.candidates)) {
@@ -307,8 +318,23 @@ async function putState(pool, state, opts = {}) {
         for (const c of current.contacts) was[c.id] = c;
         for (const c of l.contacts) {
           if (!c || !was[c.id]) continue;
-          for (const k of ["location", "owner"]) if (c[k] === undefined) c[k] = was[c.id][k];
+          for (const k of ["location", "owner", "sticky"]) if (c[k] === undefined) c[k] = was[c.id][k];
         }
+      }
+      // Who won the client: set to whoever marks it Won; a tab that hasn't heard yet can't clear it.
+      if (current) {
+        if (l.wonBy === undefined || (!l.wonBy && current.wonBy && l.status === "Won")) l.wonBy = current.wonBy;
+        if ((l.status || "") === "Won" && current.status !== "Won" && !l.wonBy) l.wonBy = actor;
+        l.wonAt = (l.status === "Won" && current.status !== "Won") ? new Date().toISOString().slice(0, 10) : current.wonAt;
+        if (l.notes) {
+          // Older tabs don't send the pinned flag: keep it for notes they still have.
+          const wasPinned = {};
+          for (const n of current.notes) if (n.pinned) wasPinned[d10(n.date) + "\u0000" + n.text] = true;
+          for (const n of l.notes) if (n && n.pinned === undefined && wasPinned[d10(n.date) + "\u0000" + (n.text || "")]) n.pinned = true;
+        }
+      } else if ((l.status || "") === "Won") {
+        if (!l.wonBy) l.wonBy = actor;
+        l.wonAt = new Date().toISOString().slice(0, 10);
       }
       if (current && leadFingerprint(l, current) === leadFingerprint(current, current)) continue;
       if (current && l.rev && current.rev && l.rev !== current.rev) { conflicts.push(l.id); continue; }
@@ -330,8 +356,8 @@ async function putState(pool, state, opts = {}) {
       await client.query(
         `insert into leads (id, company, website, role_type, job_title, job_url, date_posted, date_added,
            employment_type, est_size, priority, end_client, company_profile, required_skills, nearshore_fit,
-           status, is_new, client_info, in_crm, crm_saved_at, updated_at)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, coalesce($19::boolean, false), $20::date, now())
+           status, is_new, client_info, in_crm, crm_saved_at, won_by, won_at, updated_at)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, coalesce($19::boolean, false), $20::date, $21, $22::date, now())
          on conflict (id) do update set
            company=excluded.company, website=excluded.website, role_type=excluded.role_type,
            job_title=excluded.job_title, job_url=excluded.job_url, date_posted=excluded.date_posted,
@@ -339,7 +365,8 @@ async function putState(pool, state, opts = {}) {
            priority=excluded.priority, end_client=excluded.end_client, company_profile=excluded.company_profile,
            required_skills=excluded.required_skills, nearshore_fit=excluded.nearshore_fit, status=excluded.status,
            is_new=excluded.is_new, client_info=excluded.client_info,
-           in_crm=coalesce($19::boolean, leads.in_crm), crm_saved_at=coalesce($20::date, leads.crm_saved_at), updated_at=now()`,
+           in_crm=coalesce($19::boolean, leads.in_crm), crm_saved_at=coalesce($20::date, leads.crm_saved_at),
+           won_by=excluded.won_by, won_at=excluded.won_at, updated_at=now()`,
         [
           l.id, l.company, l.website || "", l.roleType || "", l.jobTitle || "", l.jobUrl || "",
           dateOrNull(l.datePosted), dateOrNull(l.dateAdded) || new Date().toISOString().slice(0, 10),
@@ -347,6 +374,7 @@ async function putState(pool, state, opts = {}) {
           l.companyProfile || "", l.requiredSkills || "", l.nearshoreFit || "", l.status || "Not Started",
           !!l.isNew, JSON.stringify(l.clientInfo || emptyClientInfo()),
           typeof l.inCrm === "boolean" ? l.inCrm : null, dateOrNull(l.crmSavedAt),
+          String(l.wonBy || "").trim().slice(0, 200), dateOrNull(l.wonAt),
         ]
       );
 
@@ -355,8 +383,8 @@ async function putState(pool, state, opts = {}) {
       for (let i = 0; i < notes.length; i++) {
         const k = d10(notes[i].date) + "\u0000" + (notes[i].text || "");
         const author = prevNotes[k] && prevNotes[k].length ? prevNotes[k].shift() : actor;
-        await client.query("insert into lead_notes (lead_id, note_date, text, sort_order, author) values ($1,$2,$3,$4,$5)", [
-          l.id, dateOrNull(notes[i].date), notes[i].text || "", i, author,
+        await client.query("insert into lead_notes (lead_id, note_date, text, sort_order, author, pinned) values ($1,$2,$3,$4,$5,$6)", [
+          l.id, dateOrNull(notes[i].date), notes[i].text || "", i, author, notes[i].pinned === true,
         ]);
       }
 
@@ -367,8 +395,8 @@ async function putState(pool, state, opts = {}) {
       for (let i = 0; i < contacts.length; i++) {
         const c = contacts[i];
         await client.query(
-          `insert into contacts (id, lead_id, name, title, email, phone, linkedin, roles, sort_order, stage, next_follow_up, last_contacted, sequence_step, is_primary, agent_found, source_url, added_by, email_info, location, owner)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+          `insert into contacts (id, lead_id, name, title, email, phone, linkedin, roles, sort_order, stage, next_follow_up, last_contacted, sequence_step, is_primary, agent_found, source_url, added_by, email_info, location, owner, sticky)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
           [
             c.id, l.id, c.name || "", c.title || "", c.email || "", c.phone || "", c.linkedin || "", c.roles || [], i,
             CONTACT_STAGES.includes(c.stage) ? c.stage : "Not contacted",
@@ -379,6 +407,7 @@ async function putState(pool, state, opts = {}) {
             // "Find email" results are written by the server only; the browser's copy never changes them.
             prevEmailInfo[c.id] ? JSON.stringify(prevEmailInfo[c.id]) : null,
             String(c.location || "").trim().slice(0, 120), String(c.owner || "").trim().slice(0, 60),
+            String(c.sticky || "").trim().slice(0, 1000),
           ]
         );
         const acts = Array.isArray(c.activities) ? c.activities : [];

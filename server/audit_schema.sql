@@ -249,3 +249,22 @@ create table if not exists linkedin_posts (
 );
 alter table linkedin_posts enable row level security;
 alter table linkedin_posts alter column created_by set default radar_actor();
+
+-- Who won a client (set to whoever marks the company Won; editable on the card).
+alter table leads add column if not exists won_by text not null default '';
+alter table leads add column if not exists won_at date;
+update leads l set won_by = coalesce(a.actor, ''), won_at = a.at::date
+  from (select distinct on (lead_id) lead_id, actor, at from audit_log
+         where action = 'status' and detail like '%→ Won' order by lead_id, at desc) a
+ where a.lead_id = l.id and l.status = 'Won' and l.won_by = '' and coalesce(a.actor, '') <> '';
+
+-- Pinned notes and sticky notes: shown at the top of company cards, contacts and Talent profiles.
+alter table lead_notes add column if not exists pinned boolean not null default false;
+alter table contacts add column if not exists sticky text not null default '';
+alter table talent_activities add column if not exists pinned boolean not null default false;
+
+-- The text of a candidate's CV or LinkedIn profile, kept so Claude can match them later.
+alter table talent add column if not exists source_text text not null default '';
+
+-- A copy of the job posting, saved when the link is added, so it survives the posting being taken down.
+alter table job_descriptions add column if not exists source_saved_at timestamptz;

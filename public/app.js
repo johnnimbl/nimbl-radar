@@ -85,7 +85,10 @@
   var cardMore = false;               // client card: show the full company text instead of the short version
   var tlLimit = 12;                   // client card: how many timeline entries are showing
   var view = "leads";
-  var pendingTalentHash = "";        // #talent/board or #talent/<id>, applied once the Talent code below has set up
+  var pendingTalentHash = "";
+  var wonEdit = null;                 // lead id whose "Won by" is being edited
+  var pinOpen = null;                 // "lead:<id>" or "talent:<id>": the "pin a note" box that's open
+  var stickyEdit = {};                // contact id -> editing its sticky note        // #talent/board or #talent/<id>, applied once the Talent code below has set up
   var pendingFocus = null;            // #lead/<company>/<contact> link (e.g. from the LinkedIn extension), opened once data loads
   (function readHash() {
     var h = (window.location.hash || "").replace(/^#/, "");
@@ -790,6 +793,18 @@
       '</div>';
   }
 
+  function renderContactSticky(l, c) {
+    if (stickyEdit[c.id] && !readOnly) {
+      return '<div class="ct-sticky ct-sticky-edit"><textarea id="sticky-' + escapeHtml(c.id) + '" rows="2" placeholder="Something to remember every time you look at ' + escapeHtml((c.name || "this person").split(" ")[0]) + '">' + escapeHtml(c.sticky || "") + '</textarea>' +
+        '<div class="pin-meta"><button type="button" class="btn btn-sm btn-primary" data-action="sticky-save" data-id="' + l.id + '" data-cid="' + c.id + '">Save</button>' +
+        '<button type="button" class="btn-link" data-action="sticky-cancel" data-cid="' + c.id + '">Cancel</button></div></div>';
+    }
+    if (!c.sticky) return readOnly ? '' : '<button type="button" class="btn-link ct-sticky-add" data-action="sticky-edit" data-cid="' + c.id + '">+ Sticky note</button>';
+    return '<div class="ct-sticky"><span class="ct-sticky-text">' + escapeHtml(c.sticky) + '</span>' +
+      (readOnly ? '' : '<span class="ct-sticky-acts"><button type="button" class="btn-link" data-action="sticky-edit" data-cid="' + c.id + '">Edit</button>' +
+        '<button type="button" class="btn-link" data-action="sticky-clear" data-id="' + l.id + '" data-cid="' + c.id + '">Remove</button></span>') + '</div>';
+  }
+
   function renderContactCard(l, c) {
     var d = readOnly ? " disabled" : "";
     var stage = c.stage || "Not contacted";
@@ -825,6 +840,7 @@
           '</select>' +
           (readOnly ? "" : '<button class="btn btn-ghost btn-sm" type="button" data-action="remove-contact" data-id="' + l.id + '" data-cid="' + c.id + '" aria-label="Remove contact">✕</button>') +
         '</div>' +
+        renderContactSticky(l, c) +
         renderAgentFoundNote(l, c) +
         (c.name ? renderDeciderRow(l, c) : "") +
         renderEmailFinder(l, c) +
@@ -1364,6 +1380,7 @@
         '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + (talentPage === "board") + '" data-action="talent-page" data-page="board">Board</button>' +
       '</div>' +
       '<div class="tal-tools">' +
+        (readOnly ? '' : '<button type="button" class="btn btn-sm btn-primary" data-action="tadd-open">+ Add candidate</button>') +
         sel("practice", "Practice", practices) + sel("seniority", "Seniority", levels) +
         '<input type="search" class="tal-search" placeholder="Search name, skill, location" value="' + escapeHtml(talentQuery) + '" data-action="talent-search" aria-label="Search talent">' +
       '</div>' +
@@ -1496,7 +1513,8 @@
           '<div class="tp-tl-head"><strong>' + escapeHtml(a.type) + '</strong>' + (a.direction === "Inbound" ? ' <span class="tm-src">from ' + escapeHtml(talentFirst(t)) + '</span>' : '') +
             (l ? ' <span class="tm-src">' + escapeHtml(l.company) + '</span>' : '') +
             '<span class="th-sub">' + fmtDate(a.date) + (whoName(a.author) ? ' · ' + escapeHtml(whoName(a.author)) : '') + '</span>' +
-            (readOnly ? '' : '<button type="button" class="act-del" data-action="talent-act-del" data-aid="' + escapeHtml(a.id) + '" aria-label="Delete this entry">✕</button>') + '</div>' +
+            (readOnly ? '' : '<button type="button" class="btn-link tl-pin" data-action="talent-act-pin" data-aid="' + escapeHtml(a.id) + '" data-on="' + (a.pinned ? '0' : '1') + '">' + (a.pinned ? 'Unpin' : 'Pin to top') + '</button>' +
+              '<button type="button" class="act-del" data-action="talent-act-del" data-aid="' + escapeHtml(a.id) + '" aria-label="Delete this entry">✕</button>') + '</div>' +
           '<div class="tp-tl-body">' + escapeHtml(a.summary) + '</div></div>';
       }).join("") + '</div>' : '<div class="act-empty">Nothing logged yet. Log your first call or message so Radar knows when to remind you.</div>') +
     '</section>';
@@ -1806,12 +1824,101 @@
     '</section>';
   }
 
+  function renderTalentPins(t) {
+    var pinned = (t.activities || []).filter(function (a) { return a.pinned; });
+    var adding = pinOpen === "talent:" + t.id;
+    if (!pinned.length && !adding) return '';
+    return '<section class="pins" aria-label="Pinned notes">' +
+      pinned.map(function (a) {
+        return '<div class="pin-note"><div class="pin-text">' + escapeHtml(a.summary) + '</div>' +
+          '<div class="pin-meta">' + escapeHtml(a.type) + ' · ' + fmtDate(a.date) + (whoName(a.author) ? ' · ' + escapeHtml(whoName(a.author)) : '') +
+          (readOnly ? '' : '<button type="button" class="btn-link" data-action="talent-act-pin" data-aid="' + escapeHtml(a.id) + '" data-on="0">Unpin</button>') + '</div></div>';
+      }).join("") +
+      (adding ? '<div class="pin-note pin-new"><textarea id="tpin-input" rows="3" placeholder="A note to keep at the top of ' + escapeHtml(talentFirst(t)) + '\'s profile"></textarea>' +
+        '<div class="pin-meta"><button type="button" class="btn btn-sm btn-primary" data-action="talent-pin-save" data-tid="' + escapeHtml(t.id) + '">Pin</button><button type="button" class="btn-link" data-action="pin-cancel">Cancel</button></div></div>' : '') +
+    '</section>';
+  }
+
+  // ---- Add a candidate by hand: drop a CV or LinkedIn PDF to fill the form, or type it ----
+  var talentAdd = null;               // { f: {fields}, file, reading, text, existingId }
+  function renderTalentAdd() {
+    var a = talentAdd;
+    if (!a) return '';
+    var f = a.f;
+    function inp(k, label, ph, type) { return '<label class="ta-f"><span>' + label + '</span><input type="' + (type || "text") + '" data-action="tadd-field" data-key="' + k + '" value="' + escapeHtml(f[k] || "") + '" placeholder="' + escapeHtml(ph || "") + '"></label>'; }
+    function sel(k, label, opts) { return '<label class="ta-f"><span>' + label + '</span><select class="mini" data-action="tadd-field" data-key="' + k + '"><option value="">Choose…</option>' + opts.map(function (o) { return '<option' + (f[k] === o ? ' selected' : '') + '>' + o + '</option>'; }).join("") + '</select></label>'; }
+    return '<div class="modal-backdrop" data-action="tadd-backdrop"><div class="modal ta-modal" role="dialog" aria-modal="true" aria-label="Add a candidate">' +
+      '<h3>Add a candidate</h3>' +
+      '<div class="ta-drop drop-zone" data-drop="talent-new">' + (a.reading ? '<strong>Reading ' + escapeHtml(a.reading) + '…</strong>' :
+        a.file ? '<strong>' + escapeHtml(a.file.name) + '</strong><span class="th-sub">Details filled in below: check them. The file is kept in their Documents.</span>' :
+        '<strong>Drop a CV or LinkedIn PDF here</strong><span class="th-sub">Radar fills in the details. Or <label class="btn-link file-btn">choose a file<input type="file" class="file-input" accept=".pdf,.docx,.doc,.txt,.rtf" data-action="tadd-file"></label>, or just type below.</span>') + '</div>' +
+      (a.existingId ? '<div class="tal-warn">This person is already in Talent. <button type="button" class="btn-link" data-action="talent-open" data-tid="' + escapeHtml(a.existingId) + '">Open their profile</button></div>' : '') +
+      '<div class="ta-grid">' +
+        inp("name", "Name *", "Full name") + inp("linkedin", "LinkedIn link", "https://www.linkedin.com/in/…", "url") +
+        inp("headline", "Headline", "e.g. Salesforce Technical Architect") + inp("location", "Based in", "City, Country") +
+        sel("practice", "Practice", ["Salesforce", "Data", "AI", "Other"]) + sel("seniority", "Seniority", ["Junior", "Mid", "Senior", "Lead", "Architect", "Principal"]) +
+        inp("email", "Email", "", "email") + inp("phone", "Phone", "") +
+      '</div>' +
+      '<label class="ta-f ta-wide"><span>Skills (comma-separated)</span><input type="text" data-action="tadd-field" data-key="skills" value="' + escapeHtml(f.skills || "") + '"></label>' +
+      '<label class="ta-f ta-wide"><span>Certifications (one per line)</span><textarea rows="3" data-action="tadd-field" data-key="certifications">' + escapeHtml(f.certifications || "") + '</textarea></label>' +
+      '<label class="ta-f ta-wide"><span>Your notes</span><textarea rows="2" data-action="tadd-field" data-key="notes" placeholder="Where you found them, what they\'re looking for…">' + escapeHtml(f.notes || "") + '</textarea></label>' +
+      '<p class="th-sub">They start as <strong>Sourced</strong>. To match them to open roles and write the anonymised profile, ask Claude in a chat: "match ' + escapeHtml(f.name || "this candidate") + ' in Talent".</p>' +
+      '<div class="tl-btns ta-btns"><button type="button" class="btn btn-sm" data-action="tadd-cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-action="tadd-save"' + (a.reading || a.saving ? ' disabled' : '') + '>' + (a.saving ? 'Adding…' : 'Add to Talent') + '</button></div>' +
+    '</div></div>';
+  }
+  function readTalentFile(file) {
+    if (!file || !talentAdd) return;
+    if (["pdf", "docx", "doc", "txt", "rtf"].indexOf(fileExt(file.name)) === -1) { toast("Drop a PDF or Word CV, or a LinkedIn PDF."); return; }
+    if (file.size > FILE_MAX_BYTES) { toast("That file is over the 10 MB limit."); return; }
+    talentAdd.reading = file.name; render();
+    fetch("/api/talent/read", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) }, body: file })
+      .then(function (res) { return res.json().then(function (j) { if (!res.ok) throw new Error(j.error || ("HTTP " + res.status)); return j; }); })
+      .then(function (j) {
+        if (!talentAdd) return;
+        var f = talentAdd.f, x = j.fields || {};
+        ["name", "headline", "location", "linkedin", "email", "phone"].forEach(function (k) { if (x[k] && !f[k]) f[k] = x[k]; });
+        if (x.skills && x.skills.length && !f.skills) f.skills = x.skills.join(", ");
+        if (x.certifications && x.certifications.length && !f.certifications) f.certifications = x.certifications.join("\n");
+        if (!f.practice && /salesforce|apex|lwc|agentforce/i.test(j.text || "")) f.practice = "Salesforce";
+        else if (!f.practice && /databricks|snowflake|data engineer|spark/i.test(j.text || "")) f.practice = "Data";
+        talentAdd.text = j.text || ""; talentAdd.file = file; talentAdd.existingId = j.existingId || "";
+        talentAdd.reading = ""; render();
+      })
+      .catch(function (err) { if (talentAdd) { talentAdd.reading = ""; talentAdd.file = null; } toast("Couldn't read that file: " + err.message + ". Type the details instead."); render(); });
+  }
+  function saveTalentAdd() {
+    var a = talentAdd;
+    if (!a || a.saving) return;
+    var f = a.f;
+    if (!(f.name || "").trim()) { toast("Add the candidate's name."); return; }
+    a.saving = true; render();
+    var body = { name: f.name, linkedin: f.linkedin, headline: f.headline, location: f.location, practice: f.practice, seniority: f.seniority, email: f.email, phone: f.phone,
+      skills: f.skills || "", certifications: (f.certifications || "").split("\n"), notes: f.notes, sourceText: a.text || "", source: a.file ? "CV dropped in Radar" : "Added in Radar" };
+    fetch("/api/talent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (res) { return res.json().then(function (j) { if (!res.ok) { var e = new Error(j.error || ("HTTP " + res.status)); e.existingId = j.existingId; throw e; } return j; }); })
+      .then(function (t) {
+        talent.unshift(t);
+        var file = a.file;
+        talentAdd = null;
+        openTalent(t.id);
+        if (file) uploadTalentFiles(t.id, [file], /linkedin|profile/i.test(file.name) ? "LinkedIn PDF" : "CV");
+        toast(t.name + " added to Talent.");
+      })
+      .catch(function (err) {
+        if (!talentAdd) return;
+        talentAdd.saving = false;
+        if (err.existingId) talentAdd.existingId = err.existingId;
+        toast(err.message); render();
+      });
+  }
+
   function renderTalentProfile(t) {
     var d = readOnly ? " disabled" : "";
     var meta = [t.practice, t.seniority, t.yearsExperience ? t.yearsExperience + "+ years" : "", t.location].filter(Boolean);
     var c = talentCheckIn(t);
     return '<div class="tp">' +
-      '<button type="button" class="btn-link tp-back" data-action="talent-page" data-page="' + talentPage + '">← ' + (talentPage === "board" ? "Board" : "Talent home") + '</button>' +
+      '<div class="tp-topbar"><button type="button" class="btn-link tp-back" data-action="talent-page" data-page="' + talentPage + '">← ' + (talentPage === "board" ? "Board" : "Talent home") + '</button>' +
+        (readOnly ? '' : '<button type="button" class="btn btn-sm" data-action="talent-pin-open" data-tid="' + escapeHtml(t.id) + '">+ Pin a note</button>') + '</div>' +
       '<section class="panel tp-head">' +
         '<div class="tp-top">' +
           '<div class="tp-id"><h2>' + escapeHtml(t.name || "(no name)") + '</h2>' +
@@ -1835,6 +1942,7 @@
         '</div>' +
         (!t.okToShare ? '<div class="tal-warn">Not cleared to share yet. Tick "OK to share" once ' + escapeHtml(talentFirst(t)) + ' has agreed to be put forward, even anonymously.</div>' : '') +
       '</section>' +
+      renderTalentPins(t) +
       '<div class="tp-grid">' +
         '<div class="tp-col">' + renderTalentTimeline(t) + renderTalentMatches(t) + '</div>' +
         '<div class="tp-col">' + renderScreening(t) + renderTalentDocs(t) +
@@ -1854,7 +1962,7 @@
   function renderTalent() {
     if (talentId) {
       var t = findTalent(talentId);
-      if (t) return renderTalentProfile(t);
+      if (t) return renderTalentProfile(t) + renderTalentAdd();
       if (talent.length) talentId = null; else return '<div class="empty">Loading candidate…</div>';
     }
     var items = talent.filter(talentMatchesQuery);
@@ -1866,7 +1974,7 @@
     } else {
       body = talentPage === "board" ? renderTalentBoard(items) : renderTalentHome(items);
     }
-    return '<div class="tal">' + renderTalentHeader() + body +
+    return '<div class="tal">' + renderTalentHeader() + body + renderTalentAdd() +
       '<p class="tal-hint">To add someone, drop their CV or LinkedIn PDF into a chat with Claude and say "add this candidate to Radar". Claude matches them to roles and drafts the outreach.</p>' +
     '</div>';
   }
@@ -2051,7 +2159,8 @@
       '</div>' +
       '<details class="jd-src"><summary>Original posting</summary>' +
         '<label class="jd-f"><span>Link</span><input type="url" value="' + escapeHtml(jdVal(j, "sourceUrl")) + '" data-action="jd-field" data-jid="' + j.id + '" data-key="sourceUrl"' + d + '></label>' +
-        '<label class="jd-f"><span>Pasted text</span><textarea rows="6" data-action="jd-field" data-jid="' + j.id + '" data-key="sourceText"' + d + '>' + escapeHtml(jdVal(j, "sourceText")) + '</textarea></label>' +
+        '<label class="jd-f"><span>' + (j.sourceSavedAt ? 'Saved copy of the posting (' + fmtDate(j.sourceSavedAt.slice(0, 10)) + ')' : 'Posting text') + '</span><textarea rows="6" data-action="jd-field" data-jid="' + j.id + '" data-key="sourceText"' + d + '>' + escapeHtml(jdVal(j, "sourceText")) + '</textarea></label>' +
+        (!readOnly && j.sourceUrl ? '<button type="button" class="btn btn-sm" data-action="jd-snapshot" data-jid="' + j.id + '">' + (j.sourceSavedAt ? 'Save the posting again' : 'Save a copy of the posting now') + '</button>' : '') +
       '</details>' +
       (readOnly ? '' : '<div class="jd-actions"><button type="button" class="btn btn-sm btn-primary" data-action="jd-save" data-jid="' + j.id + '">Save</button>' +
         (j.status === "waiting" ? '<button type="button" class="btn btn-sm" data-action="jd-save" data-jid="' + j.id + '" data-value="ready">Save as ready</button>' : '') +
@@ -2146,7 +2255,10 @@
         if (!j) return;
         jds.push(j); jdNew[jdFormKey(leadId, roleKey)] = false;
         render();
-        toast("Saved. Ask Claude in chat to write it up.");
+        var sn = j.snapshot;
+        if (sn && sn.ok) toast("Posting saved (" + sn.words.toLocaleString() + " words), so it's kept even if the job is taken down. Ask Claude in chat to write it up.");
+        else if (sn) toast("Saved the link, but Radar couldn't copy the posting: " + sn.error + ". Paste its text into the job description while it's still up.");
+        else toast("Saved. Ask Claude in chat to write it up.");
       })
       .catch(function (err) { toast("Couldn't save the job description: " + err.message); });
   }
@@ -3028,6 +3140,7 @@
       '<div class="kb-card"' + (readOnly ? "" : ' draggable="true" data-drag="' + l.id + '|' + c.id + '"') + '>' +
         '<div class="kb-top"><button type="button" class="kb-name" data-action="goto-lead" data-id="' + l.id + '" title="Open ' + escapeHtml(l.company) + '">' + escapeHtml(who) + (c.isPrimary ? ' <span class="kb-star" title="First contact">★</span>' : '') + '</button>' + badge + '</div>' +
         '<div class="kb-co">' + escapeHtml(l.company) + (c.title ? ' · ' + escapeHtml(c.title) : '') + '</div>' +
+        (c.sticky ? '<div class="kb-sticky" title="' + escapeHtml(c.sticky) + '">' + escapeHtml(shortText(c.sticky, 90)) + '</div>' : '') +
         '<div class="kb-seq" title="Outreach plan: ' + step + ' of ' + planFor(c).length + ' touches' + (c.lastContacted ? ', last touch ' + fmtDate(c.lastContacted) : '') + '">' +
           planFor(c).map(function (t, i) { return '<span class="seq-dot' + (i < step ? ' done' : '') + '"></span>'; }).join("") +
           '<span>' + (c.lastContacted ? 'Last ' + fmtDate(c.lastContacted) : 'No contact yet') + '</span></div>' +
@@ -3592,12 +3705,13 @@
     (l.contacts || []).forEach(function (c) {
       (c.activities || []).forEach(function (a, i) { items.push({ date: a.date || "", i: i, who: c.name || "(unnamed contact)", type: a.type, dir: a.direction, text: a.summary || "", cid: c.id, aid: a.id, by: a.author }); });
     });
-    (l.notes || []).forEach(function (n, i) { items.push({ date: n.date || "", i: i, who: "Company note", type: "Note", dir: "", text: n.text || "", company: true, by: n.author }); });
+    (l.notes || []).forEach(function (n, i) { items.push({ date: n.date || "", i: i, who: "Company note", type: "Note", dir: "", text: n.text || "", company: true, by: n.author, pinned: !!n.pinned }); });
     items.sort(function (a, b) { var dc = b.date.localeCompare(a.date); return dc !== 0 ? dc : b.i - a.i; });
     var shown = items.slice(0, tlLimit);
     var rows = shown.map(function (it) {
       var dirHtml = it.type === "Note" ? "" : '<span class="act-dir ' + (it.dir === "Inbound" ? "act-in" : "act-out") + '">' + (it.dir === "Inbound" ? "↙ In" : "↗ Out") + '</span>';
       return '<div class="tl-item"><div class="tl-date">' + fmtDate(it.date) + '</div><div class="tl-main"><div class="tl-head"><span class="tl-who' + (it.company ? " tl-co" : "") + '">' + escapeHtml(it.who) + '</span><span class="tl-type">' + escapeHtml(it.type) + '</span>' + dirHtml + byHtml(it.by) +
+        (readOnly || !it.company ? "" : '<button type="button" class="btn-link tl-pin" data-action="note-pin" data-id="' + l.id + '" data-i="' + it.i + '">' + (it.pinned ? 'Unpin' : 'Pin to top') + '</button>') +
         (readOnly || !it.aid ? "" : '<button type="button" class="act-del" data-action="remove-activity" data-id="' + l.id + '" data-cid="' + it.cid + '" data-aid="' + escapeHtml(it.aid) + '" aria-label="Delete activity">✕</button>') + '</div>' +
         (it.text ? '<div class="tl-text">' + escapeHtml(it.text) + '</div>' : '') + '</div></div>';
     }).join("");
@@ -3941,8 +4055,11 @@
         '<div class="cc-back"><button type="button" class="btn btn-sm" data-action="crm-back">← All prospects</button>' +
           (readOnly ? "" : '<button type="button" class="btn-link" data-action="crm-remove" data-id="' + l.id + '">Remove from CRM</button>') + '</div>' +
         '<header class="cc-head">' +
-          '<div><h2>' + escapeHtml(l.company) + '</h2><div class="cc-sub">Saved ' + fmtDate(l.crmSavedAt) + (l.estSize ? ' · ' + escapeHtml(shortText(l.estSize, 40)) : '') + (companyLinkedin(l) ? ' · ' + linkedinLink(l) : '') + '</div></div>' +
+          '<div><h2>' + escapeHtml(l.company) + '</h2><div class="cc-sub">Saved ' + fmtDate(l.crmSavedAt) + (l.estSize ? ' · ' + escapeHtml(shortText(l.estSize, 40)) : '') + (companyLinkedin(l) ? ' · ' + linkedinLink(l) : '') + '</div>' +
+            (l.status === "Won" ? renderWonBy(l) : '') + '</div>' +
+          (readOnly ? '' : '<button type="button" class="btn btn-sm pin-add-btn" data-action="pin-open" data-id="' + l.id + '">+ Pin a note</button>') +
         '</header>' +
+        renderPinnedNotes(l) +
         (unseenAlerts(l).length ? '<section class="nr-panel" aria-label="New roles posted">' +
           '<div class="nr-head"><span class="cc-lbl">New role' + (unseenAlerts(l).length === 1 ? '' : 's') + ' posted recently</span>' +
           (unseenAlerts(l).length > 1 && !readOnly ? '<button type="button" class="btn-link" data-action="alert-seen" data-id="' + l.id + '">Mark all as seen</button>' : '') + '</div>' +
@@ -3968,6 +4085,43 @@
         '</div>' +
         (isWon ? '<section class="cc-sec cc-wide">' + renderCandidatesPanel(l) + '</section>' : '') +
       '</div>';
+  }
+
+  // Who won the client, shown at the top of a Won company's card; set automatically, editable.
+  function teamNames() {
+    var seen = {}, out = [];
+    function add(v) { var n = whoName(v) === "you" ? (currentUser && currentUser.name) || v : whoName(v); if (n && !seen[n.toLowerCase()]) { seen[n.toLowerCase()] = 1; out.push(n); } }
+    if (currentUser) add(currentUser.name || currentUser.email);
+    state.leads.forEach(function (x) {
+      if (x.wonBy) add(x.wonBy);
+      (x.notes || []).forEach(function (n) { if (n.author && n.author.indexOf("@") !== -1) add(n.author); });
+      (x.contacts || []).forEach(function (c) { if (c.owner) add(c.owner); if (c.addedBy && c.addedBy.indexOf("@") !== -1) add(c.addedBy); });
+    });
+    return out.sort();
+  }
+  function renderWonBy(l) {
+    if (wonEdit === l.id && !readOnly) {
+      return '<div class="cc-won"><label>Won by <input type="text" list="team-names" value="' + escapeHtml(whoName(l.wonBy) === "you" ? (currentUser && currentUser.name) || l.wonBy : whoName(l.wonBy)) + '" data-action="won-by" data-id="' + l.id + '" aria-label="Who won this client"></label>' +
+        '<datalist id="team-names">' + teamNames().map(function (n) { return '<option value="' + escapeHtml(n) + '">'; }).join("") + '</datalist>' +
+        '<button type="button" class="btn-link" data-action="won-cancel">Cancel</button></div>';
+    }
+    var who = whoName(l.wonBy);
+    return '<div class="cc-won"><span class="won-badge">Won' + (who ? ' by ' + escapeHtml(who) : '') + '</span>' + (l.wonAt ? '<span class="won-when">' + fmtDate(l.wonAt) + '</span>' : '') +
+      (readOnly ? '' : '<button type="button" class="btn-link" data-action="won-edit" data-id="' + l.id + '">' + (who ? 'Change' : 'Add who won it') + '</button>') + '</div>';
+  }
+  function renderPinnedNotes(l) {
+    var pinned = (l.notes || []).map(function (n, i) { return { n: n, i: i }; }).filter(function (x) { return x.n.pinned; });
+    var adding = pinOpen === "lead:" + l.id;
+    if (!pinned.length && !adding) return '';
+    return '<section class="pins" aria-label="Pinned notes">' +
+      pinned.map(function (x) {
+        return '<div class="pin-note"><div class="pin-text">' + escapeHtml(x.n.text) + '</div>' +
+          '<div class="pin-meta">' + fmtDate(x.n.date) + (whoName(x.n.author) ? ' · ' + escapeHtml(whoName(x.n.author)) : '') +
+          (readOnly ? '' : '<button type="button" class="btn-link" data-action="note-pin" data-id="' + l.id + '" data-i="' + x.i + '">Unpin</button>') + '</div></div>';
+      }).join("") +
+      (adding ? '<div class="pin-note pin-new"><textarea id="pin-input-' + escapeHtml(l.id) + '" rows="3" placeholder="A note to keep at the top of this card"></textarea>' +
+        '<div class="pin-meta"><button type="button" class="btn btn-sm btn-primary" data-action="pin-save" data-id="' + l.id + '">Pin</button><button type="button" class="btn-link" data-action="pin-cancel">Cancel</button></div></div>' : '') +
+    '</section>';
   }
 
   function renderCrmModal() {
@@ -4311,6 +4465,10 @@
     var l = findLead(id);
     if (!l) return;
     var wasClosed = isClosedLead(l);
+    if (val === "Won" && l.status !== "Won") {
+      if (!l.wonBy) l.wonBy = myEmail();
+      l.wonAt = todayStr();
+    }
     l.status = val;
     if (view === "leads" && !l.inCrm && isClosedLead(l) && !wasClosed) {
       if (expandedId === id) expandedId = null;
@@ -4855,6 +5013,18 @@
     if (action === "jd-close") { jdOpen[t.getAttribute("data-jid")] = false; render(); return; }
     if (action === "jd-save") { saveJd(t.getAttribute("data-jid"), t.getAttribute("data-value") || ""); return; }
     if (action === "jd-delete") { deleteJdItem(t.getAttribute("data-jid")); return; }
+    if (action === "jd-snapshot") {
+      var sj = t.getAttribute("data-jid");
+      t.disabled = true; t.textContent = "Reading the posting…";
+      jdApi("POST", "/api/job-descriptions/" + encodeURIComponent(sj) + "/snapshot").then(function (out) {
+        if (!out) return;
+        jds = jds.map(function (x) { return x.id === sj ? out.jd : x; });
+        if (jdEdits[sj]) delete jdEdits[sj].sourceText;
+        render();
+        toast(out.snapshot.ok ? "Posting saved (" + out.snapshot.words.toLocaleString() + " words)." : "Couldn't copy the posting: " + out.snapshot.error + ".");
+      }).catch(function (err) { toast("Couldn't copy the posting: " + err.message); render(); });
+      return;
+    }
     if (action === "jd-download") { return; }
     if (action === "crm-filter") { crmFilter = t.getAttribute("data-value"); render(); return; }
     if (action === "crm-layout") { crmLayout = t.getAttribute("data-value") === "list" ? "list" : "cards"; saveCrmView(); render(); return; }
@@ -4870,6 +5040,38 @@
     if (action === "history-toggle") { historyOpen[id] = !historyOpen[id]; if (historyOpen[id]) loadHistory(id); render(); return; }
     if (action === "history-more") { var hd = historyData[id]; if (hd) hd.limit = (hd.limit || 15) + 25; render(); return; }
     if (action === "card-status") { setStatus(id, t.getAttribute("data-value")); return; }
+    if (action === "won-edit") { wonEdit = id; render(); var wi = document.querySelector('input[data-action="won-by"]'); if (wi) { wi.focus(); wi.select(); } return; }
+    if (action === "won-cancel") { wonEdit = null; render(); return; }
+    if (action === "pin-open") { var pl = findLead(id); pinOpen = "lead:" + id; render(); var pi = document.getElementById("pin-input-" + id); if (pi) pi.focus(); else if (pl) window.scrollTo(0, 0); return; }
+    if (action === "pin-cancel") { pinOpen = null; render(); return; }
+    if (action === "pin-save") {
+      var pinL = findLead(id), pinEl = document.getElementById("pin-input-" + id);
+      var pinText = pinEl ? pinEl.value.trim() : "";
+      if (!pinL || !pinText) { toast("Write the note first."); return; }
+      pinOpen = null;
+      pinL.notes.push({ date: todayStr(), text: pinText, author: myEmail(), pinned: true });
+      persist();
+      return;
+    }
+    if (action === "note-pin") {
+      var npL = findLead(id), npN = npL && npL.notes[parseInt(t.getAttribute("data-i"), 10)];
+      if (!npN) return;
+      npN.pinned = !npN.pinned;
+      persist();
+      toast(npN.pinned ? "Pinned to the top of the card." : "Unpinned.");
+      return;
+    }
+    if (action === "sticky-edit") { stickyEdit[cid] = true; render(); var se = document.getElementById("sticky-" + cid); if (se) se.focus(); return; }
+    if (action === "sticky-cancel") { delete stickyEdit[cid]; render(); return; }
+    if (action === "sticky-save" || action === "sticky-clear") {
+      var stL = findLead(id), stC = stL && findContact(stL, cid);
+      if (!stC) return;
+      var stEl = document.getElementById("sticky-" + cid);
+      stC.sticky = action === "sticky-clear" ? "" : (stEl ? stEl.value.trim() : "");
+      delete stickyEdit[cid];
+      persist();
+      return;
+    }
     if (action === "card-priority") { setPriority(id, t.getAttribute("data-value")); return; }
     if (action === "show-more") { showMore(); return; }
     if (action === "mark-all-seen") { markAllSeen(); return; }
@@ -4886,7 +5088,20 @@
       talentApi("POST", "/api/talent-matches/" + encodeURIComponent(t.getAttribute("data-mid")) + "/" + t.getAttribute("data-how"));
       return;
     }
-    if (action === "talent-open") { openTalent(t.getAttribute("data-tid")); return; }
+    if (action === "talent-open") { talentAdd = null; openTalent(t.getAttribute("data-tid")); return; }
+    if (action === "tadd-open") { talentAdd = { f: {}, file: null, reading: "", text: "", existingId: "" }; render(); var tn = document.querySelector('input[data-action="tadd-field"][data-key="name"]'); if (tn) tn.focus(); return; }
+    if (action === "tadd-cancel") { talentAdd = null; render(); return; }
+    if (action === "tadd-backdrop") { if (e.target === t) { talentAdd = null; render(); } return; }
+    if (action === "tadd-save") { saveTalentAdd(); return; }
+    if (action === "talent-pin-open") { pinOpen = "talent:" + t.getAttribute("data-tid"); render(); var tp = document.getElementById("tpin-input"); if (tp) tp.focus(); return; }
+    if (action === "talent-pin-save") {
+      var tpEl = document.getElementById("tpin-input"), tpText = tpEl ? tpEl.value.trim() : "";
+      if (!tpText) { toast("Write the note first."); return; }
+      pinOpen = null;
+      talentApi("POST", "/api/talent/" + encodeURIComponent(t.getAttribute("data-tid")) + "/activities", { type: "Note", summary: tpText, pinned: true });
+      return;
+    }
+    if (action === "talent-act-pin") { talentApi("PUT", "/api/talent-activities/" + encodeURIComponent(t.getAttribute("data-aid")), { pinned: t.getAttribute("data-on") === "1" }); return; }
     if (action === "talent-page") { talentNav(t.getAttribute("data-page")); return; }
     if (action === "talent-log") {
       var lt = findTalent(t.getAttribute("data-tid"));
@@ -5028,6 +5243,7 @@
       return;
     }
     if (action === "set-status") { setStatus(id, t.value); return; }
+    if (action === "won-by") { var wl = findLead(id); if (wl) { wl.wonBy = t.value.trim(); wonEdit = null; persist(); } return; }
     if (action === "set-priority") { setPriority(id, t.value); return; }
     if (action === "crm-sort") { crmSort = t.value; crmSortDesc = false; saveCrmView(); render(); return; }
     if (action === "set-contact-stage") { setContactStage(id, cid, t.value); return; }
@@ -5035,6 +5251,8 @@
     if (action === "set-checkin") { setCheckIn(id, t.value); return; }
     if (action === "talent-bool") { saveTalentField(t.getAttribute("data-tid"), t.getAttribute("data-key"), t.checked); return; }
     if (action === "talent-stage") { setTalentStage(t.getAttribute("data-tid"), t.value); return; }
+    if (action === "tadd-field") { if (talentAdd) talentAdd.f[t.getAttribute("data-key")] = t.value; return; }
+    if (action === "tadd-file") { readTalentFile(t.files && t.files[0]); t.value = ""; return; }
     if (action === "talent-screen") { saveScreening(t.getAttribute("data-tid"), t.getAttribute("data-key"), t.value); return; }
     if (action === "talent-filter") { talentFilter[t.getAttribute("data-key")] = t.value; render(); return; }
     if (action === "talent-upkind") { talentUploadKind = t.value; return; }
@@ -5108,6 +5326,7 @@
       jdEdits[ej][e.target.getAttribute("data-key")] = e.target.value;
       return;
     }
+    if (e.target.getAttribute("data-action") === "tadd-field" && talentAdd) { talentAdd.f[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "post-body") { postEdits[e.target.getAttribute("data-pid")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "post-add-field" && postAdd) { postAdd[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "cn-text" && callPaste) { callPaste.text = e.target.value; return; }
@@ -5210,6 +5429,7 @@
       var z = e.target.closest ? e.target.closest("[data-drop]") : null;
       if (!z || readOnly) return;
       var files = e.dataTransfer.files;
+      if (z.getAttribute("data-drop") === "talent-new") { readTalentFile(files[0]); return; }
       if (z.getAttribute("data-drop") === "notes") readNotesFile(z.getAttribute("data-tid"), files[0]);
       else uploadTalentFiles(z.getAttribute("data-tid"), files);
       return;
