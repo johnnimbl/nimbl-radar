@@ -15,6 +15,8 @@ It only reads the page you have open and fills in text: you always press Send on
 ## Use
 - **On a profile:** the Radar panel shows the person's stage, next follow-up and any drafts.
   Not in Radar yet? Check the details, pick the company and press **Save to Radar**.
+- **Candidates:** on a profile that isn't in Radar, **Save as candidate** adds the person to Talent. If they're
+  already there, the panel shows their stage with a link to open them.
 - **Insert into LinkedIn:** for a connection note, click Connect → Add a note first, then **Insert**.
   For a message, open the message box first. The text is also copied to your clipboard.
 - **Log what you did:** after pressing Send, click **I sent the connection request** / **I sent a message**.

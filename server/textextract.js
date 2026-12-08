@@ -61,12 +61,14 @@ async function pdfNameLines(buf) {
 
 const HEADINGS = /^(contact|contactar|contato|top skills|aptitudes principales|principais compet[eê]ncias|languages|idiomas|certifications|licencias y certificaciones|certifica[cç][oõ]es|honors-awards|publications|summary|extracto|resumo|about|acerca de|experience|experiencia|experi[eê]ncia|education|educaci[oó]n|forma[cç][aã]o acad[eê]mica|skills|habilidades|projects|proyectos|volunteer experience)$/i;
 
-function section(lines, re) {
+// stop: the person's name. In LinkedIn exports the sidebar runs straight into the name, headline and
+// location, so the last sidebar section has to end there.
+function section(lines, re, stop) {
   const i = lines.findIndex((l) => re.test(l));
   if (i === -1) return [];
   const out = [];
   for (let j = i + 1; j < lines.length && out.length < 30; j++) {
-    if (HEADINGS.test(lines[j]) || /^page \d+ of \d+$/i.test(lines[j])) break;
+    if (HEADINGS.test(lines[j]) || lines[j] === stop || /^page \d+ of \d+$/i.test(lines[j])) break;
     out.push(lines[j]);
   }
   return out;
@@ -100,10 +102,10 @@ async function readCandidate(name, buf) {
     if (first) f.name = first;
   }
   if (f.headline && f.headline.length > 200) f.headline = f.headline.slice(0, 200);
-  f.skills = section(lines, /^(top skills|aptitudes principales|principais compet[eê]ncias|skills|habilidades)$/i).filter((l) => l.length <= 60).slice(0, 15);
+  f.skills = section(lines, /^(top skills|aptitudes principales|principais compet[eê]ncias|skills|habilidades)$/i, f.name).filter((l) => l.length <= 60).slice(0, 15);
   // Certificate names wrap onto a second line in LinkedIn exports: join the continuations.
   const certs = [];
-  section(lines, /^(certifications|licencias y certificaciones|certifica[cç][oõ]es)$/i).filter((l) => l.length <= 120 && l !== f.name).forEach((l) => {
+  section(lines, /^(certifications|licencias y certificaciones|certifica[cç][oõ]es)$/i, f.name).filter((l) => l.length <= 120).forEach((l) => {
     const starts = /^(salesforce|certified|aws|amazon|microsoft|google|databricks|snowflake|mulesoft|tableau|pmp|scrum|professional|agile|itil|oracle|sap|copado|prosci|csm|psm|azure|ibm|cisco|accredited|safe|hubspot|servicenow)\b/i.test(l);
     if (!certs.length || starts || /^[A-Z0-9]{2,}/.test(l) && !/^[a-z]/.test(l) && certs[certs.length - 1].length > 45) certs.push(l);
     else certs[certs.length - 1] += " " + l;

@@ -31,6 +31,7 @@
     contact: null,         // Radar contact (with lead, drafts, activities)
     companies: [],         // Radar companies matching the page's company
     chosenLead: null, search: "", searchResults: null,
+    talent: null,          // their record in Radar's Talent tab, if they are a candidate
     edits: {},             // draft id -> edited text
     lastInserted: null,    // {contactId, text, touch}
     replyOpen: false, replyText: "", flash: null, busy: false,
@@ -103,6 +104,12 @@
       (card.querySelector('[aria-label^="Current company"], [aria-label^="View company:"]') || { closest: () => null }).closest('a[href*="/company/"]');
     const companyUrl = coLink ? coLink.href.split("?")[0] : "";
     return { slug, linkedin: "https://www.linkedin.com/in/" + slug + "/", name, title, location, company, companyUrl };
+  }
+
+  // The profile as it reads on screen, kept with the candidate so Claude can match them to roles.
+  function profileText() {
+    const main = document.querySelector("main");
+    return main ? String(main.innerText || main.textContent || "").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim().slice(0, 60000) : "";
   }
 
   function ownSlug() {
@@ -198,7 +205,7 @@
   async function refresh() {
     const seq = ++loadSeq;
     const pg = S.page;
-    S.contact = null; S.companies = []; S.chosenLead = null; S.searchResults = null; S.search = ""; S.replyOpen = false;
+    S.contact = null; S.talent = null; S.companies = []; S.chosenLead = null; S.searchResults = null; S.search = ""; S.replyOpen = false;
     S.error = ""; S.needsKey = false; S.flash = null; S.person = null;
     if (!pg) { render(); return; }
     if (pg.type === "other") { S.view = "home"; render(); if (S.otherOpen) loadHome(); return; }
@@ -221,6 +228,7 @@
     S.radarUrl = r.radarUrl;
     S.contact = r.data.contact;
     S.companies = r.data.companies || [];
+    S.talent = r.data.talent || null;
     if (!S.contact && S.companies.length === 1) S.chosenLead = S.companies[0];
     render();
     loadHome(); // keeps the Home count in the switch current (cached for a minute)
@@ -334,6 +342,13 @@
       (onPerson ? tab("person", '<span class="who">' + esc(who) + "</span>", S.view === "person") : "") + tab("home", home, homeView) + "</div>";
   }
 
+  function renderTalentLine() {
+    const t = S.talent;
+    if (!t) return "";
+    const link = S.radarUrl ? S.radarUrl + "/#talent/" + encodeURIComponent(t.id) : "";
+    return '<div class="row sub">In Talent: ' + esc(t.stage) + (link ? ' · <a href="' + esc(link) + '" target="_blank" rel="noopener">Open</a>' : "") + "</div>";
+  }
+
   function renderContact(c) {
     const lead = c.lead || {};
     // Radar opens the company wherever it lives (CRM card or Leads row) and scrolls to this person.
@@ -342,7 +357,7 @@
     let h = '<div class="sec"><div class="row"><span class="name">' + esc(c.name) + '</span><span class="chip ' + stageCls + '">' + esc(c.stage) + "</span></div>" +
       (c.title || c.location ? '<div class="sub">' + esc([c.title, c.location].filter(Boolean).join(" · ")) + "</div>" : "") +
       '<div class="row sub">' + esc(lead.company || "") + (radarLink ? ' · <a href="' + esc(radarLink) + '" target="_blank" rel="noopener">Open in Radar ↗</a>' : "") + "</div>" +
-      '<div class="sub">Touch ' + (c.step || 0) + " of 5" + (c.nextFollowUp ? " · " + esc(followLabel(c.nextFollowUp)) : "") + "</div></div>";
+      '<div class="sub">Touch ' + (c.step || 0) + " of 5" + (c.nextFollowUp ? " · " + esc(followLabel(c.nextFollowUp)) : "") + "</div>" + renderTalentLine() + "</div>";
     if (c.agentFound) {
       h += '<div class="warnbox"><strong>Found by the agent.</strong><span>Check that the title on this profile still matches before you reach out.</span>' +
         '<div class="row"><button type="button" class="btn" data-act="checked">Title looks right</button></div></div>';
@@ -451,7 +466,7 @@
 
   function renderAdd(p) {
     const list = S.searchResults || S.companies;
-    let h = '<div class="sec"><div class="row"><span class="name">' + esc(p.name || "This person") + '</span><span class="chip warn">Not in Radar</span></div></div>';
+    let h = '<div class="sec"><div class="row"><span class="name">' + esc(p.name || "This person") + '</span><span class="chip warn">Not in Radar</span></div>' + renderTalentLine() + "</div>";
     if (S.page.type === "messaging" && !p.slug) return h + '<p class="note">Open their profile to add them to Radar.</p>';
     h += '<div class="sec"><label for="rp-name">Name<input type="text" id="rp-name" value="' + esc(p.name) + '"></label>' +
       '<label for="rp-title">Title<input type="text" id="rp-title" value="' + esc(p.title) + '"></label>' +
@@ -464,7 +479,8 @@
     } else {
       h += '<p class="note">' + (p.company && !S.searchResults ? "No company called “" + esc(p.company) + "” in Radar. Search above, or add the company in Radar first." : "Search for the company above.") + "</p>";
     }
-    h += '</div><div class="row"><button type="button" class="btn btn-primary" data-act="save-contact"' + (S.chosenLead ? "" : " disabled") + ">Save to Radar" + (S.chosenLead ? " · " + esc(S.chosenLead.company) : "") + "</button></div>";
+    h += '</div><div class="row"><button type="button" class="btn btn-primary" data-act="save-contact"' + (S.chosenLead ? "" : " disabled") + ">Save to Radar" + (S.chosenLead ? " · " + esc(S.chosenLead.company) : "") + "</button>" +
+      (S.page.type === "profile" && !S.talent ? '<button type="button" class="btn" data-act="save-candidate">Save as candidate</button>' : "") + "</div>";
     return h;
   }
 
@@ -568,6 +584,21 @@
       // keep what was typed in the form
       ["name", "title", "loc"].forEach((k) => { const el = root.getElementById("rp-" + k); if (el && S.person) S.person[k === "loc" ? "location" : k] = el.value; });
       render();
+      return;
+    }
+    if (act === "save-candidate") {
+      if (S.busy || !S.person) return;
+      const v = (k) => ((root.getElementById("rp-" + k) || {}).value || "").trim();
+      const person = S.person;
+      const form = { name: v("name"), title: v("title"), location: v("loc") };
+      Object.assign(person, form); // keep what was typed if the panel redraws
+      S.busy = true;
+      const seq = loadSeq;
+      const r = await api("POST", "/talent", { name: form.name, headline: form.title, location: form.location, linkedin: person.linkedin, profileText: profileText() });
+      S.busy = false;
+      if (seq !== loadSeq) return; // moved to another profile meanwhile
+      if (r && r.ok) { S.talent = { id: r.data.id, stage: r.data.stage }; flash("Saved to Talent in Radar.", true); }
+      else flash((r && r.error) || "Couldn't save.", false);
       return;
     }
     if (act === "save-contact") {

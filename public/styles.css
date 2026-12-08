@@ -937,3 +937,41 @@ th.cl-col-last{white-space:nowrap;}
 .ph-out{display:flex;flex-direction:column;gap:2px;min-width:240px;flex:1;}
 .ph-out input{border:1px solid var(--muted);border-radius:8px;padding:5px 8px;font:inherit;font-size:.8rem;background:var(--paper);color:var(--ink);}
 .posts > .btn{align-self:flex-start;}
+
+/* ---- Won by ---- */
+.cc-won{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:.78rem;}
+.cc-won label{display:flex;align-items:center;gap:8px;font-weight:700;}
+.cc-won input{border:1px solid var(--ink);border-radius:8px;padding:5px 9px;font:inherit;font-size:.82rem;background:var(--surface);color:var(--ink);}
+.won-badge{font-weight:700;border:1px solid var(--good);background:#eef6f0;color:var(--good);border-radius:999px;padding:2px 10px;}
+.won-when{color:var(--ink-soft);}
+
+/* ---- Pinned notes (company card and Talent profile) ---- */
+.cc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;}
+.pins{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;}
+.pin-note{background:var(--yellow);border:1px solid var(--ink);border-radius:10px;padding:12px 14px;box-shadow:var(--shadow-hard);display:flex;flex-direction:column;gap:8px;min-width:0;}
+.pin-text{font-size:.85rem;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;}
+.pin-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.72rem;color:var(--ink-soft);margin-top:auto;}
+.pin-meta .btn-link{margin-left:auto;}
+.pin-new textarea{width:100%;border:1px solid var(--ink);border-radius:8px;padding:7px 9px;font:inherit;font-size:.84rem;resize:vertical;background:var(--surface);color:var(--ink);}
+.pin-add-btn{flex-shrink:0;}
+.tl-pin{font-size:.7rem;}
+
+/* ---- Sticky note on a contact ---- */
+.ct-sticky{display:flex;align-items:flex-start;gap:8px 12px;flex-wrap:wrap;margin:8px 0;padding:8px 10px;background:var(--yellow);border:1px solid var(--ink);border-radius:8px;font-size:.8rem;line-height:1.45;}
+.ct-sticky-text{flex:1;min-width:160px;white-space:pre-wrap;overflow-wrap:anywhere;}
+.ct-sticky-acts{display:flex;gap:10px;}
+.ct-sticky-edit{flex-direction:column;align-items:stretch;}
+.ct-sticky-edit textarea{width:100%;background:var(--surface);}
+.ct-sticky-add{align-self:flex-start;margin:6px 0;font-size:.74rem;}
+.kb-sticky{font-size:.7rem;line-height:1.35;background:var(--yellow);border:1px solid var(--ink);border-radius:6px;padding:4px 7px;overflow-wrap:anywhere;}
+
+/* ---- Talent: profile top bar and Add candidate ---- */
+.tp-topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;}
+.ta-modal{max-width:620px;display:flex;flex-direction:column;gap:12px;}
+.ta-drop{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;padding:18px 14px;border:1px dashed var(--ink);background:var(--surface);overflow-wrap:anywhere;}
+.ta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.ta-f{display:flex;flex-direction:column;gap:4px;font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);min-width:0;}
+.ta-f input, .ta-f select, .ta-f textarea{width:100%;border:1px solid var(--ink);border-radius:8px;padding:6px 10px;font:inherit;font-size:.82rem;text-transform:none;letter-spacing:0;color:var(--ink);background:var(--surface);}
+.ta-wide{width:100%;}
+.ta-btns{justify-content:flex-end;}
+@media (max-width:560px){.ta-grid{grid-template-columns:1fr;}}
