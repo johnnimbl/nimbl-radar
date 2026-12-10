@@ -1251,7 +1251,9 @@
   var talentLog = null;               // the "log a touch" form on a profile: { tid, type, direction, date, summary, leadId, nextCheckIn }
   var talentUploadKind = "CV";
   var talentUploading = {};
-  if (pendingTalentHash === "board") talentPage = "board"; else if (pendingTalentHash) talentId = pendingTalentHash;
+  if (pendingTalentHash === "board") talentPage = "board"; else if (pendingTalentHash && !/^screen/.test(pendingTalentHash)) talentId = pendingTalentHash;
+  var screenings = window.RadarScreening({ escapeHtml: escapeHtml, fmtDate: fmtDate, whoName: whoName, toast: toast, openTalent: openTalent, reloadTalent: loadTalent,
+    render: function () { view = "talent"; render(); } });
 
   function talentStageIdx(s) { var i = TALENT_STAGES.indexOf(s); return i === -1 ? 0 : i; }
   function talentFirst(t) { return ((t.name || "").trim().split(/\s+/)[0]) || "them"; }
@@ -1378,6 +1380,7 @@
       '<div class="tal-nav" role="tablist">' +
         '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + (talentPage === "home") + '" data-action="talent-page" data-page="home">Home</button>' +
         '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + (talentPage === "board") + '" data-action="talent-page" data-page="board">Board</button>' +
+        '<button type="button" role="tab" class="tal-navbtn" aria-selected="false" data-sc="list">Screenings</button>' +
       '</div>' +
       '<div class="tal-tools">' +
         (readOnly ? '' : '<button type="button" class="btn btn-sm btn-primary" data-action="tadd-open">+ Add candidate</button>') +
@@ -1945,7 +1948,7 @@
       renderTalentPins(t) +
       '<div class="tp-grid">' +
         '<div class="tp-col">' + renderTalentTimeline(t) + renderTalentMatches(t) + '</div>' +
-        '<div class="tp-col">' + renderScreening(t) + renderTalentDocs(t) +
+        '<div class="tp-col">' + screenings.profilePanel(t) + renderScreening(t) + renderTalentDocs(t) +
           '<section class="panel tp-panel"><h3>Skills and certifications</h3>' +
             (t.skills.length || t.certifications.length ? '<div class="tal-skills">' + t.skills.map(function (s) { return '<span class="tal-skill">' + escapeHtml(s) + '</span>'; }).join("") +
               t.certifications.map(function (s) { return '<span class="tal-skill tal-cert" title="Certification">' + escapeHtml(s) + '</span>'; }).join("") + '</div>' : '<div class="act-empty">None recorded.</div>') +
@@ -1960,6 +1963,7 @@
   }
 
   function renderTalent() {
+    if (screenings.active()) return screenings.render();
     if (talentId) {
       var t = findTalent(talentId);
       if (t) return renderTalentProfile(t) + renderTalentAdd();

@@ -14,6 +14,7 @@ const { findEmail } = require("./emailfinder");
 const companyli = require("./companyli");
 const { renderJobDescriptionPdf, renderProfilePdf } = require("./jdpdf");
 const talent = require("./talent");
+const screening = require("./screening");
 const { extractText, readCandidate } = require("./textextract");
 const posts = require("./posts");
 const backup = require("./backup");
@@ -474,6 +475,22 @@ app.get("/api/job-descriptions/:id/pdf", ensureAuthenticated, async (req, res) =
 });
 
 // --- Agent drafts (written by the morning scan; never sent by the app) ---------
+// --- Screening sheets (server/screening.js) --------------------------------------
+const screen = (fn) => async (req, res) => {
+  try { res.json(await fn(req, actorPool(pool, emailOf(req)))); } catch (err) {
+    if (!err.status) console.error(err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : "Something went wrong with that screening sheet." });
+  }
+};
+app.get("/api/screenings", ensureAuthenticated, screen((req, db) => screening.list(db)));
+app.get("/api/screenings/:id", ensureAuthenticated, screen((req, db) => screening.get(db, req.params.id)));
+app.post("/api/screenings", ensureAuthenticated, screen((req, db) => screening.create(db, req.body || {}, emailOf(req))));
+app.put("/api/screenings/:id", ensureAuthenticated, screen((req, db) => screening.update(db, req.params.id, req.body || {})));
+app.post("/api/screenings/:id/apply", ensureAuthenticated, screen((req, db) => screening.apply(db, req.params.id, (req.body || {}).keys)));
+app.post("/api/screenings/:id/review", ensureAuthenticated, screen((req, db) => screening.review(db, req.params.id, emailOf(req))));
+app.post("/api/screenings/:id/reopen", ensureAuthenticated, screen((req, db) => screening.reopen(db, req.params.id)));
+app.delete("/api/screenings/:id", ensureAuthenticated, screen((req, db) => screening.remove(db, req.params.id)));
+
 // --- Talent (candidates and the roles they match) --------------------------------
 app.get("/api/talent", ensureAuthenticated, async (req, res) => {
   try { res.json({ items: await talent.listTalent(pool) }); } catch (err) { console.error(err); res.status(500).json({ error: "Failed to load talent." }); }
