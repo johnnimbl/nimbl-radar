@@ -1054,3 +1054,12 @@ th.cl-col-last{white-space:nowrap;}
 .rs-head{font-size:.84rem;margin-bottom:4px;}
 @media (max-width:640px){.oc-pick{grid-template-columns:1fr;}}
 .rp-form{margin-bottom:10px;}
+
+/* ---- Outreach results ---- */
+.rz-range{margin:4px 0 12px;}
+.rz-sec{margin:18px 0 0;}
+.rz-sec h3{font-size:1rem;margin-bottom:4px;}
+.rz-table th.num,.rz-table td.num{text-align:right;}
+.rz-good{color:var(--good);font-weight:700;}
+.rz-few{font-size:.62rem;color:var(--ink-soft);border:1px solid var(--ink-soft);border-radius:4px;padding:0 3px;margin-left:3px;font-family:"Inter",sans-serif;}
+.rz-warn{border:1px solid var(--warn);background:var(--surface-2);border-radius:10px;padding:8px 12px;font-size:.8rem;margin:10px 0;line-height:1.5;}

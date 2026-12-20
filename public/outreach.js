@@ -278,11 +278,107 @@
     }).length;
   }
 
+  // ---------------------------------------------------------------- outreach results
+
+  // What kind of message an outbound touch was. Uses the type Radar recorded (e.g. 'Candidate pitch');
+  // older touches are read from their summary ("Touch 2: First message", "InMail ...").
+  function messageType(a) {
+    if (a.msgType) return a.msgType;
+    var s = String(a.summary || "");
+    if (/inmail/i.test(s)) return "InMail";
+    if (/candidate pitch|one-page profile|profile i mentioned/i.test(s)) return "Candidate pitch";
+    var m = /^\s*touch\s*(\d)\s*:\s*([^\n(]+)/i.exec(s);
+    if (m) return m[2].trim().replace(/[.:]+$/, "");
+    if (a.type === "LinkedIn connection") return "Connection request";
+    if (a.type === "Email") return "Other email";
+    if (a.type === "LinkedIn message") return "Other LinkedIn message";
+    return a.type;
+  }
+  function channelOf(a) {
+    if (/inmail/i.test(String(a.summary || "") + " " + (a.msgType || ""))) return "LinkedIn InMail";
+    return a.type;
+  }
+  var REPLY_STAGES = ["Replied", "Meeting booked", "Not interested"];
+  // Text that reads like the other person's words but was logged as outbound.
+  var LOOKS_INBOUND = /sent the following message|\breplied\b|their reply|wrote back|responded/i;
+
+  // Every outbound touch since `since` (YYYY-MM-DD or ""), each marked replied or not. A reply counts
+  // for the last outbound touch on or before its date. A contact marked Replied, Meeting booked or Not
+  // interested with no reply logged counts at their last touch (fromStage).
+  function outreachTouches(leads, since) {
+    var out = [], suspects = [];
+    (leads || []).forEach(function (l) {
+      (l.contacts || []).forEach(function (c) {
+        var acts = (c.activities || []).map(function (a, i) { return { a: a, i: i }; }).filter(function (x) { return x.a.type !== "Note"; })
+          .sort(function (x, y) { return String(x.a.date || "").localeCompare(String(y.a.date || "")) || x.i - y.i; });
+        var touches = [];
+        acts.forEach(function (x) {
+          var a = x.a;
+          if (a.direction === "Inbound") {
+            var t = null;
+            for (var k = touches.length - 1; k >= 0; k--) if (String(touches[k].date) <= String(a.date || "")) { t = touches[k]; break; }
+            if (t && !t.replied) { t.replied = true; t.outcome = a.outcome || ""; }
+            return;
+          }
+          if (LOOKS_INBOUND.test(String(a.summary || "").slice(0, 200))) suspects.push({ lead: l, contact: c, activity: a });
+          touches.push({ lead: l, contact: c, activity: a, date: a.date || "", n: touches.length + 1, msgType: messageType(a), channel: channelOf(a),
+            roleType: l.roleType || "Unspecified", replied: false, outcome: "", fromStage: false });
+        });
+        if (touches.length && !touches.some(function (t) { return t.replied; }) && REPLY_STAGES.indexOf(c.stage) !== -1) {
+          var last = touches[touches.length - 1];
+          last.replied = true; last.fromStage = true; last.outcome = c.stage === "Not interested" ? "negative" : "";
+        }
+        touches.forEach(function (t) { if (!since || String(t.date) >= since) out.push(t); });
+      });
+    });
+    return { touches: out, suspects: suspects };
+  }
+
+  function rateRows(touches, keyFn, order) {
+    var by = {};
+    touches.forEach(function (t) {
+      var k = keyFn(t);
+      var r = by[k] = by[k] || { key: k, touches: 0, replies: 0, positive: 0, neutral: 0, negative: 0, unknown: 0 };
+      r.touches++;
+      if (t.replied) { r.replies++; r[t.outcome || "unknown"]++; }
+    });
+    var rows = Object.keys(by).map(function (k) { var r = by[k]; r.rate = r.touches ? r.replies / r.touches : 0; return r; });
+    rows.sort(order || function (a, b) { return b.touches - a.touches || String(a.key).localeCompare(String(b.key)); });
+    return rows;
+  }
+
+  // Reply rates by message type, channel, touch number and role type, plus the headline numbers.
+  function replyStats(leads, since) {
+    var r = outreachTouches(leads, since);
+    var t = r.touches;
+    var people = {}, repliedPeople = {}, meetings = {};
+    t.forEach(function (x) {
+      people[x.contact.id] = 1;
+      if (x.replied) repliedPeople[x.contact.id] = x.outcome || "unknown";
+      if (x.contact.stage === "Meeting booked") meetings[x.contact.id] = 1;
+    });
+    var nPeople = Object.keys(people).length, nReplied = Object.keys(repliedPeople).length;
+    var replies = t.filter(function (x) { return x.replied; });
+    return {
+      touches: t.length, replies: replies.length, people: nPeople, peopleReplied: nReplied,
+      peopleRate: nPeople ? nReplied / nPeople : 0,
+      positive: replies.filter(function (x) { return x.outcome === "positive"; }).length,
+      fromStage: replies.filter(function (x) { return x.fromStage; }).length,
+      meetings: Object.keys(meetings).length,
+      byType: rateRows(t, function (x) { return x.msgType; }),
+      byChannel: rateRows(t, function (x) { return x.channel; }),
+      byTouch: rateRows(t, function (x) { return x.n >= 5 ? "5+" : String(x.n); }, function (a, b) { return String(a.key).localeCompare(String(b.key)); }),
+      byRole: rateRows(t, function (x) { return x.roleType; }),
+      suspects: r.suspects.filter(function (s) { return !since || String(s.activity.date || "") >= since; }),
+    };
+  }
+
   return {
     MONTHS: MONTHS, daysBetween: daysBetween, monthName: monthName, cleanTitle: cleanTitle, roleKey: roleKey,
     allRoles: allRoles, openRoles: openRoles, roleStart: roleStart, practiceOf: practiceOf, isCleared: isCleared,
     scoreCandidate: scoreCandidate, matchCandidates: matchCandidates, candidateFacts: candidateFacts, pitchDrafts: pitchDrafts, scrub: scrub,
     warmRoute: warmRoute, introsAsked: introsAsked, WARM_LABELS: WARM_LABELS,
+    messageType: messageType, outreachTouches: outreachTouches, replyStats: replyStats,
     painScore: painScore, rankTargets: rankTargets, NOT_TARGETS: NOT_TARGETS,
   };
 }));

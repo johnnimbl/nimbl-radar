@@ -43,7 +43,7 @@
   var state = { lastScanned: "", roleTypes: [], leads: [] };
   var filters = { roleType: "All", priority: "All", status: "All", q: "" };
   var expandedId = null;
-  var VIEWS = ["leads", "targets", "pipeline", "crm", "talent", "posts", "playbook"];
+  var VIEWS = ["leads", "targets", "pipeline", "crm", "talent", "posts", "results", "playbook"];
   var crmLeadId = null;               // the prospect whose full client card is open (CRM tab), if any
   var clientQuery = "";               // CRM list search box
   var inClientCard = false;           // true while the full-page client card is being built (contact cards drop their own timeline)
@@ -2712,7 +2712,7 @@
       tab("leads", "Leads", count(fresh, fresh === 1 ? "new lead" : "new leads")) +
       tab("targets", "Targets") +
       tab("pipeline", "Pipeline", count(overdue, overdue === 1 ? "overdue follow-up" : "overdue follow-ups")) +
-      tab("crm", "CRM", count(crmAlertCount(), crmAlertCount() === 1 ? "new role at a CRM company" : "new roles at CRM companies")) + tab("talent", "Talent", count(talentDueCount(), talentDueCount() === 1 ? "candidate to check in with" : "candidates to check in with")) + tab("posts", "Posts", count(postsDueCount(), postsDueCount() === 1 ? "post to publish today" : "posts to publish")) + tab("playbook", "Playbook") + '</div>';
+      tab("crm", "CRM", count(crmAlertCount(), crmAlertCount() === 1 ? "new role at a CRM company" : "new roles at CRM companies")) + tab("talent", "Talent", count(talentDueCount(), talentDueCount() === 1 ? "candidate to check in with" : "candidates to check in with")) + tab("posts", "Posts", count(postsDueCount(), postsDueCount() === 1 ? "post to publish today" : "posts to publish")) + tab("results", "Results", count(replyInboxCount(), replyInboxCount() === 1 ? "reply found in Gmail to confirm" : "replies found in Gmail to confirm")) + tab("playbook", "Playbook") + '</div>';
   }
 
   function crmContactsFor(l) {
@@ -4752,12 +4752,65 @@
   }
 
   // Every reply the scan found in Gmail that still needs a yes or no, across companies.
+  function replyInboxCount() {
+    var n = 0;
+    state.leads.forEach(function (l) { (l.replySuggestions || []).forEach(function (r) { if (findContact(l, r.contactId)) n++; }); });
+    return n;
+  }
+
   function renderReplyInbox() {
     var items = [];
     state.leads.forEach(function (l) { (l.replySuggestions || []).forEach(function (r) { if (findContact(l, r.contactId)) items.push({ l: l, r: r }); }); });
     if (!items.length) return "";
     return '<section class="rs-inbox"><div class="rs-head"><strong>' + items.length + ' possible repl' + (items.length === 1 ? 'y' : 'ies') + ' found in Gmail.</strong> Confirm each so it counts, or mark it as not a reply.</div>' +
       items.slice(0, 12).map(function (x) { return renderReplySuggestion(x.l, x.r, true); }).join("") + '</section>';
+  }
+
+  /* ---------------- Outreach results: what gets replies ---------------- */
+
+  var resultsRange = "28";            // "28", "90" or "all"
+
+  function pct(x) { return Math.round(x * 100) + "%"; }
+
+  function renderRateTable(title, rows, keyLabel, hint) {
+    if (!rows.length) return "";
+    return '<section class="rz-sec"><h3>' + title + '</h3>' + (hint ? '<p class="help">' + hint + '</p>' : '') +
+      '<div class="table-wrap"><table class="rz-table"><thead><tr><th>' + keyLabel + '</th><th class="num">Sent</th><th class="num">Replies</th><th class="num">Reply rate</th><th class="num">Positive</th><th class="num">Neutral</th><th class="num">Negative</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        var hit = r.touches >= 5 && r.rate >= 0.1;
+        return '<tr><td>' + escapeHtml(r.key) + '</td><td class="num mono">' + r.touches + '</td><td class="num mono">' + r.replies + '</td>' +
+          '<td class="num mono' + (hit ? ' rz-good' : '') + '">' + pct(r.rate) + (r.touches < 5 ? ' <span class="rz-few" title="Fewer than 5 sent: too few to read much into">few</span>' : '') + '</td>' +
+          '<td class="num mono">' + (r.positive || "") + '</td><td class="num mono">' + (r.neutral || "") + '</td><td class="num mono">' + (r.negative || "") + '</td></tr>';
+      }).join("") + '</tbody></table></div></section>';
+  }
+
+  function renderResults() {
+    var since = resultsRange === "all" ? "" : addDays(todayStr(), -Number(resultsRange));
+    var s = RO.replyStats(state.leads, since);
+    var chips = [["28", "Last 4 weeks"], ["90", "Last 90 days"], ["all", "All time"]].map(function (o) {
+      return '<button class="chip" type="button" aria-pressed="' + (resultsRange === o[0]) + '" data-action="results-range" data-value="' + o[0] + '">' + o[1] + '</button>';
+    }).join("");
+    var target = s.people ? (s.peopleRate >= 0.1 ? '<span class="rz-good">On target</span>' : 'Target: at least 1 reply in 10 people') : '';
+    var suspects = s.suspects.length ? '<div class="rz-warn"><strong>' + s.suspects.length + ' outbound touch' + (s.suspects.length === 1 ? ' reads' : 'es read') + ' like a reply.</strong> If the other person wrote it, delete it and log it with ↙ Replied so it counts: ' +
+      s.suspects.slice(0, 8).map(function (x) { return '<button type="button" class="btn-link" data-action="goto-lead" data-id="' + x.lead.id + '">' + escapeHtml((x.contact.name || "?") + " · " + x.lead.company) + '</button>'; }).join(", ") + '</div>' : '';
+    return '' +
+      '<div class="tg-intro"><h2>Outreach results</h2><p class="help">Which messages, channels and touches get answers. A reply counts for the last message sent before it. People marked Replied, Meeting booked or Not interested without a logged reply count at their last touch' + (s.fromStage ? ' (' + s.fromStage + ' here)' : '') + '. Log every reply with ↙ Replied, or confirm the ones found in Gmail, so this stays true.</p></div>' +
+      renderReplyInbox() +
+      '<div class="chipset rz-range">' + chips + '</div>' +
+      '<div class="stats">' +
+        '<div class="stat"><div class="num mono">' + s.touches + '</div><div class="lbl">Messages sent</div></div>' +
+        '<div class="stat"><div class="num mono">' + s.people + '</div><div class="lbl">People reached</div></div>' +
+        '<div class="stat' + (s.peopleRate >= 0.1 ? ' stat-highlight' : '') + '"><div class="num mono">' + (s.people ? pct(s.peopleRate) : "–") + '</div><div class="lbl">Replied (' + s.peopleReplied + ' of ' + s.people + ') · ' + target + '</div></div>' +
+        '<div class="stat"><div class="num mono">' + s.positive + '</div><div class="lbl">Positive replies</div></div>' +
+        '<div class="stat"><div class="num mono">' + s.meetings + '</div><div class="lbl">Meetings booked</div></div>' +
+        '<div class="stat"><div class="num mono">' + RO.introsAsked(state.leads, todayStr(), resultsRange === "all" ? 100000 : Number(resultsRange)) + '</div><div class="lbl">Warm intros asked</div></div>' +
+      '</div>' + suspects +
+      (s.touches ? (
+        renderRateTable("By message type", s.byType, "Message", "Candidate pitches are tagged when logged from Draft the pitch; older touches are read from their summary (Touch 2: First message, InMail…).") +
+        renderRateTable("By channel", s.byChannel, "Channel") +
+        renderRateTable("By touch number", s.byTouch, "Touch", "1 is the first message a person got from Radar's outreach, 2 the second, and so on.") +
+        renderRateTable("By role type", s.byRole, "Role type")
+      ) : '<div class="empty">No messages logged in this period.</div>');
   }
 
   function render() {
@@ -4783,7 +4836,7 @@
       (readOnly ? '<div class="readonly-note">This view is read-only — open the artifact in claude.ai as its owner to edit statuses, notes, and contacts.</div>' : '') +
       renderBackupPanel() +
       renderViewTabs() +
-      (view === "targets" ? renderTargets() : view === "pipeline" ? renderCrm() : view === "crm" ? renderClients() : view === "talent" ? renderTalent() : view === "posts" ? renderPosts() : view === "playbook" ? renderPlaybook() : (
+      (view === "targets" ? renderTargets() : view === "results" ? renderResults() : view === "pipeline" ? renderCrm() : view === "crm" ? renderClients() : view === "talent" ? renderTalent() : view === "posts" ? renderPosts() : view === "playbook" ? renderPlaybook() : (
       renderNewBanner() +
       renderStats() +
       renderFollowUps() +
@@ -5511,6 +5564,7 @@
     if (action === "wr-cancel") { warmEdit = null; render(); return; }
     if (action === "wr-save") { if (warmEdit) saveWarm(id, warmEdit.f); return; }
     if (action === "wr-quick") { var wq = t.getAttribute("data-value"); saveWarm(id, wq === "asked" ? { status: "asked", askedAt: todayStr() } : { status: wq }); return; }
+    if (action === "results-range") { resultsRange = t.getAttribute("data-value"); render(); return; }
     if (action === "targets-more") { targetsShown += 10; render(); return; }
     if (action === "pitch-close") { pitch = null; render(); return; }
     if (action === "pitch-backdrop") { if (e.target === t) { pitch = null; render(); } return; }

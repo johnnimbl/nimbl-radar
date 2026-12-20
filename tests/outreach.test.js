@@ -93,3 +93,28 @@ test("warm route flags and the intros-asked count", () => {
   ];
   assert.strictEqual(O.introsAsked(leads, "2026-12-20", 28), 2);
 });
+
+test("results: replies count for the touch before them, by type, channel and touch number", () => {
+  const l = { id: "l", company: "L", roleType: "Salesforce Developer", contacts: [
+    { id: "a", stage: "Replied", activities: [
+      { id: "1", type: "LinkedIn connection", direction: "Outbound", date: "2026-12-01", summary: "Touch 1: Connection request" },
+      { id: "2", type: "LinkedIn message", direction: "Outbound", date: "2026-12-05", summary: "Touch 2: First message" },
+      { id: "3", type: "LinkedIn message", direction: "Inbound", date: "2026-12-06", summary: "sure", outcome: "positive" },
+      { id: "n", type: "Note", direction: "Outbound", date: "2026-12-06", summary: "Stage changed" }] },
+    { id: "b", stage: "Not interested", activities: [{ id: "4", type: "Email", direction: "Outbound", date: "2026-12-02", summary: "x", msgType: "Candidate pitch" }] },
+    { id: "c", stage: "Message sent", activities: [
+      { id: "5", type: "LinkedIn connection", direction: "Outbound", date: "2026-11-02", summary: "Inmail: hi" },
+      { id: "6", type: "LinkedIn message", direction: "Outbound", date: "2026-12-09", summary: "Gram sent the following message at 2pm" }] }] };
+  const s = O.replyStats([l], "");
+  assert.deepStrictEqual([s.touches, s.replies, s.people, s.peopleReplied, s.positive, s.fromStage], [5, 2, 3, 2, 1, 1]);
+  const row = (rows, k) => rows.find((r) => r.key === k);
+  assert.strictEqual(row(s.byType, "First message").replies, 1, "the reply belongs to touch 2, not touch 1");
+  assert.strictEqual(row(s.byType, "Connection request").replies, 0);
+  assert.strictEqual(row(s.byType, "Candidate pitch").negative, 1, "Not interested with no reply logged counts as a negative reply");
+  assert.strictEqual(row(s.byType, "InMail").touches, 1);
+  assert.strictEqual(row(s.byChannel, "LinkedIn InMail").touches, 1);
+  assert.deepStrictEqual(s.byTouch.map((r) => [r.key, r.touches, r.replies]), [["1", 3, 1], ["2", 2, 1]]);
+  assert.strictEqual(s.suspects.length, 1, "an outbound touch that reads like their reply is flagged");
+  const recent = O.replyStats([l], "2026-12-01");
+  assert.strictEqual(recent.touches, 4, "the period filter drops older touches");
+});
