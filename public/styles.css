@@ -1012,3 +1012,20 @@ th.cl-col-last{white-space:nowrap;}
 .tg-pitch{min-width:230px;}
 .tg-cand{display:flex;gap:8px;align-items:flex-start;font-size:.8rem;margin-bottom:6px;line-height:1.3;}
 .pt-weak{background:var(--surface);}
+
+/* ---- Warm routes ---- */
+.wr-chip{display:inline-block;font-size:.68rem;font-weight:700;border:1px solid var(--ink);border-radius:999px;padding:1px 8px;white-space:nowrap;}
+.wr-check{background:#f4c7c0;}
+.wr-ask{background:var(--yellow);}
+.wr-good{background:#cfe6d6;border-color:var(--good);color:var(--good);}
+.wr-done{background:var(--surface);color:var(--ink-soft);}
+.wr-tip{font-size:.78rem;color:var(--warn);margin:0;line-height:1.4;}
+.wr-lines{font-size:.8rem;display:flex;flex-direction:column;gap:3px;line-height:1.35;}
+.wr-lines em{font-style:normal;font-weight:700;font-size:.68rem;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft);margin-right:4px;}
+.wr-when{font-size:.7rem;color:var(--ink-soft);}
+.wr-acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+.wr-form{display:flex;flex-direction:column;gap:7px;}
+.wr-form label{display:flex;flex-direction:column;gap:3px;font-size:.7rem;font-weight:600;color:var(--ink-soft);}
+.wr-form input,.wr-form select,.wr-form textarea{border:1px solid var(--ink);background:var(--paper);color:var(--ink);border-radius:8px;padding:5px 8px;font-size:.82rem;font-family:inherit;}
+.tg-warm{min-width:130px;font-size:.74rem;}
+.tg-warm .btn-link{font-size:.72rem;}

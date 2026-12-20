@@ -81,3 +81,15 @@ test("weekly targets: most pain first, clients, conversations and colleagues' co
   assert.deepStrictEqual(r.list.map((x) => x.lead.id), ["old", "new"]);
   assert.strictEqual(r.skipped.colleague, 1);
 });
+
+test("warm route flags and the intros-asked count", () => {
+  assert.ok(O.warmRoute({ status: "Not Started" }).needsCheck);
+  assert.ok(!O.warmRoute({ status: "Won" }).needsCheck, "clients aren't flagged");
+  assert.ok(O.warmRoute({ status: "Contacted", warmRoute: { status: "found", introducer: "Brian" } }).askFirst);
+  assert.ok(!O.warmRoute({ status: "Contacted", warmRoute: { status: "none" } }).needsCheck);
+  const leads = [
+    { warmRoute: { status: "asked", askedAt: "2026-12-10" } }, { warmRoute: { status: "introduced", askedAt: "2026-11-01" } },
+    { warmRoute: { status: "found", askedAt: "" } }, { warmRoute: { status: "declined", askedAt: "2026-12-19" } }, {},
+  ];
+  assert.strictEqual(O.introsAsked(leads, "2026-12-20", 28), 2);
+});

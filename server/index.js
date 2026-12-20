@@ -16,6 +16,7 @@ const { renderJobDescriptionPdf, renderProfilePdf } = require("./jdpdf");
 const talent = require("./talent");
 const { extractText, readCandidate } = require("./textextract");
 const posts = require("./posts");
+const { saveWarmRoute } = require("./warmroute");
 const backup = require("./backup");
 const ext = require("./ext");
 const crypto = require("crypto");
@@ -383,6 +384,14 @@ app.post("/api/role-alerts/:id/seen", ensureAuthenticated, async (req, res) => {
 });
 
 // Mark a role closed (or open again). alertId "" is the role the company was saved with.
+app.put("/api/leads/:id/warm-route", ensureAuthenticated, async (req, res) => {
+  try {
+    const r = await saveWarmRoute(pool, req.params.id, req.body, emailOf(req));
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    res.json(r);
+  } catch (err) { console.error(err); res.status(500).json({ error: "Failed to save the warm route." }); }
+});
+
 app.post("/api/leads/:id/roles/closed", ensureAuthenticated, async (req, res) => {
   try {
     const b = req.body || {};

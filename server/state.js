@@ -106,6 +106,7 @@ async function getState(pool) {
     wonBy: l.won_by || "",
     wonAt: dateOrEmpty(l.won_at),
     clientInfo: l.client_info || emptyClientInfo(),
+    warmRoute: l.warm_route || null,
     agentDrafts: (draftsByLead[l.id] || []).map((d) => ({
       id: d.id, contactId: d.contact_id || "", kind: d.kind, touch: d.touch || 0, body: d.body || "",
       meta: d.meta || {}, createdAt: d.created_at.toISOString().slice(0, 10),

@@ -253,10 +253,36 @@
     return { list: out, skipped: skipped };
   }
 
+  // ---------------------------------------------------------------- warm routes
+
+  var WARM_LABELS = { unchecked: "Not checked yet", none: "No warm route", found: "Route found", asked: "Intro asked", introduced: "Intro made", declined: "Intro not possible" };
+
+  // Where a company stands on warm routes. needsCheck: nobody has looked for a mutual connection or
+  // an introducer yet, so cold outreach should wait. askFirst: a route was found but the intro wasn't asked.
+  function warmRoute(l) {
+    var w = l.warmRoute || {};
+    var status = WARM_LABELS[w.status] ? w.status : "unchecked";
+    var live = ["Won", "Lost", "Not a Fit"].indexOf(l.status) === -1;
+    return { status: status, label: WARM_LABELS[status], mutuals: w.mutuals || "", introducer: w.introducer || "", note: w.note || "",
+      askedAt: w.askedAt || "", checkedAt: w.checkedAt || "", checkedBy: w.checkedBy || "",
+      needsCheck: live && status === "unchecked", askFirst: live && status === "found" };
+  }
+
+  // Intros asked in the last `days` days (the strategy's measure: 8 or more in 4 weeks).
+  function introsAsked(leads, today, days) {
+    return (leads || []).filter(function (l) {
+      var w = l.warmRoute || {};
+      if (!isIso(w.askedAt) || ["asked", "introduced", "declined"].indexOf(w.status) === -1) return false;
+      var d = daysBetween(w.askedAt, today);
+      return d !== null && d >= 0 && d < days;
+    }).length;
+  }
+
   return {
     MONTHS: MONTHS, daysBetween: daysBetween, monthName: monthName, cleanTitle: cleanTitle, roleKey: roleKey,
     allRoles: allRoles, openRoles: openRoles, roleStart: roleStart, practiceOf: practiceOf, isCleared: isCleared,
     scoreCandidate: scoreCandidate, matchCandidates: matchCandidates, candidateFacts: candidateFacts, pitchDrafts: pitchDrafts, scrub: scrub,
+    warmRoute: warmRoute, introsAsked: introsAsked, WARM_LABELS: WARM_LABELS,
     painScore: painScore, rankTargets: rankTargets, NOT_TARGETS: NOT_TARGETS,
   };
 }));

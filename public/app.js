@@ -610,6 +610,7 @@
     view = VIEWS.indexOf(v) !== -1 ? v : "leads";
     activityForm = null;
     pitch = null;
+    warmEdit = null;
     crmLeadId = null;
     talentId = null;
     talentLog = null;
@@ -775,6 +776,7 @@
           '<div><label>Direction</label><select ' + af("direction") + '>' + dirOpts + '</select></div>' +
           '<div><label>Date</label><input type="date" value="' + escapeHtml(f.date) + '" ' + af("date") + '></div>' +
         '</div>' +
+        (f.direction !== "Inbound" && f.type !== "Note" && (RO.warmRoute(l).needsCheck || RO.warmRoute(l).askFirst) ? '<p class="af-touch wr-tip">' + (RO.warmRoute(l).needsCheck ? 'Check warm route first: has anyone looked for a mutual connection or an introducer at ' + escapeHtml(l.company) + '?' : 'There is a warm route here: ask for the intro first.') + '</p>' : '') +
         (f.direction !== "Inbound" && f.type !== "Note" && seqStep(c) < planFor(c).length ? '<p class="af-touch">Counts as touch ' + (seqStep(c) + 1) + ' of ' + planFor(c).length + ' in the outreach plan.</p>' : '') +
         '<div><label>Summary</label><textarea placeholder="e.g. Sent connection request with the nearshore intro note" ' + af("summary") + '>' + escapeHtml(f.summary) + '</textarea></div>' +
         '<div class="af-grid af-grid-2">' +
@@ -2574,6 +2576,7 @@
         '</div>' +
         '<div>' +
           renderCrmSaveBar(l) +
+          renderWarmPanel(l) +
           renderPitchPanel(l) +
           '<h4>Priority &amp; status</h4>' +
           '<div class="field-row">' +
@@ -4084,7 +4087,7 @@
             renderTimeline(l) +
             renderHistory(l) +
           '</div>' +
-          '<aside class="cc-side">' + renderPitchPanel(l, "section") + company +
+          '<aside class="cc-side">' + renderWarmPanel(l, "section") + renderPitchPanel(l, "section") + company +
             '<section class="cc-sec"><h3>Client info</h3>' + renderClientInfoPanel(l).replace('<h4>Client info</h4>', '') + '</section>' +
             '<section class="cc-sec"><h3>Documents</h3>' + renderDocumentsPanel(l).replace('<h4>Documents</h4>', '') + '</section>' +
           '</aside>' +
@@ -4452,6 +4455,9 @@
       var notes = [];
       if (x.hit.reasons.length) notes.push('Why: ' + escapeHtml(x.hit.reasons.join(" · ")));
       if (x.hit.gaps.length) notes.push('<span class="pt-gap">Check: ' + escapeHtml(x.hit.gaps.join("; ")) + '</span>');
+      var wr = RO.warmRoute(l);
+      if (wr.needsCheck) notes.push('<span class="pt-gap">Warm route not checked: look for a mutual connection or an introducer before sending this cold.</span>');
+      else if (wr.askFirst) notes.push('<span class="pt-gap">' + escapeHtml(wr.introducer || "Someone") + ' could introduce you: ask for the intro first.</span>');
       if (x.match.heldBack) notes.push(x.match.heldBack + ' other good match' + (x.match.heldBack === 1 ? " isn't" : "es aren't") + ' cleared to share, so ' + (x.match.heldBack === 1 ? "isn't" : "aren't") + ' offered.');
       if (!x.contact) notes.push('<span class="pt-gap">Choose who it goes to; the drafts say [Name] until you do.</span>');
       else if (!x.drafts.hasEmail) notes.push('<span class="pt-gap">No email for ' + escapeHtml(firstName(x.contact)) + ' yet (use Find email on their contact card), so the LinkedIn message below is written as the first touch.</span>');
@@ -4540,6 +4546,7 @@
           (l.inCrm ? '<span class="tg-crm">CRM</span>' : '') +
           '<div class="tg-sub">' + escapeHtml(p.reasons.join(" · ")) + '</div></td>' +
         '<td>' + painChip(l, p) + '</td>' +
+        '<td class="tg-warm">' + warmChip(l) + (readOnly || !RO.warmRoute(l).needsCheck ? '' : '<div><button type="button" class="btn-link" data-action="wr-quick" data-id="' + l.id + '" data-value="none">No route</button> · <button type="button" class="btn-link" data-action="goto-lead" data-id="' + l.id + '">Add one</button></div>') + '</td>' +
         '<td class="tg-who">' + who + '</td>' +
         '<td class="tg-pitch">' + cand + '</td>' +
       '</tr>';
@@ -4552,11 +4559,94 @@
         '<div class="stat"><div class="num mono">' + r.list.length + '</div><div class="lbl">Companies with open roles</div></div>' +
         '<div class="stat' + (high ? ' stat-highlight' : '') + '"><div class="num mono">' + high + '</div><div class="lbl">High pain (50+)</div></div>' +
         '<div class="stat"><div class="num mono">' + r.list.filter(function (x) { return x.pain.days >= 30; }).length + '</div><div class="lbl">A role open 30+ days</div></div>' +
-        '<div class="stat"><div class="num mono">' + r.list.filter(function (x) { return x.pain.reposts > 0; }).length + '</div><div class="lbl">Reposted a role</div></div>' +
+        '<div class="stat"><div class="num mono">' + r.list.filter(function (x) { return RO.warmRoute(x.lead).needsCheck; }).length + '</div><div class="lbl">Warm route not checked</div></div>' +
+        '<div class="stat"><div class="num mono">' + RO.introsAsked(state.leads, todayStr(), 28) + '</div><div class="lbl">Intros asked, last 4 weeks</div></div>' +
       '</div>' +
-      (list.length ? '<div class="table-wrap tg-table"><table><thead><tr><th>#</th><th>Company and why</th><th>Pain</th><th>First contact</th><th>Best cleared candidate</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+      (list.length ? '<div class="table-wrap tg-table"><table><thead><tr><th>#</th><th>Company and why</th><th>Pain</th><th>Warm route</th><th>First contact</th><th>Best cleared candidate</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
         : '<div class="empty">No companies with an open role to target right now.</div>') +
       (r.list.length > targetsShown ? '<div style="margin-top:10px"><button type="button" class="btn btn-sm" data-action="targets-more">Show ' + Math.min(10, r.list.length - targetsShown) + ' more</button></div>' : '');
+  }
+
+  /* ---------------- Warm routes: check for an introduction before any cold message ---------------- */
+
+  var warmEdit = null;                // { leadId, f } while the warm route form is open
+  var warmBusy = 0;
+
+  function warmChip(l) {
+    var w = RO.warmRoute(l);
+    var cls = w.needsCheck ? "wr-check" : w.askFirst ? "wr-ask" : (w.status === "asked" || w.status === "introduced") ? "wr-good" : "wr-done";
+    var text = w.needsCheck ? "Check warm route" : w.askFirst ? "Ask for the intro" : w.label;
+    return '<span class="wr-chip ' + cls + '" title="' + escapeHtml(w.label + (w.introducer ? " · via " + w.introducer : "") + (w.mutuals ? " · mutuals: " + w.mutuals : "")) + '">' + escapeHtml(text) + '</span>';
+  }
+
+  function introducers() {
+    var seen = {}, out = [];
+    function add(n) { n = String(n || "").trim(); if (n && !seen[n.toLowerCase()]) { seen[n.toLowerCase()] = 1; out.push(n); } }
+    ["Brian", "Offprem"].forEach(add);
+    state.leads.forEach(function (l) { if (l.warmRoute && l.warmRoute.introducer) add(l.warmRoute.introducer); (l.contacts || []).forEach(function (c) { if (c.owner) add(c.owner); }); });
+    return out;
+  }
+
+  function renderWarmPanel(l, wrapTag) {
+    if (["Won", "Lost", "Not a Fit"].indexOf(l.status) !== -1 && !(l.warmRoute && l.warmRoute.status)) return "";
+    var w = RO.warmRoute(l);
+    var body;
+    if (warmEdit && warmEdit.leadId === l.id && !readOnly) {
+      var f = warmEdit.f;
+      body = '<div class="wr-form">' +
+        '<label>Status<select data-action="wr-field" data-key="status">' + RO_WARM_ORDER.map(function (k) { return '<option value="' + k + '"' + (f.status === k ? ' selected' : '') + '>' + escapeHtml(RO.WARM_LABELS[k]) + '</option>'; }).join("") + '</select></label>' +
+        '<label>Mutual connections<textarea rows="2" data-action="wr-field" data-key="mutuals" placeholder="Names from LinkedIn\'s mutual connections, e.g. Ana Ruiz (ex-colleague of their VP)">' + escapeHtml(f.mutuals) + '</textarea></label>' +
+        '<label>Who could introduce<input type="text" list="wr-people" data-action="wr-field" data-key="introducer" value="' + escapeHtml(f.introducer) + '" placeholder="e.g. Brian, Offprem, a placed consultant"></label>' +
+        '<datalist id="wr-people">' + introducers().map(function (n) { return '<option value="' + escapeHtml(n) + '">'; }).join("") + '</datalist>' +
+        '<label>Intro asked on<input type="date" data-action="wr-field" data-key="askedAt" value="' + escapeHtml(f.askedAt) + '"></label>' +
+        '<label>Note<textarea rows="2" data-action="wr-field" data-key="note" placeholder="What you asked, what they said">' + escapeHtml(f.note) + '</textarea></label>' +
+        '<div class="row-actions"><button type="button" class="btn btn-sm" data-action="wr-cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-action="wr-save" data-id="' + l.id + '">Save</button></div>' +
+      '</div>';
+    } else {
+      var lines = [];
+      if (w.mutuals) lines.push('<div><em>Mutuals</em> ' + escapeHtml(w.mutuals) + '</div>');
+      if (w.introducer) lines.push('<div><em>Could introduce</em> ' + escapeHtml(w.introducer) + '</div>');
+      if (w.askedAt) lines.push('<div><em>Intro asked</em> ' + fmtDate(w.askedAt) + '</div>');
+      if (w.note) lines.push('<div class="wr-note">' + escapeHtml(w.note) + '</div>');
+      if (w.checkedAt) lines.push('<div class="wr-when">Checked ' + fmtDate(w.checkedAt) + (whoName(w.checkedBy) ? ' by ' + escapeHtml(whoName(w.checkedBy)) : '') + '</div>');
+      var tip = w.needsCheck ? '<p class="wr-tip">Before any cold message: look at mutual connections on LinkedIn, and ask whether Brian, Offprem or a placed consultant knows someone there.</p>'
+        : w.askFirst ? '<p class="wr-tip">There is a route: ask ' + escapeHtml(w.introducer || "them") + ' for the intro before writing cold.</p>' : '';
+      body = '<div class="wr-top">' + warmChip(l) + '</div>' + tip + (lines.length ? '<div class="wr-lines">' + lines.join("") + '</div>' : '') +
+        (readOnly ? '' : '<div class="wr-acts">' +
+          (w.needsCheck ? '<button type="button" class="btn btn-sm" data-action="wr-quick" data-id="' + l.id + '" data-value="none">Checked: no route</button>' : '') +
+          (w.askFirst ? '<button type="button" class="btn btn-sm btn-primary" data-action="wr-quick" data-id="' + l.id + '" data-value="asked">I asked for the intro</button>' : '') +
+          '<button type="button" class="btn-link" data-action="wr-edit" data-id="' + l.id + '">' + (w.needsCheck ? 'Add mutuals or an introducer' : 'Edit') + '</button></div>');
+    }
+    var inner = '<div class="pt-panel wr-panel' + (wrapTag === "section" ? ' pt-flat' : '') + '"><div class="pt-head"><span class="cc-lbl">Warm route</span></div>' + body + '</div>';
+    return wrapTag === "section" ? '<section class="cc-sec">' + inner + '</section>' : inner;
+  }
+  var RO_WARM_ORDER = ["unchecked", "none", "found", "asked", "introduced", "declined"];
+
+  function openWarmEdit(leadId) {
+    var l = findLead(leadId);
+    if (!l) return;
+    var w = RO.warmRoute(l);
+    warmEdit = { leadId: leadId, f: { status: w.status === "unchecked" && !w.mutuals ? "found" : w.status, mutuals: w.mutuals, introducer: w.introducer, askedAt: w.askedAt, note: w.note } };
+  }
+
+  function saveWarm(leadId, patch) {
+    var l = findLead(leadId);
+    if (!l || readOnly) return;
+    warmBusy++;
+    fetch("/api/leads/" + encodeURIComponent(leadId) + "/warm-route", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) })
+      .then(function (res) {
+        if (res.status === 401) { window.location.href = "/auth/login"; return null; }
+        return res.json().then(function (j) { if (!res.ok) throw new Error(j.error || ("HTTP " + res.status)); return j; });
+      })
+      .then(function (j) {
+        if (!j) return;
+        var cur = findLead(leadId);
+        if (cur) cur.warmRoute = j.warmRoute;
+        warmEdit = null;
+        toast("Warm route saved: " + RO.WARM_LABELS[j.warmRoute.status] + ".");
+      })
+      .catch(function (err) { toast("Couldn't save the warm route: " + (err && err.message ? err.message : "unknown error")); })
+      .finally(function () { warmBusy--; render(); refreshOpenHistory(); });
   }
 
   function render() {
@@ -5298,6 +5388,10 @@
     if (action === "remove-contact") { removeContact(id, cid); return; }
     if (action === "set-view") { setView(t.getAttribute("data-view")); render(); return; }
     if (action === "pitch-open") { activityForm = null; openPitch(id, t.getAttribute("data-rk")); render(); return; }
+    if (action === "wr-edit") { openWarmEdit(id); render(); return; }
+    if (action === "wr-cancel") { warmEdit = null; render(); return; }
+    if (action === "wr-save") { if (warmEdit) saveWarm(id, warmEdit.f); return; }
+    if (action === "wr-quick") { var wq = t.getAttribute("data-value"); saveWarm(id, wq === "asked" ? { status: "asked", askedAt: todayStr() } : { status: wq }); return; }
     if (action === "targets-more") { targetsShown += 10; render(); return; }
     if (action === "pitch-close") { pitch = null; render(); return; }
     if (action === "pitch-backdrop") { if (e.target === t) { pitch = null; render(); } return; }
@@ -5466,6 +5560,7 @@
       render();
       return;
     }
+    if (action === "wr-field" && warmEdit) { warmEdit.f[t.getAttribute("data-key")] = t.value; if (t.getAttribute("data-key") === "status" && t.value === "asked" && !warmEdit.f.askedAt) { warmEdit.f.askedAt = todayStr(); render(); } return; }
     if (action === "pitch-role" && pitch) { pitch.roleKey = t.value; pitch.talentId = ""; pitch.edits = {}; var pr = pitchContext(); if (pr && pr.hit) pitch.talentId = pr.hit.talent.id; render(); return; }
     if (action === "pitch-talent" && pitch) { pitch.talentId = t.value; pitch.edits = {}; render(); return; }
     if (action === "pitch-contact" && pitch) { pitch.contactId = t.value; pitch.edits = {}; render(); return; }
@@ -5591,6 +5686,7 @@
       return;
     }
     if (e.target.getAttribute("data-action") === "pb-draft") { pbDraft.body = e.target.value; return; }
+    if (e.target.getAttribute("data-action") === "wr-field" && warmEdit) { warmEdit.f[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "pitch-edit" && pitch) { pitch.edits[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "af-field" && activityForm) {
       activityForm[e.target.getAttribute("data-field")] = e.target.value;

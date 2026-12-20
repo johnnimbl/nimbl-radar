@@ -272,3 +272,7 @@ alter table job_descriptions add column if not exists source_saved_at timestampt
 -- What kind of message an outbound touch was (e.g. 'Candidate pitch'), for the outreach results view.
 -- Browser saves rewrite activities, so server/state.js keeps a stored value when an older tab leaves it out.
 alter table activities add column if not exists msg_type text not null default '';
+
+-- Warm route per company: mutual connections, who could introduce, and whether the intro was asked.
+-- Written only by PUT /api/leads/:id/warm-route (server/warmroute.js), never by browser state saves.
+alter table leads add column if not exists warm_route jsonb;
