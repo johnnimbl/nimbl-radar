@@ -130,7 +130,7 @@ async function getState(pool) {
       emailInfo: c.email_info || null,
       activities: (activitiesByContact[c.id] || []).map((a) => ({
         id: a.id, type: a.type, direction: a.direction, date: dateOrEmpty(a.activity_date), summary: a.summary || "",
-        author: a.author || "",
+        author: a.author || "", msgType: a.msg_type || "",
       })),
     })),
     documents: (docsByLead[l.id] || []).map((d) => ({ id: d.id, name: d.name || "" })),
@@ -168,6 +168,12 @@ function canon(v) {
   return JSON.stringify(v === undefined ? null : v);
 }
 
+// The message type an activity carries; a tab running an older version of the app doesn't send it,
+// so putState fills it in from what is stored before comparing or writing.
+function msgTypeOf(a) {
+  return String((a && a.msgType) || "").trim().slice(0, 40);
+}
+
 function d10(d) {
   return d ? String(d).slice(0, 10) : "";
 }
@@ -197,6 +203,7 @@ function leadFingerprint(l, current) {
       arr(c.activities).map((a) => [
         a.id, ACTIVITY_TYPES.includes(a.type) ? a.type : "Note",
         ACTIVITY_DIRECTIONS.includes(a.direction) ? a.direction : "Outbound", d10(a.date), a.summary || "",
+        msgTypeOf(a),
       ]),
     ]),
     documents: arr(l.documents).map((d) => [d.id, d.name || ""]),
@@ -319,6 +326,11 @@ async function putState(pool, state, opts = {}) {
         for (const c of l.contacts) {
           if (!c || !was[c.id]) continue;
           for (const k of ["location", "owner", "sticky"]) if (c[k] === undefined) c[k] = was[c.id][k];
+          const wasActs = {};
+          for (const a of was[c.id].activities || []) wasActs[a.id] = a;
+          for (const a of Array.isArray(c.activities) ? c.activities : []) {
+            if (a && wasActs[a.id] && a.msgType === undefined) a.msgType = wasActs[a.id].msgType;
+          }
         }
       }
       // Who won the client: set to whoever marks it Won; a tab that hasn't heard yet can't clear it.
@@ -414,13 +426,14 @@ async function putState(pool, state, opts = {}) {
         for (let j = 0; j < acts.length; j++) {
           const a = acts[j];
           await client.query(
-            "insert into activities (id, lead_id, contact_id, type, direction, activity_date, summary, sort_order, author) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+            "insert into activities (id, lead_id, contact_id, type, direction, activity_date, summary, sort_order, author, msg_type) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
             [
               a.id, l.id, c.id,
               ACTIVITY_TYPES.includes(a.type) ? a.type : "Note",
               ACTIVITY_DIRECTIONS.includes(a.direction) ? a.direction : "Outbound",
               dateOrNull(a.date) || today, a.summary || "", j,
               a.id in prevActs ? prevActs[a.id] : actor,
+              msgTypeOf(a),
             ]
           );
         }

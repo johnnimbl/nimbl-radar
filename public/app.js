@@ -608,6 +608,7 @@
   function setView(v) {
     view = VIEWS.indexOf(v) !== -1 ? v : "leads";
     activityForm = null;
+    pitch = null;
     crmLeadId = null;
     talentId = null;
     talentLog = null;
@@ -1146,7 +1147,8 @@
         talent = data.items;
         var a = document.activeElement;
         var typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
-        if (!typing && !activityForm && view === "talent") render();
+        // Other tabs use Talent too (the pitch panel on each company), so redraw wherever you are.
+        if (!typing && !activityForm && !pitch) render();
       }
     }).catch(function () { /* optional feature */ });
   }
@@ -2571,6 +2573,7 @@
         '</div>' +
         '<div>' +
           renderCrmSaveBar(l) +
+          renderPitchPanel(l) +
           '<h4>Priority &amp; status</h4>' +
           '<div class="field-row">' +
             '<div><label>Priority tier</label><select data-action="set-priority" data-id="' + l.id + '"' + d + '>' +
@@ -4078,7 +4081,7 @@
             renderTimeline(l) +
             renderHistory(l) +
           '</div>' +
-          '<aside class="cc-side">' + company +
+          '<aside class="cc-side">' + renderPitchPanel(l, "section") + company +
             '<section class="cc-sec"><h3>Client info</h3>' + renderClientInfoPanel(l).replace('<h4>Client info</h4>', '') + '</section>' +
             '<section class="cc-sec"><h3>Documents</h3>' + renderDocumentsPanel(l).replace('<h4>Documents</h4>', '') + '</section>' +
           '</aside>' +
@@ -4342,6 +4345,167 @@
     }).catch(function () { /* the playbook is optional; leads keep working without it */ });
   }
 
+  /* ---------------- Pitch a candidate: lead with one cleared person for one open role ---------------- */
+
+  var RO = window.RadarOutreach;
+  var pitch = null;                   // the open pitch: { leadId, roleKey, talentId, contactId, edits }
+  function firstName(c) { var n = c && String(c.name || "").trim(); return n ? n.split(/\s+/)[0] : "them"; }
+
+  function pitchRoles(l) {
+    return RO.openRoles(l).sort(function (a, b) { return (RO.roleStart(a) || "9999").localeCompare(RO.roleStart(b) || "9999"); });
+  }
+  // People Radar may suggest messages for: not a colleague's contact, not someone who said no.
+  function pitchContacts(l) {
+    return (l.contacts || []).filter(function (c) { return !c.owner && c.stage !== "Not interested"; });
+  }
+  function bestPitch(l) {
+    var roles = pitchRoles(l);
+    var best = null;
+    roles.forEach(function (r) {
+      var m = RO.matchCandidates(l, r, talent);
+      if (m.list[0] && (!best || m.list[0].score > best.match.score)) best = { role: r, match: m.list[0], heldBack: m.heldBack };
+    });
+    return { roles: roles, best: best };
+  }
+
+  function openPitch(leadId, roleKey) {
+    var l = findLead(leadId);
+    if (!l) return;
+    var bp = bestPitch(l);
+    var role = bp.roles.filter(function (r) { return r.key === roleKey; })[0] || (bp.best ? bp.best.role : bp.roles[0]);
+    var cs = pitchContacts(l);
+    var fc = firstContact(l);
+    var c = cs.filter(function (x) { return x.isPrimary; })[0] || (fc && cs.indexOf(fc) !== -1 ? fc : cs[0]);
+    var m = role ? RO.matchCandidates(l, role, talent) : { list: [] };
+    pitch = { leadId: leadId, roleKey: role ? role.key : "", talentId: m.list[0] ? m.list[0].talent.id : "", contactId: c ? c.id : "", edits: {} };
+  }
+
+  function pitchContext() {
+    var l = pitch && findLead(pitch.leadId);
+    if (!l) return null;
+    var roles = pitchRoles(l);
+    var role = roles.filter(function (r) { return r.key === pitch.roleKey; })[0] || roles[0] || null;
+    var m = role ? RO.matchCandidates(l, role, talent) : { list: [], heldBack: 0 };
+    var hit = m.list.filter(function (x) { return x.talent.id === pitch.talentId; })[0] || m.list[0] || null;
+    var cs = pitchContacts(l);
+    var c = cs.filter(function (x) { return x.id === pitch.contactId; })[0] || null;
+    var drafts = role && hit ? RO.pitchDrafts({ lead: l, role: role, talent: hit.talent, contact: c, today: todayStr() }) : null;
+    if (drafts) Object.keys(pitch.edits).forEach(function (k) { if (pitch.edits[k] !== undefined) drafts[k] = pitch.edits[k]; });
+    return { lead: l, roles: roles, role: role, match: m, hit: hit, contacts: cs, contact: c, drafts: drafts };
+  }
+
+  function roleOpenText(r) {
+    var s = RO.roleStart(r);
+    var d = s ? RO.daysBetween(s, todayStr()) : null;
+    return d === null ? "date unknown" : d <= 0 ? "posted today" : "open " + d + " day" + (d === 1 ? "" : "s");
+  }
+
+  // The short panel on a company: who Radar would pitch, and the button that drafts it.
+  function renderPitchPanel(l, wrapTag) {
+    if (DEAD_STATUSES.indexOf(l.status) !== -1) return "";
+    var bp = bestPitch(l);
+    var body;
+    if (!bp.roles.length) body = '<p class="pt-muted">No open role on file, so there is nothing specific to pitch against.</p>';
+    else if (!bp.best) {
+      var held = RO.matchCandidates(l, bp.roles[0], talent).heldBack;
+      body = '<p class="pt-muted">No candidate who is cleared to share fits ' + escapeHtml(RO.cleanTitle(bp.roles[0].title)) + '.' +
+        (held ? ' ' + held + ' good match' + (held === 1 ? " isn't" : "es aren't") + ' cleared yet: tick "OK to share" in Talent once they agree.' : '') + '</p>';
+    } else {
+      var h = bp.best.match.talent;
+      body = '<div class="pt-best"><span class="pt-score mono" title="Match score">' + bp.best.match.score + '</span>' +
+        '<div><strong>' + escapeHtml(RO.candidateFacts(h, bp.best.role).candRole) + '</strong> for <em>' + escapeHtml(RO.cleanTitle(bp.best.role.title)) + '</em>' +
+        '<div class="pt-sub">' + escapeHtml(bp.best.match.reasons.join(" · ")) + '</div></div></div>' +
+        (readOnly ? '' : '<button type="button" class="btn btn-sm btn-primary" data-action="pitch-open" data-id="' + l.id + '" data-rk="' + escapeHtml(bp.best.role.key) + '">Draft the pitch</button>');
+    }
+    var inner = '<div class="pt-panel' + (wrapTag === "section" ? ' pt-flat' : '') + '"><div class="pt-head"><span class="cc-lbl">Pitch a candidate</span></div>' + body + '</div>';
+    return wrapTag === "section" ? '<section class="cc-sec">' + inner + '</section>' : inner;
+  }
+
+  function renderPitchModal() {
+    var x = pitchContext();
+    if (!x) return "";
+    var l = x.lead;
+    function sel(action, opts, cur) {
+      return '<select data-action="' + action + '">' + opts.map(function (o) { return '<option value="' + escapeHtml(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + escapeHtml(o[1]) + '</option>'; }).join("") + '</select>';
+    }
+    function box(key, label, rows, extra) {
+      return '<div class="pt-draft"><div class="pt-draft-head"><label>' + label + '</label>' +
+        '<span class="pt-acts"><button type="button" class="btn btn-sm" data-action="pitch-copy" data-key="' + key + '">Copy</button>' + (extra || '') + '</span></div>' +
+        '<textarea rows="' + rows + '" data-action="pitch-edit" data-key="' + key + '">' + escapeHtml(x.drafts[key]) + '</textarea></div>';
+    }
+    var body = "";
+    if (!x.role) body = '<p class="help">' + escapeHtml(l.company) + ' has no open role on file. Add the role in the Leads tab first.</p>';
+    else if (!x.hit) {
+      body = '<p class="help">Nobody who is cleared to share matches this role.' + (x.match.heldBack ? ' ' + x.match.heldBack + ' good match' + (x.match.heldBack === 1 ? " is" : "es are") + ' waiting to be cleared: tick "OK to share" on their Talent profile once they have agreed.' : '') + '</p>';
+    }
+    var head = '' +
+      '<div class="pt-grid">' +
+        '<div><label>Open role</label>' + (x.roles.length ? sel("pitch-role", x.roles.map(function (r) { return [r.key, RO.cleanTitle(r.title) + " · " + roleOpenText(r)]; }), x.role && x.role.key) : '<p class="pt-muted">None</p>') + '</div>' +
+        '<div><label>Candidate (cleared to share)</label>' + (x.match.list.length ? sel("pitch-talent", x.match.list.map(function (m) { return [m.talent.id, m.score + " · " + RO.candidateFacts(m.talent, x.role).candRole]; }), x.hit && x.hit.talent.id) : '<p class="pt-muted">None cleared</p>') + '</div>' +
+        '<div><label>To</label>' + (x.contacts.length ? sel("pitch-contact", [["", "Choose a person"]].concat(x.contacts.map(function (c) { return [c.id, (c.name || "(unnamed)") + (c.title ? " · " + c.title : "") + (c.email ? "" : " · no email")]; })), x.contact ? x.contact.id : "") : '<p class="pt-muted">No contacts yet</p>') + '</div>' +
+      '</div>';
+    if (x.hit) {
+      var notes = [];
+      if (x.hit.reasons.length) notes.push('Why: ' + escapeHtml(x.hit.reasons.join(" · ")));
+      if (x.hit.gaps.length) notes.push('<span class="pt-gap">Check: ' + escapeHtml(x.hit.gaps.join("; ")) + '</span>');
+      if (x.match.heldBack) notes.push(x.match.heldBack + ' other good match' + (x.match.heldBack === 1 ? " isn't" : "es aren't") + ' cleared to share, so ' + (x.match.heldBack === 1 ? "isn't" : "aren't") + ' offered.');
+      if (!x.contact) notes.push('<span class="pt-gap">Choose who it goes to; the drafts say [Name] until you do.</span>');
+      else if (!x.drafts.hasEmail) notes.push('<span class="pt-gap">No email for ' + escapeHtml(firstName(x.contact)) + ' yet (use Find email on their contact card), so the LinkedIn message below is written as the first touch.</span>');
+      if (x.drafts.leaks.length) notes.push('<span class="pt-gap">Removed something that identified the candidate from the draft. Check the profile headline in Talent.</span>');
+      if (x.drafts.emailWords > 80) notes.push('<span class="pt-gap">The email is ' + x.drafts.emailWords + ' words; the plan says under 80.</span>');
+      var p = x.hit.talent.profile || {};
+      var hasPdf = !!(p.headline || p.summary);
+      body = '<p class="pt-notes">' + notes.join('<br>') + '</p>' +
+        '<div class="pt-draft"><div class="pt-draft-head"><label>Email subject</label><span class="pt-acts"><button type="button" class="btn btn-sm" data-action="pitch-copy" data-key="subject">Copy</button></span></div>' +
+        '<input type="text" data-action="pitch-edit" data-key="subject" value="' + escapeHtml(x.drafts.subject) + '"></div>' +
+        box("email", "Email · day 1", 6, x.contact ? '<button type="button" class="btn btn-sm btn-primary" data-action="pitch-log" data-key="email">Log as sent</button>' : '') +
+        box("linkedin", x.drafts.hasEmail ? "LinkedIn message · day 3" : "LinkedIn message · first touch", 3, x.contact ? '<button type="button" class="btn btn-sm btn-primary" data-action="pitch-log" data-key="linkedin">Log as sent</button>' : '') +
+        box("followup", "Follow-up · day 7, with the profile PDF attached", 2, x.contact ? '<button type="button" class="btn btn-sm" data-action="pitch-log" data-key="followup">Log as sent</button>' : '') +
+        box("close", "Close · day 10", 2, x.contact ? '<button type="button" class="btn btn-sm" data-action="pitch-log" data-key="close">Log as sent</button>' : '') +
+        '<div class="pt-foot">' +
+          (hasPdf ? '<a class="btn btn-sm" href="/api/talent/' + encodeURIComponent(x.hit.talent.id) + '/profile.pdf" target="_blank" rel="noopener">Open the one-page profile PDF ↗</a>' : '<span class="pt-gap">No anonymised profile yet for this candidate, so there is no PDF to send.</span>') +
+        '</div>';
+    }
+    return '' +
+      '<div class="modal-backdrop" data-action="pitch-backdrop">' +
+        '<div class="modal pt-modal" role="dialog" aria-modal="true" aria-label="Pitch a candidate">' +
+          '<h3>Pitch a candidate · ' + escapeHtml(l.company) + '</h3>' +
+          '<p class="help" style="margin:0 0 10px">Radar only drafts. Copy a message, send it yourself, then press <em>Log as sent</em>. The drafts never include the candidate\'s name or contact details.</p>' +
+          head + body +
+          '<div class="row-actions"><button type="button" class="btn btn-sm" data-action="pitch-close">Close</button></div>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function copyText(text, msg) {
+    var done = function () { toast(msg || "Copied."); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { toast("Couldn't copy automatically. Select the text and copy it."); });
+    else toast("Couldn't copy automatically. Select the text and copy it.");
+  }
+
+  function pitchCopy(key) {
+    var x = pitchContext();
+    if (!x || !x.drafts) return;
+    var text = key === "email" && x.contact && x.contact.email ? x.drafts.email : x.drafts[key];
+    copyText(text, key === "subject" ? "Subject copied." : "Copied. Send it yourself, then press Log as sent.");
+  }
+
+  // Hands over to the normal Log activity form, filled in, so stages, follow-ups and the outreach
+  // plan move on exactly as for any other touch.
+  function pitchLog(key) {
+    var x = pitchContext();
+    if (!x || !x.drafts || !x.contact) return;
+    var channel = key === "linkedin" ? "LinkedIn message" : "Email";
+    var label = { email: "email", linkedin: "LinkedIn message", followup: "profile follow-up", close: "close" }[key];
+    var text = (key === "email" ? "Subject: " + x.drafts.subject + "\n\n" : "") + x.drafts[key];
+    var ref = RO.candidateFacts(x.hit.talent, x.role).candRole;
+    pitch = null;
+    openActivityForm(x.lead.id, x.contact.id);
+    if (!activityForm) return;
+    Object.assign(activityForm, { type: channel, direction: "Outbound", summary: "Candidate pitch (" + label + "): " + ref + " for " + RO.cleanTitle(x.role.title) + "\n\n" + text, msgType: "Candidate pitch" });
+    applyFormDefaults(x.contact);
+  }
+
   function render() {
     var html = '' +
       '<div class="topbar">' +
@@ -4376,7 +4540,8 @@
       renderTable() +
       '<p class="help" style="margin-top:14px">New roles are found automatically by a daily scan and appear here with the NEW tag — use ↻ Refresh to load the latest. To change which roles are searched, edit the Tracking list above.</p>'
       )) +
-      ((view === "pipeline" || view === "crm") ? renderCrmModal() : "");
+      ((view === "pipeline" || view === "crm" || (activityForm && !(view === "leads" && expandedId === activityForm.leadId))) ? renderCrmModal() : "") +
+      (pitch ? renderPitchModal() : "");
     document.getElementById("app").innerHTML = html;
   }
 
@@ -4573,7 +4738,7 @@
     var date = isIsoDate(f.date) ? f.date : todayStr();
     c.activities.push({
       id: newActId(),
-      type: f.type, direction: f.direction, date: date, summary: (f.summary || "").trim(), author: myEmail()
+      type: f.type, direction: f.direction, date: date, summary: (f.summary || "").trim(), author: myEmail(), msgType: f.msgType || ""
     });
     c.lastContacted = latestTouchDate(c);
     if (f.type !== "Note") c.agentFound = false; // you have dealt with this person, so the title was checked
@@ -5079,6 +5244,11 @@
     if (action === "add-contact") { addContact(id); return; }
     if (action === "remove-contact") { removeContact(id, cid); return; }
     if (action === "set-view") { setView(t.getAttribute("data-view")); render(); return; }
+    if (action === "pitch-open") { activityForm = null; openPitch(id, t.getAttribute("data-rk")); render(); return; }
+    if (action === "pitch-close") { pitch = null; render(); return; }
+    if (action === "pitch-backdrop") { if (e.target === t) { pitch = null; render(); } return; }
+    if (action === "pitch-copy") { pitchCopy(t.getAttribute("data-key")); return; }
+    if (action === "pitch-log") { pitchLog(t.getAttribute("data-key")); render(); return; }
     if (action === "crm-log") { openActivityForm(id, cid); render(); return; }
     if (action === "ms-toggle") { toggleMilestone(id, t.getAttribute("data-key")); return; }
     if (action === "match-add") { addMatchToPipeline(t.getAttribute("data-tid"), t.getAttribute("data-mid")); return; }
@@ -5242,6 +5412,9 @@
       render();
       return;
     }
+    if (action === "pitch-role" && pitch) { pitch.roleKey = t.value; pitch.talentId = ""; pitch.edits = {}; var pr = pitchContext(); if (pr && pr.hit) pitch.talentId = pr.hit.talent.id; render(); return; }
+    if (action === "pitch-talent" && pitch) { pitch.talentId = t.value; pitch.edits = {}; render(); return; }
+    if (action === "pitch-contact" && pitch) { pitch.contactId = t.value; pitch.edits = {}; render(); return; }
     if (action === "set-status") { setStatus(id, t.value); return; }
     if (action === "won-by") { var wl = findLead(id); if (wl) { wl.wonBy = t.value.trim(); wonEdit = null; persist(); } return; }
     if (action === "set-priority") { setPriority(id, t.value); return; }
@@ -5364,6 +5537,7 @@
       return;
     }
     if (e.target.getAttribute("data-action") === "pb-draft") { pbDraft.body = e.target.value; return; }
+    if (e.target.getAttribute("data-action") === "pitch-edit" && pitch) { pitch.edits[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "af-field" && activityForm) {
       activityForm[e.target.getAttribute("data-field")] = e.target.value;
       return;

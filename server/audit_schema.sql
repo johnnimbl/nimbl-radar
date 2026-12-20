@@ -268,3 +268,7 @@ alter table talent add column if not exists source_text text not null default ''
 
 -- A copy of the job posting, saved when the link is added, so it survives the posting being taken down.
 alter table job_descriptions add column if not exists source_saved_at timestamptz;
+
+-- What kind of message an outbound touch was (e.g. 'Candidate pitch'), for the outreach results view.
+-- Browser saves rewrite activities, so server/state.js keeps a stored value when an older tab leaves it out.
+alter table activities add column if not exists msg_type text not null default '';
