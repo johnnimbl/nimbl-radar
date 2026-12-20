@@ -611,6 +611,7 @@
     activityForm = null;
     pitch = null;
     warmEdit = null;
+    replyForm = null;
     crmLeadId = null;
     talentId = null;
     talentLog = null;
@@ -752,6 +753,7 @@
         '<div class="act-top">' +
           '<span class="act-type">' + escapeHtml(a.type) + '</span>' +
           (a.type === "Note" ? "" : '<span class="act-dir ' + (inbound ? "act-in" : "act-out") + '">' + (inbound ? "↙ In" : "↗ Out") + '</span>') +
+          (inbound ? outcomeBadge(a.outcome) : (a.msgType === "Candidate pitch" ? '<span class="oc-badge oc-pitch">Candidate pitch</span>' : '')) +
           byHtml(a.author, "by act-by") +
           '<span class="act-date">' + fmtDate(a.date) + '</span>' +
           (readOnly ? "" : '<button type="button" class="act-del" data-action="remove-activity" data-id="' + l.id + '" data-cid="' + c.id + '" data-aid="' + escapeHtml(a.id) + '" aria-label="Delete activity">✕</button>') +
@@ -778,6 +780,8 @@
         '</div>' +
         (f.direction !== "Inbound" && f.type !== "Note" && (RO.warmRoute(l).needsCheck || RO.warmRoute(l).askFirst) ? '<p class="af-touch wr-tip">' + (RO.warmRoute(l).needsCheck ? 'Check warm route first: has anyone looked for a mutual connection or an introducer at ' + escapeHtml(l.company) + '?' : 'There is a warm route here: ask for the intro first.') + '</p>' : '') +
         (f.direction !== "Inbound" && f.type !== "Note" && seqStep(c) < planFor(c).length ? '<p class="af-touch">Counts as touch ' + (seqStep(c) + 1) + ' of ' + planFor(c).length + ' in the outreach plan.</p>' : '') +
+        (f.direction === "Inbound" && f.type !== "Note" ? '<div><label>How did the reply go?</label><select ' + af("outcome") + '><option value="">Choose…</option>' +
+          OUTCOMES.map(function (o) { return '<option value="' + o[0] + '"' + (f.outcome === o[0] ? ' selected' : '') + '>' + o[1] + ': ' + o[2] + '</option>'; }).join("") + '</select></div>' : '') +
         '<div><label>Summary</label><textarea placeholder="e.g. Sent connection request with the nearshore intro note" ' + af("summary") + '>' + escapeHtml(f.summary) + '</textarea></div>' +
         '<div class="af-grid af-grid-2">' +
           '<div><label>Move contact to stage</label><select ' + af("moveStage") + '>' + stageOpts + '</select></div>' +
@@ -859,7 +863,9 @@
             (linkedinOk ? '<a href="' + escapeHtml(c.linkedin) + '" target="_blank" rel="noopener">LinkedIn ↗</a>' : '') +
             (readOnly || (l.contacts || []).length < 2 || suggested ? "" : '<button type="button" class="btn-link" data-action="toggle-primary" data-id="' + l.id + '" data-cid="' + c.id + '">' + (c.isPrimary ? "Remove first-contact flag" : "Make first contact") + '</button>') +
           '</div>' +
-          (formOpen ? renderActivityForm(l, c) : (readOnly ? "" : '<div><button class="btn btn-sm" type="button" data-action="open-activity-form" data-id="' + l.id + '" data-cid="' + c.id + '">+ Log activity</button></div>')) +
+          contactReplySuggestions(l, c).map(function (r) { return renderReplySuggestion(l, r, false); }).join("") +
+          (formOpen ? renderActivityForm(l, c) : (readOnly ? "" : '<div class="ct-log-btns"><button class="btn btn-sm" type="button" data-action="open-activity-form" data-id="' + l.id + '" data-cid="' + c.id + '">+ Log activity</button>' +
+            ((c.activities || []).some(function (a) { return a.direction !== "Inbound" && a.type !== "Note"; }) ? '<button class="btn btn-sm btn-reply" type="button" data-action="reply-open" data-id="' + l.id + '" data-cid="' + c.id + '">↙ Replied</button>' : '') + '</div>')) +
           (inClientCard ? "" : timeline) +
           renderContactFiles(l, c) +
         '</div>' +
@@ -3301,6 +3307,7 @@
 
     return '' +
       stats +
+      renderReplyInbox() +
       '<div class="crm-section">' +
         '<div class="sec-head"><h3>Next moves</h3>' +
           '<div class="search crm-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>' +
@@ -4649,6 +4656,110 @@
       .finally(function () { warmBusy--; render(); refreshOpenHistory(); });
   }
 
+  /* ---------------- Reply tracking: one click when someone answers, with how it went ---------------- */
+
+  var replyForm = null;               // { leadId, cid, channel, outcome, date, note, suggestionId }
+  var OUTCOMES = [["positive", "Positive", "Interested, wants profiles or a call"], ["neutral", "Neutral", "Not now, asked a question, pointed elsewhere"], ["negative", "Negative", "Not interested"]];
+  var REPLY_CHANNELS = ["Email", "LinkedIn message", "Call", "Meeting"];
+
+  function outcomeBadge(o) {
+    if (!o) return "";
+    var label = { positive: "Positive", neutral: "Neutral", negative: "Negative" }[o];
+    return label ? '<span class="oc-badge oc-' + o + '">' + label + '</span>' : "";
+  }
+
+  function lastOutboundChannel(c) {
+    var best = null;
+    (c.activities || []).forEach(function (a) { if (a.direction !== "Inbound" && a.type !== "Note" && (!best || (a.date || "") >= (best.date || ""))) best = a; });
+    return best && REPLY_CHANNELS.indexOf(best.type) !== -1 ? best.type : (best && best.type === "LinkedIn connection" ? "LinkedIn message" : "Email");
+  }
+
+  function openReplyForm(leadId, cid, sug) {
+    var l = findLead(leadId), c = findContact(l, cid);
+    if (!c) return;
+    activityForm = null;
+    pitch = null;
+    replyForm = { leadId: leadId, cid: cid, channel: sug ? sug.channel : lastOutboundChannel(c), outcome: "", date: sug && sug.date ? sug.date : todayStr(),
+      note: sug ? (sug.subject ? (/^re:/i.test(sug.subject) ? "" : "Re: ") + sug.subject : "") + (sug.snippet ? (sug.subject ? "\n" : "") + sug.snippet : "") : "", suggestionId: sug ? sug.id : "" };
+  }
+
+  function renderReplyModal() {
+    var f = replyForm;
+    var l = f && findLead(f.leadId), c = l && findContact(l, f.cid);
+    if (!c) return "";
+    return '' +
+      '<div class="modal-backdrop" data-action="reply-backdrop">' +
+        '<div class="modal" role="dialog" aria-modal="true" aria-label="Log a reply">' +
+          '<h3>' + escapeHtml(c.name || "This contact") + ' replied</h3>' +
+          '<p class="help" style="margin:0 0 10px">' + escapeHtml(l.company) + (f.suggestionId ? ' · found in Gmail' : '') + '. Pick how it went; Radar logs the reply, moves ' + escapeHtml(firstName(c)) + ' on and counts it in Results.</p>' +
+          '<div class="oc-pick">' + OUTCOMES.map(function (o) {
+            return '<button type="button" class="oc-btn oc-' + o[0] + '" aria-pressed="' + (f.outcome === o[0]) + '" data-action="reply-outcome" data-value="' + o[0] + '"><strong>' + o[1] + '</strong><span>' + o[2] + '</span></button>';
+          }).join("") + '</div>' +
+          '<div class="activity-form rp-form"><div class="af-grid af-grid-2">' +
+            '<div><label>Where</label><select data-action="reply-field" data-key="channel">' + REPLY_CHANNELS.map(function (x) { return '<option' + (f.channel === x ? ' selected' : '') + '>' + x + '</option>'; }).join("") + '</select></div>' +
+            '<div><label>Date</label><input type="date" data-action="reply-field" data-key="date" value="' + escapeHtml(f.date) + '"></div>' +
+          '</div>' +
+          '<div><label>What they said (optional)</label><textarea rows="3" data-action="reply-field" data-key="note">' + escapeHtml(f.note) + '</textarea></div></div>' +
+          '<div class="row-actions"><button type="button" class="btn btn-sm" data-action="reply-cancel">Cancel</button>' +
+            '<button type="button" class="btn btn-sm btn-primary" data-action="reply-save"' + (f.outcome ? '' : ' disabled') + '>Save reply</button></div>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function saveReply() {
+    var f = replyForm;
+    var l = f && findLead(f.leadId), c = l && findContact(l, f.cid);
+    if (!c || !f.outcome) return;
+    var date = isIsoDate(f.date) ? f.date : todayStr();
+    var label = { positive: "Positive", neutral: "Neutral", negative: "Negative" }[f.outcome];
+    c.activities = c.activities || [];
+    c.activities.push({ id: newActId(), type: f.channel, direction: "Inbound", date: date, summary: (f.note || "").trim() || "Replied (" + label.toLowerCase() + ")",
+      author: myEmail(), msgType: "Reply", outcome: f.outcome });
+    var prev = c.stage || "Not contacted";
+    var next = f.outcome === "negative" ? "Not interested" : (STAGE_RANK[prev] >= STAGE_RANK["Replied"] && prev !== "Not interested" ? prev : "Replied");
+    if (next !== prev) {
+      c.activities.push({ id: newActId(), type: "Note", direction: "Outbound", date: todayStr(), summary: "Stage changed: " + prev + " → " + next + " (" + label.toLowerCase() + " reply)", author: myEmail() });
+      c.stage = next;
+    }
+    c.lastContacted = latestTouchDate(c);
+    c.agentFound = false;
+    c.nextFollowUp = next === "Not interested" ? "" : (next === "Replied" ? addDays(todayStr(), CADENCE_DAYS["Replied"] || 2) : c.nextFollowUp);
+    autoAdvanceLead(l, c.stage);
+    if (f.suggestionId) decideReply(l, f.suggestionId, "confirmed");
+    replyForm = null;
+    persist();
+    toast(label + " reply logged for " + (c.name || "the contact") + ".");
+  }
+
+  function decideReply(l, sid, how) {
+    l.replySuggestions = (l.replySuggestions || []).filter(function (r) { return r.id !== sid; });
+    fetch("/api/reply-suggestions/" + encodeURIComponent(sid) + "/" + how, { method: "POST" }).then(function (res) {
+      if (res.status === 401) { window.location.href = "/auth/login"; return; }
+      if (!res.ok) throw new Error("HTTP " + res.status);
+    }).catch(function (err) { toast("Couldn't update the Gmail reply: " + (err && err.message ? err.message : "unknown error")); });
+  }
+
+  function contactReplySuggestions(l, c) { return (l.replySuggestions || []).filter(function (r) { return r.contactId === c.id; }); }
+
+  function renderReplySuggestion(l, r, withWho) {
+    var c = findContact(l, r.contactId);
+    return '<div class="rs-item"><div class="rs-text"><span class="rs-tag">Gmail</span> ' +
+      (withWho ? '<strong>' + escapeHtml((c && c.name) || r.from) + '</strong> · ' + escapeHtml(l.company) + ' · ' : '') +
+      (r.channel === "LinkedIn message" ? 'LinkedIn message' : 'Email') + (r.date ? ' · ' + fmtDate(r.date) : '') +
+      (r.subject ? '<div class="rs-sub">' + escapeHtml(r.subject) + '</div>' : '') + (r.snippet ? '<div class="rs-snip">' + escapeHtml(r.snippet) + '</div>' : '') + '</div>' +
+      (readOnly || !c ? '' : '<div class="rs-acts"><button type="button" class="btn btn-sm btn-primary" data-action="reply-from-gmail" data-id="' + l.id + '" data-sid="' + escapeHtml(r.id) + '">Log reply</button>' +
+        '<button type="button" class="btn-link" data-action="reply-dismiss" data-id="' + l.id + '" data-sid="' + escapeHtml(r.id) + '">Not a reply</button></div>') + '</div>';
+  }
+
+  // Every reply the scan found in Gmail that still needs a yes or no, across companies.
+  function renderReplyInbox() {
+    var items = [];
+    state.leads.forEach(function (l) { (l.replySuggestions || []).forEach(function (r) { if (findContact(l, r.contactId)) items.push({ l: l, r: r }); }); });
+    if (!items.length) return "";
+    return '<section class="rs-inbox"><div class="rs-head"><strong>' + items.length + ' possible repl' + (items.length === 1 ? 'y' : 'ies') + ' found in Gmail.</strong> Confirm each so it counts, or mark it as not a reply.</div>' +
+      items.slice(0, 12).map(function (x) { return renderReplySuggestion(x.l, x.r, true); }).join("") + '</section>';
+  }
+
   function render() {
     var html = '' +
       '<div class="topbar">' +
@@ -4684,7 +4795,8 @@
       '<p class="help" style="margin-top:14px">New roles are found automatically by a daily scan and appear here with the NEW tag — use ↻ Refresh to load the latest. To change which roles are searched, edit the Tracking list above.</p>'
       )) +
       ((view === "pipeline" || view === "crm" || (activityForm && !(view === "leads" && expandedId === activityForm.leadId))) ? renderCrmModal() : "") +
-      (pitch ? renderPitchModal() : "");
+      (pitch ? renderPitchModal() : "") +
+      (replyForm ? renderReplyModal() : "");
     document.getElementById("app").innerHTML = html;
   }
 
@@ -4881,7 +4993,7 @@
     var date = isIsoDate(f.date) ? f.date : todayStr();
     c.activities.push({
       id: newActId(),
-      type: f.type, direction: f.direction, date: date, summary: (f.summary || "").trim(), author: myEmail(), msgType: f.msgType || ""
+      type: f.type, direction: f.direction, date: date, summary: (f.summary || "").trim(), author: myEmail(), msgType: f.msgType || "", outcome: f.direction === "Inbound" && f.type !== "Note" ? (f.outcome || "") : ""
     });
     c.lastContacted = latestTouchDate(c);
     if (f.type !== "Note") c.agentFound = false; // you have dealt with this person, so the title was checked
@@ -5388,6 +5500,13 @@
     if (action === "remove-contact") { removeContact(id, cid); return; }
     if (action === "set-view") { setView(t.getAttribute("data-view")); render(); return; }
     if (action === "pitch-open") { activityForm = null; openPitch(id, t.getAttribute("data-rk")); render(); return; }
+    if (action === "reply-open") { openReplyForm(id, cid, null); render(); return; }
+    if (action === "reply-from-gmail") { var rl = findLead(id); var rs = rl && (rl.replySuggestions || []).filter(function (r) { return r.id === t.getAttribute("data-sid"); })[0]; if (rs) { openReplyForm(id, rs.contactId, rs); render(); } return; }
+    if (action === "reply-dismiss") { var dl = findLead(id); if (dl) { decideReply(dl, t.getAttribute("data-sid"), "dismissed"); render(); } return; }
+    if (action === "reply-outcome" && replyForm) { replyForm.outcome = t.getAttribute("data-value"); render(); return; }
+    if (action === "reply-cancel") { replyForm = null; render(); return; }
+    if (action === "reply-backdrop") { if (e.target === t) { replyForm = null; render(); } return; }
+    if (action === "reply-save") { saveReply(); return; }
     if (action === "wr-edit") { openWarmEdit(id); render(); return; }
     if (action === "wr-cancel") { warmEdit = null; render(); return; }
     if (action === "wr-save") { if (warmEdit) saveWarm(id, warmEdit.f); return; }
@@ -5560,6 +5679,7 @@
       render();
       return;
     }
+    if (action === "reply-field" && replyForm) { replyForm[t.getAttribute("data-key")] = t.value; return; }
     if (action === "wr-field" && warmEdit) { warmEdit.f[t.getAttribute("data-key")] = t.value; if (t.getAttribute("data-key") === "status" && t.value === "asked" && !warmEdit.f.askedAt) { warmEdit.f.askedAt = todayStr(); render(); } return; }
     if (action === "pitch-role" && pitch) { pitch.roleKey = t.value; pitch.talentId = ""; pitch.edits = {}; var pr = pitchContext(); if (pr && pr.hit) pitch.talentId = pr.hit.talent.id; render(); return; }
     if (action === "pitch-talent" && pitch) { pitch.talentId = t.value; pitch.edits = {}; render(); return; }
@@ -5686,6 +5806,7 @@
       return;
     }
     if (e.target.getAttribute("data-action") === "pb-draft") { pbDraft.body = e.target.value; return; }
+    if (e.target.getAttribute("data-action") === "reply-field" && replyForm) { replyForm[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "wr-field" && warmEdit) { warmEdit.f[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "pitch-edit" && pitch) { pitch.edits[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "af-field" && activityForm) {

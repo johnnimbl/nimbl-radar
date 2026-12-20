@@ -384,6 +384,14 @@ app.post("/api/role-alerts/:id/seen", ensureAuthenticated, async (req, res) => {
 });
 
 // Mark a role closed (or open again). alertId "" is the role the company was saved with.
+app.post("/api/reply-suggestions/:id/:how(confirmed|dismissed)", ensureAuthenticated, async (req, res) => {
+  try {
+    const r = await pool.query("update reply_suggestions set status = $2, decided_at = now(), decided_by = $3 where id = $1 and status = 'pending' returning id",
+      [String(req.params.id), req.params.how, emailOf(req)]);
+    res.json({ ok: true, updated: r.rowCount });
+  } catch (err) { console.error(err); res.status(500).json({ error: "Failed to update the reply." }); }
+});
+
 app.put("/api/leads/:id/warm-route", ensureAuthenticated, async (req, res) => {
   try {
     const r = await saveWarmRoute(pool, req.params.id, req.body, emailOf(req));

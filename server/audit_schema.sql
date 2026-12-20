@@ -276,3 +276,27 @@ alter table activities add column if not exists msg_type text not null default '
 -- Warm route per company: mutual connections, who could introduce, and whether the intro was asked.
 -- Written only by PUT /api/leads/:id/warm-route (server/warmroute.js), never by browser state saves.
 alter table leads add column if not exists warm_route jsonb;
+
+-- Reply tracking. An inbound touch can carry how the reply went: positive, neutral or negative.
+alter table activities add column if not exists outcome text not null default '';
+-- Replies found in Gmail (by the daily scan) that may answer Radar outreach. John confirms each one
+-- (Positive / Neutral / Negative), which logs the reply on the contact, or dismisses it. external_id is
+-- the Gmail message id, so the same email is never suggested twice.
+create table if not exists reply_suggestions (
+  id text primary key default gen_random_uuid()::text,
+  lead_id text not null references leads(id) on delete cascade,
+  contact_id text not null default '',
+  source text not null default 'gmail',
+  channel text not null default 'Email' check (channel in ('Email', 'LinkedIn message')),
+  from_text text not null default '',
+  subject text not null default '',
+  snippet text not null default '',
+  received_at date,
+  external_id text not null unique,
+  status text not null default 'pending' check (status in ('pending', 'confirmed', 'dismissed')),
+  created_at timestamptz not null default now(),
+  decided_at timestamptz,
+  decided_by text not null default ''
+);
+create index if not exists reply_suggestions_lead_idx on reply_suggestions(lead_id, status);
+alter table reply_suggestions enable row level security;

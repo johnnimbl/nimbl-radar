@@ -62,6 +62,11 @@ async function getState(pool) {
            and created_at > now() - interval '21 days' order by created_at desc, id`, [leadIds])
     : { rows: [] };
   const draftsByLead = groupBy(draftsRes.rows, "lead_id");
+  // Older databases may not have the table yet (the server adds it at startup).
+  const repliesRes = leadIds.length
+    ? await pool.query("select * from reply_suggestions where lead_id = any($1) and status = 'pending' order by received_at desc nulls last, created_at desc", [leadIds]).catch(() => ({ rows: [] }))
+    : { rows: [] };
+  const repliesByLead = groupBy(repliesRes.rows, "lead_id");
   const candIds = candsRes.rows.map((r) => r.id);
   const candNotesRes = candIds.length
     ? await pool.query("select * from candidate_notes where candidate_id = any($1) order by sort_order, id", [candIds])
@@ -107,6 +112,10 @@ async function getState(pool) {
     wonAt: dateOrEmpty(l.won_at),
     clientInfo: l.client_info || emptyClientInfo(),
     warmRoute: l.warm_route || null,
+    replySuggestions: (repliesByLead[l.id] || []).map((r) => ({
+      id: r.id, contactId: r.contact_id || "", channel: r.channel, from: r.from_text || "", subject: r.subject || "",
+      snippet: r.snippet || "", date: dateOrEmpty(r.received_at), source: r.source,
+    })),
     agentDrafts: (draftsByLead[l.id] || []).map((d) => ({
       id: d.id, contactId: d.contact_id || "", kind: d.kind, touch: d.touch || 0, body: d.body || "",
       meta: d.meta || {}, createdAt: d.created_at.toISOString().slice(0, 10),
@@ -131,7 +140,7 @@ async function getState(pool) {
       emailInfo: c.email_info || null,
       activities: (activitiesByContact[c.id] || []).map((a) => ({
         id: a.id, type: a.type, direction: a.direction, date: dateOrEmpty(a.activity_date), summary: a.summary || "",
-        author: a.author || "", msgType: a.msg_type || "",
+        author: a.author || "", msgType: a.msg_type || "", outcome: a.outcome || "",
       })),
     })),
     documents: (docsByLead[l.id] || []).map((d) => ({ id: d.id, name: d.name || "" })),
@@ -175,6 +184,12 @@ function msgTypeOf(a) {
   return String((a && a.msgType) || "").trim().slice(0, 40);
 }
 
+const OUTCOMES = ["positive", "neutral", "negative"];
+// How a reply went; only inbound touches carry one.
+function outcomeOf(a) {
+  return a && a.direction === "Inbound" && OUTCOMES.includes(a.outcome) ? a.outcome : "";
+}
+
 function d10(d) {
   return d ? String(d).slice(0, 10) : "";
 }
@@ -204,7 +219,7 @@ function leadFingerprint(l, current) {
       arr(c.activities).map((a) => [
         a.id, ACTIVITY_TYPES.includes(a.type) ? a.type : "Note",
         ACTIVITY_DIRECTIONS.includes(a.direction) ? a.direction : "Outbound", d10(a.date), a.summary || "",
-        msgTypeOf(a),
+        msgTypeOf(a), outcomeOf(a),
       ]),
     ]),
     documents: arr(l.documents).map((d) => [d.id, d.name || ""]),
@@ -331,6 +346,7 @@ async function putState(pool, state, opts = {}) {
           for (const a of was[c.id].activities || []) wasActs[a.id] = a;
           for (const a of Array.isArray(c.activities) ? c.activities : []) {
             if (a && wasActs[a.id] && a.msgType === undefined) a.msgType = wasActs[a.id].msgType;
+            if (a && wasActs[a.id] && a.outcome === undefined) a.outcome = wasActs[a.id].outcome;
           }
         }
       }
@@ -427,14 +443,14 @@ async function putState(pool, state, opts = {}) {
         for (let j = 0; j < acts.length; j++) {
           const a = acts[j];
           await client.query(
-            "insert into activities (id, lead_id, contact_id, type, direction, activity_date, summary, sort_order, author, msg_type) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+            "insert into activities (id, lead_id, contact_id, type, direction, activity_date, summary, sort_order, author, msg_type, outcome) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
             [
               a.id, l.id, c.id,
               ACTIVITY_TYPES.includes(a.type) ? a.type : "Note",
               ACTIVITY_DIRECTIONS.includes(a.direction) ? a.direction : "Outbound",
               dateOrNull(a.date) || today, a.summary || "", j,
               a.id in prevActs ? prevActs[a.id] : actor,
-              msgTypeOf(a),
+              msgTypeOf(a), outcomeOf(a),
             ]
           );
         }
