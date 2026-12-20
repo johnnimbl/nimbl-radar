@@ -118,3 +118,11 @@ test("results: replies count for the touch before them, by type, channel and tou
   const recent = O.replyStats([l], "2026-12-01");
   assert.strictEqual(recent.touches, 4, "the period filter drops older touches");
 });
+
+test("copies of one posting on several boards are not reposts", () => {
+  const alerts = ["2026-11-03", "2026-11-04", "2026-11-05", "2026-11-20"].map((d, i) => ({ id: "b" + i, jobTitle: "Data & AI Engineer", roleType: "Forward Deployed Engineer", jobUrl: "board" + i, datePosted: d, foundAt: d }));
+  const p = O.painScore({ id: "r", company: "R", jobTitle: "Data & AI Engineer", roleType: "Forward Deployed Engineer", datePosted: "2026-11-02", roleAlerts: alerts }, "2026-12-20");
+  assert.strictEqual(p.reposts, 1, "only the 2026-11-20 posting is a repost");
+  assert.strictEqual(p.similar, 1);
+  assert.strictEqual(O.messageType({ type: "LinkedIn connection", summary: "Touch 1: connection note\n\nHi" }), "Connection request");
+});

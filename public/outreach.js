@@ -205,9 +205,11 @@
       var g = groups[k];
       var live = g.filter(function (r) { return !r.closed; });
       if (!live.length) return;
-      var seen = {};
-      g.forEach(function (r) { seen[(r.url || "") + "|" + roleStart(r)] = 1; });
-      var postings = Object.keys(seen).length;
+      // A repost is the same title appearing again at least 14 days after the previous posting;
+      // copies of one posting on several job boards (same few days) count once.
+      var starts = g.map(roleStart).filter(Boolean).sort();
+      var postings = 1, lastCounted = starts[0];
+      starts.forEach(function (d) { if (daysBetween(lastCounted, d) >= 14) { postings++; lastCounted = d; } });
       var start = g.map(roleStart).filter(Boolean).sort()[0] || "";
       var days = start ? Math.max(0, daysBetween(start, today)) : 0;
       var dated = g.some(function (r) { return isIso(r.posted); });
@@ -288,7 +290,11 @@
     if (/inmail/i.test(s)) return "InMail";
     if (/candidate pitch|one-page profile|profile i mentioned/i.test(s)) return "Candidate pitch";
     var m = /^\s*touch\s*(\d)\s*:\s*([^\n(]+)/i.exec(s);
-    if (m) return m[2].trim().replace(/[.:]+$/, "");
+    if (m) {
+      var name = m[2].trim().replace(/[.:]+$/, "");
+      if (/connection/i.test(name)) return "Connection request";
+      return name.charAt(0).toUpperCase() + name.slice(1);
+    }
     if (a.type === "LinkedIn connection") return "Connection request";
     if (a.type === "Email") return "Other email";
     if (a.type === "LinkedIn message") return "Other LinkedIn message";
