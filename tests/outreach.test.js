@@ -52,3 +52,32 @@ test("a name that slips into the profile is removed and flagged", () => {
   assert.ok(d.placeholders, "no contact chosen: drafts keep [Name]");
   assert.ok(!d.hasEmail);
 });
+
+test("pain score: days open, reposts and similar roles", () => {
+  const l = { id: "x", company: "X", status: "Not Started", jobTitle: "Salesforce Developer (Mid-Senior Level)", roleType: "Salesforce Developer",
+    datePosted: "2026-11-02", dateAdded: "2026-11-02", roleAlerts: [
+      { id: "a1", jobTitle: "Salesforce Developer (Mid-Senior Level)", roleType: "Salesforce Developer", jobUrl: "u2", datePosted: "2026-12-14", foundAt: "2026-12-14" },
+      { id: "a2", jobTitle: "Senior Salesforce Developer - Field Service", roleType: "Salesforce Developer", jobUrl: "u3", datePosted: "2026-12-08", foundAt: "2026-12-08" },
+      { id: "a3", jobTitle: "Old closed role", roleType: "Salesforce Developer", jobUrl: "u4", datePosted: "2026-06-01", foundAt: "2026-06-01", closedAt: "2026-07-01" }] };
+  const p = O.painScore(l, "2026-12-20");
+  assert.strictEqual(p.days, 48, "a repost counts from the first posting");
+  assert.strictEqual(p.reposts, 1);
+  assert.strictEqual(p.similar, 2, "the closed role does not count");
+  assert.strictEqual(p.score, 64);
+  assert.strictEqual(p.level, "High");
+  assert.strictEqual(O.painScore(Object.assign({}, l, { jobClosedAt: "2026-12-01", roleAlerts: [] }), "2026-12-20").score, 0);
+  const fresh = O.painScore({ id: "y", company: "Y", jobTitle: "Data Engineer", datePosted: "2026-12-18", roleAlerts: [] }, "2026-12-20");
+  assert.ok(fresh.score < 5);
+});
+
+test("weekly targets: most pain first, clients, conversations and colleagues' companies left out", () => {
+  const base = { roleAlerts: [], roleType: "Salesforce Developer", contacts: [] };
+  const mk = (id, status, posted, extra) => Object.assign({ id, company: id, status, jobTitle: "Dev " + id, datePosted: posted }, base, extra || {});
+  const r = O.rankTargets([
+    mk("new", "Not Started", "2026-12-15"), mk("old", "Contacted", "2026-10-01"), mk("client", "Won", "2026-09-01"),
+    mk("talking", "Meeting Booked", "2026-09-01"), mk("brians", "Not Started", "2026-09-01", { contacts: [{ id: "c", owner: "Brian" }] }),
+    mk("closed", "Not Started", "2026-09-01", { jobClosedAt: "2026-10-01" }),
+  ], "2026-12-20");
+  assert.deepStrictEqual(r.list.map((x) => x.lead.id), ["old", "new"]);
+  assert.strictEqual(r.skipped.colleague, 1);
+});

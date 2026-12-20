@@ -43,7 +43,7 @@
   var state = { lastScanned: "", roleTypes: [], leads: [] };
   var filters = { roleType: "All", priority: "All", status: "All", q: "" };
   var expandedId = null;
-  var VIEWS = ["leads", "pipeline", "crm", "talent", "posts", "playbook"];
+  var VIEWS = ["leads", "targets", "pipeline", "crm", "talent", "posts", "playbook"];
   var crmLeadId = null;               // the prospect whose full client card is open (CRM tab), if any
   var clientQuery = "";               // CRM list search box
   var inClientCard = false;           // true while the full-page client card is being built (contact cards drop their own timeline)
@@ -66,6 +66,7 @@
   var crmFilter = "Active";           // CRM list filter: Active / Clients / Closed / All
   var CRM_SORTS = [
     { key: "next", label: "Next follow-up" },
+    { key: "pain", label: "Most hiring pain" },
     { key: "priority", label: "Priority" },
     { key: "stage", label: "Furthest along" },
     { key: "last", label: "Last touch" },
@@ -2600,7 +2601,7 @@
     var rows = '' +
       '<tr class="lead-row" data-expanded="' + expanded + '" data-action="toggle-row" data-id="' + l.id + '">' +
         '<td>' + (l.isNew ? '<span class="newtag">NEW</span>' : '<svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 6l6 6-6 6"/></svg>') + '</td>' +
-        '<td><div class="company-cell"><div><div class="nm">' + escapeHtml(l.company) + (l.status === "Won" ? '<span class="client-badge">Client</span>' : '') +  (leadDueCount(l) > 0 ? '<span class="due-badge due-today" style="margin-left:6px">Follow-up due</span>' : '') + '</div><span class="role-tag">' + escapeHtml(l.jobTitle) + '</span>' +
+        '<td><div class="company-cell"><div><div class="nm">' + escapeHtml(l.company) + (l.status === "Won" ? '<span class="client-badge">Client</span>' : '') +  (leadDueCount(l) > 0 ? '<span class="due-badge due-today" style="margin-left:6px">Follow-up due</span>' : '') + '</div><span class="role-tag">' + escapeHtml(l.jobTitle) + '</span>' + painChip(l) +
           (agentFoundContacts(l).length ? '<span class="ct-hint">' + agentFoundContacts(l).length + (agentFoundContacts(l).length === 1 ? ' person' : ' people') + ' found · check title' + (agentFoundContacts(l).length === 1 ? '' : 's') + '</span>' : '') +
           '</div></div></td>' +
         '<td>' + escapeHtml(l.roleType) + '</td>' +
@@ -2700,6 +2701,7 @@
     function count(n, what) { return n > 0 ? ' <span class="tab-count" title="' + n + ' ' + what + '">' + n + '</span>' : ""; }
     return '<div class="viewtabs" role="tablist">' +
       tab("leads", "Leads", count(fresh, fresh === 1 ? "new lead" : "new leads")) +
+      tab("targets", "Targets") +
       tab("pipeline", "Pipeline", count(overdue, overdue === 1 ? "overdue follow-up" : "overdue follow-ups")) +
       tab("crm", "CRM", count(crmAlertCount(), crmAlertCount() === 1 ? "new role at a CRM company" : "new roles at CRM companies")) + tab("talent", "Talent", count(talentDueCount(), talentDueCount() === 1 ? "candidate to check in with" : "candidates to check in with")) + tab("posts", "Posts", count(postsDueCount(), postsDueCount() === 1 ? "post to publish today" : "posts to publish")) + tab("playbook", "Playbook") + '</div>';
   }
@@ -3563,7 +3565,7 @@
       '<button type="button" class="cl-card" data-action="crm-open" data-id="' + l.id + '">' +
         '<span class="cl-top"><span class="cl-name">' + escapeHtml(l.company) + '</span><span class="pill ' + priorityClass(l.priority) + '">' + l.priority + '</span></span>' +
         (unseenAlerts(l).length ? '<span class="nr-chip">● ' + unseenAlerts(l).length + ' new role' + (unseenAlerts(l).length === 1 ? '' : 's') + ' posted</span>' : '') +
-        '<span class="cl-role">' + escapeHtml(l.jobTitle || l.roleType || "") + '</span>' +
+        '<span class="cl-role">' + escapeHtml(l.jobTitle || l.roleType || "") + ' ' + painChip(l) + '</span>' +
         '<span class="cl-row"><span class="pill status-pill ' + statusClass(l.status) + '">' + escapeHtml(l.status) + '</span>' +
           '<span class="cl-dots" title="Outreach plan: ' + step + ' of ' + SEQUENCE.length + ' touches">' + dots + '</span></span>' +
         '<span class="cl-row cl-next">' + nextHtml + '</span>' +
@@ -3584,6 +3586,7 @@
         return aa - ab || tie(a, b);
       },
       priority: function (a, b) { return priorityRank(a.priority) - priorityRank(b.priority) || tie(a, b); },
+      pain: function (a, b) { return painOf(b).score - painOf(a).score || tie(a, b); },
       stage: function (a, b) {
         var sa = STATUS_ORDER.indexOf(a.status), sb = STATUS_ORDER.indexOf(b.status);
         if (DEAD_STATUSES.indexOf(a.status) !== -1) sa = -1;
@@ -3623,7 +3626,7 @@
       '<tr class="lead-row cl-tr" tabindex="0" data-action="crm-open" data-id="' + l.id + '">' +
         '<td><div class="cl-tname">' + escapeHtml(l.company) + '</div>' +
           (nAl ? '<span class="nr-chip">● ' + nAl + ' new role' + (nAl === 1 ? '' : 's') + '</span>' : '') +
-          '<div class="cl-trole">' + escapeHtml(l.jobTitle || l.roleType || "") + '</div></td>' +
+          '<div class="cl-trole">' + escapeHtml(l.jobTitle || l.roleType || "") + ' ' + painChip(l) + '</div></td>' +
         '<td><span class="pill ' + priorityClass(l.priority) + '">' + l.priority + '</span></td>' +
         '<td><span class="pill status-pill ' + statusClass(l.status) + '">' + escapeHtml(l.status) + '</span></td>' +
         '<td class="cl-col-touch"><span class="cl-dots" title="Outreach plan: ' + step + ' of ' + SEQUENCE.length + ' touches">' + dots + '</span></td>' +
@@ -4058,7 +4061,7 @@
         '<div class="cc-back"><button type="button" class="btn btn-sm" data-action="crm-back">← All prospects</button>' +
           (readOnly ? "" : '<button type="button" class="btn-link" data-action="crm-remove" data-id="' + l.id + '">Remove from CRM</button>') + '</div>' +
         '<header class="cc-head">' +
-          '<div><h2>' + escapeHtml(l.company) + '</h2><div class="cc-sub">Saved ' + fmtDate(l.crmSavedAt) + (l.estSize ? ' · ' + escapeHtml(shortText(l.estSize, 40)) : '') + (companyLinkedin(l) ? ' · ' + linkedinLink(l) : '') + '</div>' +
+          '<div><h2>' + escapeHtml(l.company) + '</h2><div class="cc-sub">Saved ' + fmtDate(l.crmSavedAt) + (l.estSize ? ' · ' + escapeHtml(shortText(l.estSize, 40)) : '') + (companyLinkedin(l) ? ' · ' + linkedinLink(l) : '') + ' ' + painChip(l) + '</div>' +
             (l.status === "Won" ? renderWonBy(l) : '') + '</div>' +
           (readOnly ? '' : '<button type="button" class="btn btn-sm pin-add-btn" data-action="pin-open" data-id="' + l.id + '">+ Pin a note</button>') +
         '</header>' +
@@ -4412,9 +4415,10 @@
         (held ? ' ' + held + ' good match' + (held === 1 ? " isn't" : "es aren't") + ' cleared yet: tick "OK to share" in Talent once they agree.' : '') + '</p>';
     } else {
       var h = bp.best.match.talent;
-      body = '<div class="pt-best"><span class="pt-score mono" title="Match score">' + bp.best.match.score + '</span>' +
+      var weakFit = bp.best.match.score < 50;
+      body = '<div class="pt-best"><span class="pt-score mono' + (weakFit ? ' pt-weak' : '') + '" title="Match score">' + bp.best.match.score + '</span>' +
         '<div><strong>' + escapeHtml(RO.candidateFacts(h, bp.best.role).candRole) + '</strong> for <em>' + escapeHtml(RO.cleanTitle(bp.best.role.title)) + '</em>' +
-        '<div class="pt-sub">' + escapeHtml(bp.best.match.reasons.join(" · ")) + '</div></div></div>' +
+        '<div class="pt-sub">' + (weakFit ? '<span class="pt-gap">Weak fit. </span>' : '') + escapeHtml(bp.best.match.reasons.join(" · ")) + '</div></div></div>' +
         (readOnly ? '' : '<button type="button" class="btn btn-sm btn-primary" data-action="pitch-open" data-id="' + l.id + '" data-rk="' + escapeHtml(bp.best.role.key) + '">Draft the pitch</button>');
     }
     var inner = '<div class="pt-panel' + (wrapTag === "section" ? ' pt-flat' : '') + '"><div class="pt-head"><span class="cc-lbl">Pitch a candidate</span></div>' + body + '</div>';
@@ -4506,6 +4510,55 @@
     applyFormDefaults(x.contact);
   }
 
+  /* ---------------- Pain score and the weekly target list ---------------- */
+
+  var targetsShown = 10;
+
+  function painOf(l) { return RO.painScore(l, todayStr()); }
+  function painChip(l, p) {
+    p = p || painOf(l);
+    if (!p.openRoles || !p.score) return "";
+    return '<span class="pain-chip pain-' + p.level.toLowerCase() + '" title="' + escapeHtml("Hiring pain: " + p.reasons.join("; ")) + '">Pain ' + p.score + '</span>';
+  }
+
+  function renderTargets() {
+    var r = RO.rankTargets(state.leads, todayStr());
+    var list = r.list.slice(0, targetsShown);
+    var high = r.list.filter(function (x) { return x.pain.level === "High"; }).length;
+    var rows = list.map(function (x, i) {
+      var l = x.lead, p = x.pain;
+      var bp = bestPitch(l);
+      var weak = bp.best && bp.best.match.score < 50;
+      var cand = bp.best ? '<div class="tg-cand"><span class="pt-score mono' + (weak ? ' pt-weak' : '') + '">' + bp.best.match.score + '</span><span>' + escapeHtml(RO.candidateFacts(bp.best.match.talent, bp.best.role).candRole) + (weak ? ' <em class="pt-gap">(weak fit)</em>' : '') + '</span></div>' +
+          (readOnly ? '' : '<button type="button" class="btn btn-sm' + (weak ? '' : ' btn-primary') + '" data-action="pitch-open"" data-id="' + l.id + '" data-rk="' + escapeHtml(bp.best.role.key) + '">Draft the pitch</button>')
+        : '<span class="cl-muted">No cleared match' + (bp.roles.length && RO.matchCandidates(l, bp.roles[0], talent).heldBack ? ' (one waiting to be cleared)' : '') + '</span>';
+      var fc = firstContact(l);
+      var who = fc ? escapeHtml(fc.name || "(unnamed)") + '<div class="tg-sub">' + escapeHtml(fc.stage || "Not contacted") + (fc.email ? '' : ' · no email') + '</div>' : '<span class="cl-muted">No contacts yet</span>';
+      return '<tr>' +
+        '<td class="mono tg-n">' + (i + 1) + '</td>' +
+        '<td><button type="button" class="btn-link tg-co" data-action="goto-lead" data-id="' + l.id + '">' + escapeHtml(l.company) + '</button>' +
+          (l.inCrm ? '<span class="tg-crm">CRM</span>' : '') +
+          '<div class="tg-sub">' + escapeHtml(p.reasons.join(" · ")) + '</div></td>' +
+        '<td>' + painChip(l, p) + '</td>' +
+        '<td class="tg-who">' + who + '</td>' +
+        '<td class="tg-pitch">' + cand + '</td>' +
+      '</tr>';
+    }).join("");
+    return '' +
+      '<div class="tg-intro"><h2>This week\'s targets</h2>' +
+      '<p class="help">Companies ranked by hiring pain: how long a role has been open, how often it was reposted, and how many similar roles are open at once. Pick about 10 on Monday, match a cleared candidate to each, and lead with that person. ' +
+      'Leaves out clients, companies already in conversation, closed companies and companies with no open role' + (r.skipped.colleague ? ', and ' + r.skipped.colleague + ' where a colleague looks after a contact' : '') + '.</p></div>' +
+      '<div class="stats">' +
+        '<div class="stat"><div class="num mono">' + r.list.length + '</div><div class="lbl">Companies with open roles</div></div>' +
+        '<div class="stat' + (high ? ' stat-highlight' : '') + '"><div class="num mono">' + high + '</div><div class="lbl">High pain (50+)</div></div>' +
+        '<div class="stat"><div class="num mono">' + r.list.filter(function (x) { return x.pain.days >= 30; }).length + '</div><div class="lbl">A role open 30+ days</div></div>' +
+        '<div class="stat"><div class="num mono">' + r.list.filter(function (x) { return x.pain.reposts > 0; }).length + '</div><div class="lbl">Reposted a role</div></div>' +
+      '</div>' +
+      (list.length ? '<div class="table-wrap tg-table"><table><thead><tr><th>#</th><th>Company and why</th><th>Pain</th><th>First contact</th><th>Best cleared candidate</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+        : '<div class="empty">No companies with an open role to target right now.</div>') +
+      (r.list.length > targetsShown ? '<div style="margin-top:10px"><button type="button" class="btn btn-sm" data-action="targets-more">Show ' + Math.min(10, r.list.length - targetsShown) + ' more</button></div>' : '');
+  }
+
   function render() {
     var html = '' +
       '<div class="topbar">' +
@@ -4529,7 +4582,7 @@
       (readOnly ? '<div class="readonly-note">This view is read-only — open the artifact in claude.ai as its owner to edit statuses, notes, and contacts.</div>' : '') +
       renderBackupPanel() +
       renderViewTabs() +
-      (view === "pipeline" ? renderCrm() : view === "crm" ? renderClients() : view === "talent" ? renderTalent() : view === "posts" ? renderPosts() : view === "playbook" ? renderPlaybook() : (
+      (view === "targets" ? renderTargets() : view === "pipeline" ? renderCrm() : view === "crm" ? renderClients() : view === "talent" ? renderTalent() : view === "posts" ? renderPosts() : view === "playbook" ? renderPlaybook() : (
       renderNewBanner() +
       renderStats() +
       renderFollowUps() +
@@ -5245,6 +5298,7 @@
     if (action === "remove-contact") { removeContact(id, cid); return; }
     if (action === "set-view") { setView(t.getAttribute("data-view")); render(); return; }
     if (action === "pitch-open") { activityForm = null; openPitch(id, t.getAttribute("data-rk")); render(); return; }
+    if (action === "targets-more") { targetsShown += 10; render(); return; }
     if (action === "pitch-close") { pitch = null; render(); return; }
     if (action === "pitch-backdrop") { if (e.target === t) { pitch = null; render(); } return; }
     if (action === "pitch-copy") { pitchCopy(t.getAttribute("data-key")); return; }

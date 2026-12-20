@@ -189,9 +189,74 @@
     return out;
   }
 
+  // ---------------------------------------------------------------- pain score
+
+  var ACTIVE_CONVERSATION = ["Replied", "Meeting Booked", "Proposal Sent"];
+  var NOT_TARGETS = ["Won", "Lost", "Not a Fit"].concat(ACTIVE_CONVERSATION);
+
+  // How hard a company is finding it to hire, 0-100, from what Radar has seen of its postings:
+  // how long the oldest open role has been open (a repost counts from the first posting),
+  // how many times a role was reposted, and how many similar roles are open at once.
+  function painScore(l, today) {
+    var groups = {};
+    allRoles(l).forEach(function (r) { var k = roleKey(r.title) || r.key; (groups[k] = groups[k] || []).push(r); });
+    var open = [], reposts = 0;
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k];
+      var live = g.filter(function (r) { return !r.closed; });
+      if (!live.length) return;
+      var seen = {};
+      g.forEach(function (r) { seen[(r.url || "") + "|" + roleStart(r)] = 1; });
+      var postings = Object.keys(seen).length;
+      var start = g.map(roleStart).filter(Boolean).sort()[0] || "";
+      var days = start ? Math.max(0, daysBetween(start, today)) : 0;
+      var dated = g.some(function (r) { return isIso(r.posted); });
+      open.push({ key: k, title: cleanTitle(live[0].title), roleType: live[0].roleType || "", start: start, days: days, dated: dated, postings: postings, roleKeys: live.map(function (r) { return r.key; }) });
+      reposts += Math.max(0, postings - 1);
+    });
+    var byType = {};
+    open.forEach(function (g) { var t = g.roleType || "Other"; byType[t] = (byType[t] || 0) + 1; });
+    var similar = 0, similarType = "";
+    Object.keys(byType).forEach(function (t) { if (byType[t] > similar) { similar = byType[t]; similarType = t; } });
+    open.sort(function (a, b) { return b.days - a.days; });
+    var longest = open[0] || null;
+    var d = longest ? longest.days : 0;
+    var dayPts = d >= 60 ? 40 : d >= 30 ? 25 + Math.round((d - 30) / 30 * 15) : Math.round(d / 30 * 20);
+    var repostPts = Math.min(30, reposts * 15);
+    var similarPts = similar >= 2 ? Math.min(30, (similar - 1) * 15) : 0;
+    var score = open.length ? Math.min(100, dayPts + repostPts + similarPts) : 0;
+    var reasons = [];
+    if (longest) reasons.push(longest.title + ": open " + d + " day" + (d === 1 ? "" : "s") + (longest.dated ? "" : " (since Radar found it; no posting date)"));
+    if (reposts) reasons.push(reposts === 1 ? "reposted once" : "reposted " + reposts + " times");
+    if (similar >= 2) reasons.push(similar + " " + similarType + " roles open at once");
+    return { score: score, level: score >= 50 ? "High" : score >= 25 ? "Medium" : "Low", days: d, reposts: reposts, similar: similar,
+      openRoles: open.length, longest: longest, roles: open, reasons: reasons };
+  }
+
+  // The weekly target list: companies worth a candidate-led message, most pain first. Leaves out
+  // clients, closed companies, companies already in conversation, companies with no open role, and
+  // companies where a colleague looks after a contact.
+  function rankTargets(leads, today) {
+    var out = [], skipped = { colleague: 0 };
+    (leads || []).forEach(function (l) {
+      if (NOT_TARGETS.indexOf(l.status) !== -1) return;
+      var p = painScore(l, today);
+      if (!p.openRoles) return;
+      if ((l.contacts || []).some(function (c) { return c.owner; })) { skipped.colleague++; return; }
+      out.push({ lead: l, pain: p });
+    });
+    var pr = { High: 0, Medium: 1, Low: 2 };
+    out.sort(function (a, b) {
+      return b.pain.score - a.pain.score || (pr[a.lead.priority] || 1) - (pr[b.lead.priority] || 1) ||
+        (b.lead.inCrm ? 1 : 0) - (a.lead.inCrm ? 1 : 0) || String(a.lead.company).localeCompare(String(b.lead.company));
+    });
+    return { list: out, skipped: skipped };
+  }
+
   return {
     MONTHS: MONTHS, daysBetween: daysBetween, monthName: monthName, cleanTitle: cleanTitle, roleKey: roleKey,
     allRoles: allRoles, openRoles: openRoles, roleStart: roleStart, practiceOf: practiceOf, isCleared: isCleared,
     scoreCandidate: scoreCandidate, matchCandidates: matchCandidates, candidateFacts: candidateFacts, pitchDrafts: pitchDrafts, scrub: scrub,
+    painScore: painScore, rankTargets: rankTargets, NOT_TARGETS: NOT_TARGETS,
   };
 }));

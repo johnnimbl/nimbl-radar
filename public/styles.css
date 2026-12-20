@@ -995,3 +995,20 @@ th.cl-col-last{white-space:nowrap;}
 .pt-foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 8px;font-size:.78rem;}
 @media (max-width:640px){.pt-grid{grid-template-columns:1fr;}}
 .pt-flat{border:0;padding:0;margin:0;background:transparent;}
+
+/* ---- Pain score and targets ---- */
+.pain-chip{display:inline-block;font-size:.66rem;font-weight:700;letter-spacing:.02em;border:1px solid var(--ink);border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:middle;white-space:nowrap;cursor:help;}
+.pain-high{background:#f4c7c0;}
+.pain-medium{background:var(--yellow);}
+.pain-low{background:var(--surface);color:var(--ink-soft);}
+.tg-intro{margin:4px 0 12px;}
+.tg-intro h2{font-size:1.15rem;margin-bottom:4px;}
+.tg-table td{vertical-align:top;}
+.tg-n{color:var(--ink-soft);width:28px;}
+.tg-co{font-weight:700;font-size:.92rem;text-align:left;}
+.tg-crm{font-size:.62rem;font-weight:700;border:1px solid var(--teal);color:var(--teal);border-radius:5px;padding:0 4px;margin-left:6px;}
+.tg-sub{font-size:.74rem;color:var(--ink-soft);margin-top:2px;line-height:1.35;}
+.tg-who{font-size:.84rem;min-width:140px;}
+.tg-pitch{min-width:230px;}
+.tg-cand{display:flex;gap:8px;align-items:flex-start;font-size:.8rem;margin-bottom:6px;line-height:1.3;}
+.pt-weak{background:var(--surface);}
