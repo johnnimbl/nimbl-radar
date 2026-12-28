@@ -1098,3 +1098,5 @@ th.cl-col-last{white-space:nowrap;}
 .pv-help{margin:4px 0 10px;line-height:1.45;}
 .pv-del{border-color:var(--critical);color:var(--critical);}
 .pv-due{margin-top:14px;}
+.scr-prep{border-style:dashed;}
+.scr-prep-text{white-space:pre-wrap;font-size:.84rem;line-height:1.5;}

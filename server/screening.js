@@ -6,7 +6,7 @@ const crypto = require("crypto");
 
 const STATUSES = ["prep", "booked", "done", "reviewed"];
 const OUTCOME = {
-  recommendation: ["Put forward", "Put forward after samples", "Second call", "Not a fit"],
+  recommendation: ["Put forward", "Put forward after checks", "Second call", "Not a fit"],
   english: ["Basic", "Conversational", "Professional", "Fluent / C1+"],
   usHours: ["Yes, full overlap", "Partial overlap", "No"],
   notice: 120, salary: 120, travel: 200, gaps: 2000, samples: 1000, nextStep: 300, summary: 3000,
@@ -200,7 +200,7 @@ async function review(pool, id, email) {
   ["english", "usHours", "notice"].forEach((k) => { if (s.outcome[k]) facts[k] = s.outcome[k]; });
   await pool.query("update talent set screening = screening || $2::jsonb, last_contacted = greatest(coalesce(last_contacted, $3::date), $3::date), updated_at = now() where id = $1", [s.talentId, JSON.stringify(facts), date]);
   const lines = ["Screening call: " + s.roleTitle, "Recommendation: " + s.outcome.recommendation];
-  [["summary", "Summary"], ["gaps", "Gaps"], ["samples", "Samples asked for"], ["nextStep", "Next step"]].forEach(([k, label]) => { if (s.outcome[k]) lines.push(label + ": " + s.outcome[k]); });
+  [["summary", "Summary"], ["english", "English"], ["usHours", "US hours"], ["notice", "Notice period"], ["salary", "Salary expectation"], ["gaps", "Gaps"], ["samples", "Samples asked for"], ["nextStep", "Next step"]].forEach(([k, label]) => { if (s.outcome[k]) lines.push(label + ": " + s.outcome[k]); });
   await pool.query("insert into talent_activities (talent_id, type, direction, summary, activity_date, lead_id) values ($1,'Call','Outbound',$2,$3,$4)", [s.talentId, lines.join("\n"), date, s.leadId]);
   return get(pool, id);
 }

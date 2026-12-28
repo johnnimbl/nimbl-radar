@@ -5,7 +5,7 @@ window.RadarScreening = function (ctx) {
   var esc = ctx.escapeHtml;
   var STATUS = { prep: "To prepare", booked: "Booked", done: "To review", reviewed: "Reviewed" };
   var OPTS = {
-    recommendation: ["Put forward", "Put forward after samples", "Second call", "Not a fit"],
+    recommendation: ["Put forward", "Put forward after checks", "Second call", "Not a fit"],
     english: ["Basic", "Conversational", "Professional", "Fluent / C1+"],
     usHours: ["Yes, full overlap", "Partial overlap", "No"]
   };
@@ -157,7 +157,9 @@ window.RadarScreening = function (ctx) {
   }
 
   function renderCall(s) {
-    return '<p class="tp-note">Tell them before you start the transcript in Google Meet.</p>' + sections(s).map(function (g) {
+    var notes = (s.prepNotes || "").trim();
+    return '<p class="tp-note">Tell them before you start the transcript in Google Meet.</p>' +
+      (notes ? '<section class="panel tp-panel scr-prep"><h3>Your prep notes</h3><div class="scr-prep-text">' + esc(notes) + '</div></section>' : "") + sections(s).map(function (g) {
       return '<section class="panel tp-panel"><h3>' + esc(g.name) + '</h3>' + g.list.map(function (q) {
         var a = s.answers[q.id] || {};
         return '<div class="scr-q' + (a.done ? " done" : "") + '"><label class="scr-ask"><input type="checkbox" data-sc-done="' + q.id + '"' + (a.done ? " checked" : "") + '><span>' + esc(q.q) +
@@ -196,7 +198,7 @@ window.RadarScreening = function (ctx) {
         (s.waitingForClaude ? '<div class="tal-warn">Waiting for Claude. Ask Claude to "read the screening transcripts in Radar", then check the suggestions here.</div>' : "") +
       '</section>' + renderSuggestions(s) + '</div>' +
       '<div class="tp-col"><section class="panel tp-panel"><h3>Outcome</h3><div class="sc-grid">' + pick("recommendation") + pick("english") + pick("usHours") +
-        text("notice", "e.g. 2 weeks") + text("salary") + text("travel") + '</div>' +
+        text("notice", "e.g. 2 weeks") + text("salary") + '</div>' +
         area("Call summary", "outcome.summary", s.outcome.summary, 3) + area("Gaps", "outcome.gaps", s.outcome.gaps, 2) +
         area("Samples asked for", "outcome.samples", s.outcome.samples, 2) + area("Next step", "outcome.nextStep", s.outcome.nextStep, 1) +
         '<div class="panel-actions">' + (s.status === "reviewed"
@@ -204,14 +206,17 @@ window.RadarScreening = function (ctx) {
           : '<button type="button" class="btn btn-primary" data-sc="review">Mark reviewed</button>') + '</div></section></div></div>';
   }
 
+  // The open step survives a refresh in the middle of a call.
+  function savedTab(id) { try { var v = window.sessionStorage.getItem("scr-tab-" + id); return /^(prep|call|after)$/.test(v || "") ? v : ""; } catch (e) { return ""; } }
   function renderSheet(id) {
     var s = sheets[id];
     if (!s) { loadSheet(id); return '<div class="tal">' + nav(false) + '<div class="empty">Loading screening sheet…</div></div>'; }
     if (s.missing) return '<div class="tal">' + nav(false) + '<div class="empty">' + esc(s.missing) + '</div></div>';
-    var t = tab[id] || (s.status === "done" || s.status === "reviewed" ? "after" : "prep");
+    // The client's name is only shown while preparing, in case the screen is shared on the call.
+    var t = tab[id] || savedTab(id) || (s.status === "done" || s.status === "reviewed" ? "after" : "prep");
     tab[id] = t;
     return '<div class="tp"><div class="tp-topbar"><button type="button" class="btn-link tp-back" data-sc="list">← All screenings</button><span class="tal-muted" data-sc-saved role="status">' + (unsaved ? "Saving…" : "") + '</span></div>' +
-      '<section class="panel tp-head"><div class="tp-top"><div class="tp-id"><h2>' + esc(s.talentName) + '</h2><div class="tal-headline">' + esc(s.roleTitle) + (s.company ? " · " + esc(s.company) : "") + '</div></div>' +
+      '<section class="panel tp-head"><div class="tp-top"><div class="tp-id"><h2>' + esc(s.talentName) + '</h2><div class="tal-headline">' + esc(s.roleTitle) + (s.company && t === "prep" ? " · " + esc(s.company) : "") + '</div></div>' +
         '<div class="tal-flags"><button type="button" class="btn btn-sm" data-sc="candidate" data-id="' + esc(s.talentId) + '">Candidate profile</button><button type="button" class="btn btn-sm btn-ghost" data-sc="remove">Delete sheet</button></div></div>' +
         '<div class="tp-facts"><label>Who\'s calling <input type="text" data-sc-f="interviewer" value="' + esc(s.interviewer) + '" placeholder="e.g. Brian"></label>' +
           '<label>Call date <input type="date" data-sc-f="callDate" value="' + esc(s.callDate) + '"></label>' +
@@ -305,7 +310,7 @@ window.RadarScreening = function (ctx) {
     else if (a === "new-cancel") { form = null; ctx.render(); }
     else if (a === "new-save") { api("POST", "/api/screenings", form).then(function (n) { form = null; data = null; sheets[n.id] = n; go("#talent/screen/" + n.id); }).catch(say); }
     else if (!s) return;
-    else if (a === "tab") { tab[s.id] = b.dataset.v; ctx.render(); }
+    else if (a === "tab") { tab[s.id] = b.dataset.v; try { window.sessionStorage.setItem("scr-tab-" + s.id, b.dataset.v); } catch (err) { /* ignore */ } ctx.render(); }
     else if (a === "q-add") { s.questions.push({ id: "q" + Date.now().toString(36), section: "Role", q: "", hint: "", must: false }); ctx.render(); var all = document.querySelectorAll("[data-sc-q]"); all[all.length - 1].focus(); }
     else if (a === "q-del") { s.questions = s.questions.filter(function (q) { return q.id !== b.dataset.q; }); save(s.id, { questions: s.questions }, true); ctx.render(); }
     else if (a === "apply") { var off = picks[s.id] || {}; act(s, "/apply", { keys: Object.keys(s.suggestions).filter(function (k) { return off[k] !== false; }) }).then(function () { delete picks[s.id]; }); }

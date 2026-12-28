@@ -14,9 +14,9 @@ Radar has no AI of its own. Claude does this on the database.
 3. Write `suggestions` only (never `answers`, `outcome` or `status`: a person applies them in Radar):
    `{"items": {"<question id>": {"value": "...", "quote": "exact words from the transcript"},
                "outcome.notice": {"value": "...", "quote": "..."}}}`
-   Outcome keys: recommendation (Put forward | Put forward after samples | Second call | Not a fit),
+   Outcome keys: recommendation (Put forward | Put forward after checks | Second call | Not a fit),
    english (Basic | Conversational | Professional | Fluent / C1+),
-   usHours (Yes, full overlap | Partial overlap | No), notice, salary, travel, gaps, samples, nextStep, summary.
+   usHours (Yes, full overlap | Partial overlap | No), notice, salary, gaps, samples, nextStep, summary.
    Don't rate English from a written transcript: leave that to the person who was on the call.
 
 ## Improving a role's sheet
