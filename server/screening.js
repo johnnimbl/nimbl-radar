@@ -65,7 +65,7 @@ function cleanSuggestions(s, questions, transcript) {
 
 const CORE_START = [{ section: "Warm-up", q: "Tell me about your current role. Who do you work with, and on what?", hint: "Listen to their English and presence.", must: true }];
 const CORE_END = [
-  { section: "Practicalities", q: "Are you happy working US hours, and can you travel if needed?", must: true },
+  { section: "Practicalities", q: "Are you happy working US hours?", must: true },
   { section: "Practicalities", q: "What is your notice period and salary expectation?", hint: "Note it; don't quote a figure.", must: true },
   { section: "Close", q: "Is there anything you can send us, such as samples or certification links?" },
 ];
