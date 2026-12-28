@@ -1,0 +1,214 @@
+// Screening sheets: one per candidate per role. Brian or Kai prepares, takes notes during the call,
+// then pastes the Google Meet transcript. Claude (working on the database, see docs/SCREENING.md)
+// writes suggested answers into `suggestions`; nothing counts until a person applies it here.
+// The table is in server/audit_schema.sql with the other Talent tables.
+const crypto = require("crypto");
+
+const STATUSES = ["prep", "booked", "done", "reviewed"];
+const OUTCOME = {
+  recommendation: ["Put forward", "Put forward after samples", "Second call", "Not a fit"],
+  english: ["Basic", "Conversational", "Professional", "Fluent / C1+"],
+  usHours: ["Yes, full overlap", "Partial overlap", "No"],
+  notice: 120, salary: 120, travel: 200, gaps: 2000, samples: 1000, nextStep: 300, summary: 3000,
+};
+
+const str = (v, max) => String(v == null ? "" : v).slice(0, max);
+const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null);
+const dateStr = (d) => (d ? (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10)) : "");
+const fail = (status, message) => Object.assign(new Error(message), { status });
+const qid = () => "q" + crypto.randomBytes(5).toString("hex");
+
+function cleanOutcome(o) {
+  const out = {};
+  Object.keys(OUTCOME).forEach((k) => {
+    if (!(k in obj(o))) return;
+    const rule = OUTCOME[k], v = str(o[k], Array.isArray(rule) ? 60 : rule).trim();
+    if (!Array.isArray(rule) || v === "" || rule.includes(v)) out[k] = v;
+  });
+  return out;
+}
+function cleanBrief(b) {
+  b = obj(b);
+  return {
+    summary: str(b.summary, 3000), check: str(b.check, 2000),
+    terms: (Array.isArray(b.terms) ? b.terms : []).slice(0, 20).map((t) => ({ term: str(obj(t).term, 80), meaning: str(obj(t).meaning, 400) })).filter((t) => t.term),
+  };
+}
+function cleanQuestions(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : []).slice(0, 40).map((q) => {
+    q = obj(q);
+    let id = /^[a-zA-Z0-9_-]{1,40}$/.test(q.id || "") ? q.id : qid();
+    if (seen.has(id)) id = qid();
+    seen.add(id);
+    return { id, section: str(q.section, 60).trim() || "Role", q: str(q.q, 400).trim(), hint: str(q.hint, 400).trim(), must: q.must === true };
+  }).filter((q) => q.q);
+}
+// Claude writes these straight into the database, so they are cleaned on the way out.
+// { items: { "<question id>" | "outcome.<field>": { value, quote } } }
+function cleanSuggestions(s, questions, transcript) {
+  const items = {};
+  const flat = (t) => String(t || "").toLowerCase().replace(/\s+/g, " ");
+  const text = flat(transcript);
+  Object.keys(obj(obj(s).items)).forEach((key) => {
+    const it = obj(s.items[key]);
+    let value = str(it.value, 3000).trim();
+    if (key.startsWith("outcome.")) value = cleanOutcome({ [key.slice(8)]: value })[key.slice(8)];
+    else if (!questions.some((q) => q.id === key)) return;
+    if (!value) return;
+    const quote = str(it.quote, 600).trim();
+    items[key] = { value, quote, found: !!quote && text.includes(flat(quote)) };
+  });
+  return items;
+}
+
+const CORE_START = [{ section: "Warm-up", q: "Tell me about your current role. Who do you work with, and on what?", hint: "Listen to their English and presence.", must: true }];
+const CORE_END = [
+  { section: "Practicalities", q: "Are you happy working US hours, and can you travel if needed?", must: true },
+  { section: "Practicalities", q: "What is your notice period and salary expectation?", hint: "Note it; don't quote a figure.", must: true },
+  { section: "Close", q: "Is there anything you can send us, such as samples or certification links?" },
+];
+function starter(jd) {
+  const c = obj(jd && jd.content);
+  const reqs = (Array.isArray(c.requirements) ? c.requirements : []).slice(0, 7);
+  return {
+    brief: cleanBrief({ summary: c.about || "", check: "" }),
+    questions: cleanQuestions(CORE_START.concat(
+      reqs.map((r, i) => ({ section: "Role", q: "Tell me about your experience with this: " + String(r).replace(/\.$/, "") + ".", hint: "Ask for a real example and what they did themselves.", must: i < 3 })),
+      CORE_END)),
+  };
+}
+
+const SELECT = `select s.*, t.name talent_name, l.company from screenings s
+  join talent t on t.id = s.talent_id left join leads l on l.id = s.lead_id`;
+
+function toJson(r, full) {
+  const questions = cleanQuestions(r.questions);
+  const suggestions = cleanSuggestions(r.suggestions, questions, r.transcript);
+  const out = {
+    id: r.id, talentId: r.talent_id, talentName: r.talent_name, leadId: r.lead_id, company: r.company || "", jdId: r.jd_id,
+    roleTitle: r.role_title, interviewer: r.interviewer, callDate: dateStr(r.call_date), callTime: r.call_time, status: r.status,
+    outcome: cleanOutcome(r.outcome), hasTranscript: !!r.transcript, suggestionCount: Object.keys(suggestions).length,
+    waitingForClaude: !!r.transcript && !(r.suggestions && r.suggestions.items) && r.status !== "reviewed",
+    asked: questions.filter((q) => obj(obj(r.answers)[q.id]).done).length, total: questions.length,
+    reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at ? r.reviewed_at.toISOString() : "", updatedAt: r.updated_at.toISOString(),
+  };
+  if (full) Object.assign(out, { brief: cleanBrief(r.brief), questions, answers: obj(r.answers), prepNotes: r.prep_notes, transcript: r.transcript, suggestions });
+  return out;
+}
+
+async function list(pool) {
+  const rows = (await pool.query(SELECT + " order by (s.status = 'reviewed'), s.call_date nulls last, s.created_at desc")).rows;
+  const roles = (await pool.query(`select j.id, j.lead_id, l.company, j.content->>'title' title from job_descriptions j
+    join leads l on l.id = j.lead_id where coalesce(j.content->>'title','') <> '' order by l.company, title`)).rows;
+  return { items: rows.map((r) => toJson(r, false)), roles: roles.map((x) => ({ jdId: x.id, leadId: x.lead_id, company: x.company, title: x.title })) };
+}
+async function row(pool, id) {
+  const r = await pool.query(SELECT + " where s.id = $1", [String(id)]);
+  if (!r.rowCount) throw fail(404, "That screening sheet no longer exists.");
+  return r.rows[0];
+}
+const get = async (pool, id) => toJson(await row(pool, id), true);
+
+async function create(pool, body, email) {
+  const t = await pool.query("select 1 from talent where id = $1", [String(body.talentId)]);
+  if (!t.rowCount) throw fail(404, "That candidate no longer exists.");
+  let jd = null;
+  if (body.jdId) jd = (await pool.query("select id, lead_id, content from job_descriptions where id = $1", [String(body.jdId)])).rows[0];
+  const title = str((jd && obj(jd.content).title) || body.roleTitle, 200).trim();
+  if (!title) throw fail(400, "Choose a role, or type its name.");
+  // The same role reuses the latest brief and questions, so edits carry over to the next candidate.
+  const prev = (await pool.query(
+    "select brief, questions from screenings where " + (jd ? "jd_id = $1" : "jd_id = '' and lower(role_title) = lower($1)") + " order by updated_at desc limit 1",
+    [jd ? jd.id : title])).rows[0];
+  const base = prev || starter(jd);
+  const date = isoDate(body.callDate);
+  const id = "scr" + crypto.randomBytes(9).toString("hex");
+  await pool.query(
+    `insert into screenings (id, talent_id, lead_id, jd_id, role_title, interviewer, call_date, call_time, status, brief, questions, created_by)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [id, String(body.talentId), jd ? jd.lead_id : "", jd ? jd.id : "", title, str(body.interviewer, 80).trim(), date, str(body.callTime, 20),
+      date ? "booked" : "prep", JSON.stringify(cleanBrief(base.brief)), JSON.stringify(cleanQuestions(base.questions)), str(email, 200)]);
+  return get(pool, id);
+}
+
+// Saves only what was sent. Answers and outcome merge key by key, so two people don't overwrite each other.
+async function update(pool, id, body) {
+  const cur = await row(pool, id);
+  const sets = [], vals = [String(id)];
+  const add = (sql, v) => { vals.push(v); sets.push(sql.replace("?", "$" + vals.length)); };
+  if ("interviewer" in body) add("interviewer = ?", str(body.interviewer, 80).trim());
+  if ("callDate" in body) add("call_date = ?", isoDate(body.callDate));
+  if ("callTime" in body) add("call_time = ?", str(body.callTime, 20));
+  if ("prepNotes" in body) add("prep_notes = ?", str(body.prepNotes, 8000));
+  if ("brief" in body) add("brief = brief || ?::jsonb", JSON.stringify(Object.fromEntries(Object.entries(obj(body.brief)).filter(([k]) => k === "summary" || k === "check").map(([k, v]) => [k, str(v, 3000)]))));
+  if ("questions" in body) add("questions = ?::jsonb", JSON.stringify(cleanQuestions(body.questions)));
+  if ("outcome" in body) add("outcome = outcome || ?::jsonb", JSON.stringify(cleanOutcome(body.outcome)));
+  let status = STATUSES.includes(body.status) && body.status !== "reviewed" ? body.status : null;
+  if ("transcript" in body) {
+    const text = str(body.transcript, 200000);
+    if (text !== cur.transcript) {
+      add("transcript = ?", text);
+      sets.push("suggestions = '{}'::jsonb"); // old suggestions belong to the old text
+      if (!status && text.trim() && (cur.status === "prep" || cur.status === "booked")) status = "done";
+    }
+  }
+  if (!status && isoDate(body.callDate) && cur.status === "prep") status = "booked";
+  if (status) add("status = ?", status);
+  const answers = Object.entries(obj(body.answers)).filter(([k]) => /^[a-zA-Z0-9_-]{1,40}$/.test(k)).slice(0, 40);
+  let expr = "answers";
+  answers.forEach(([k, a]) => {
+    const patch = {};
+    if ("done" in obj(a)) patch.done = a.done === true;
+    if ("note" in obj(a)) patch.note = str(a.note, 4000);
+    vals.push(k, JSON.stringify(patch));
+    const key = "$" + (vals.length - 1) + "::text", val = "$" + vals.length + "::jsonb";
+    expr = `jsonb_set(${expr}, array[${key}], coalesce(answers->${key}, '{}'::jsonb) || ${val})`;
+  });
+  if (answers.length) sets.push("answers = " + expr);
+  if (sets.length) await pool.query(`update screenings set ${sets.join(", ")}, updated_at = now() where id = $1`, vals);
+  return get(pool, id);
+}
+
+// Copies the chosen suggestions into the sheet and drops all the rest that were offered with them.
+async function apply(pool, id, keys) {
+  const s = await get(pool, id);
+  const body = { answers: {}, outcome: {} };
+  (Array.isArray(keys) ? keys : []).forEach((key) => {
+    const it = s.suggestions[key];
+    if (!it) return;
+    if (key.startsWith("outcome.")) body.outcome[key.slice(8)] = it.value;
+    else {
+      const old = obj(s.answers[key]).note || "";
+      body.answers[key] = { done: true, note: !old || old.includes(it.value) ? old || it.value : old + "\nFrom the transcript: " + it.value };
+    }
+  });
+  await update(pool, id, body);
+  await pool.query("update screenings set suggestions = '{\"items\":{}}'::jsonb where id = $1", [String(id)]);
+  return get(pool, id);
+}
+
+// Signs the sheet off and puts the facts on the candidate's profile and timeline (once).
+async function review(pool, id, email) {
+  const s = await get(pool, id);
+  if (!s.outcome.recommendation) throw fail(400, "Choose a recommendation first.");
+  const first = await pool.query("update screenings set status = 'reviewed', reviewed_at = now(), reviewed_by = $2, updated_at = now() where id = $1 and status <> 'reviewed' returning id", [String(id), str(email, 200)]);
+  if (!first.rowCount) return s;
+  const date = s.callDate || new Date().toISOString().slice(0, 10);
+  const facts = { callDate: date };
+  ["english", "usHours", "notice"].forEach((k) => { if (s.outcome[k]) facts[k] = s.outcome[k]; });
+  await pool.query("update talent set screening = screening || $2::jsonb, last_contacted = greatest(coalesce(last_contacted, $3::date), $3::date), updated_at = now() where id = $1", [s.talentId, JSON.stringify(facts), date]);
+  const lines = ["Screening call: " + s.roleTitle, "Recommendation: " + s.outcome.recommendation];
+  [["summary", "Summary"], ["gaps", "Gaps"], ["samples", "Samples asked for"], ["nextStep", "Next step"]].forEach(([k, label]) => { if (s.outcome[k]) lines.push(label + ": " + s.outcome[k]); });
+  await pool.query("insert into talent_activities (talent_id, type, direction, summary, activity_date, lead_id) values ($1,'Call','Outbound',$2,$3,$4)", [s.talentId, lines.join("\n"), date, s.leadId]);
+  return get(pool, id);
+}
+async function reopen(pool, id) {
+  await row(pool, id);
+  await pool.query("update screenings set status = 'done', reviewed_at = null, reviewed_by = '', updated_at = now() where id = $1", [String(id)]);
+  return get(pool, id);
+}
+async function remove(pool, id) { await pool.query("delete from screenings where id = $1", [String(id)]); return { ok: true }; }
+
+module.exports = { list, get, create, update, apply, review, reopen, remove };

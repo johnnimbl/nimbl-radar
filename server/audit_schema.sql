@@ -300,3 +300,29 @@ create table if not exists reply_suggestions (
 );
 create index if not exists reply_suggestions_lead_idx on reply_suggestions(lead_id, status);
 alter table reply_suggestions enable row level security;
+-- Screening sheets (server/screening.js): one per candidate per role.
+create table if not exists screenings (
+  id text primary key,
+  talent_id text not null references talent(id) on delete cascade,
+  lead_id text not null default '',
+  jd_id text not null default '',
+  role_title text not null default '',
+  interviewer text not null default '',
+  call_date date,
+  call_time text not null default '',
+  status text not null default 'prep' check (status in ('prep','booked','done','reviewed')),
+  brief jsonb not null default '{}'::jsonb,
+  questions jsonb not null default '[]'::jsonb,
+  answers jsonb not null default '{}'::jsonb,
+  prep_notes text not null default '',
+  transcript text not null default '',
+  suggestions jsonb not null default '{}'::jsonb,
+  outcome jsonb not null default '{}'::jsonb,
+  reviewed_at timestamptz,
+  reviewed_by text not null default '',
+  created_by text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists screenings_talent_idx on screenings(talent_id);
+alter table screenings enable row level security;
