@@ -2504,7 +2504,7 @@
     var filesHtml = (lf.length ? '<div class="file-list">' + lf.map(function (f) { return renderFileItem(l, f, true); }).join("") + '</div>' : '<p class="file-none">No files uploaded yet.</p>') +
       (readOnly ? "" : '<div class="file-actions">' + renderUploadButton(l, "", "Upload file") + '<span class="file-hint">PDF, images or Office files, up to 10 MB each</span></div>');
     return '<h4>Documents</h4>' + filesHtml + '<h5 class="doc-sub">Checklist (names only)</h5><div>' + docsHtml + '</div>' +
-      (readOnly ? "" : '<div class="add-note"><input type="text" id="doc-input-' + l.id + '" placeholder="Document name, e.g. SOW pertains to client" style="flex:1;border:1px solid var(--ink);background:var(--paper);color:var(--ink);border-radius:8px;padding:6px 9px;font-size:.8rem;font-family:inherit;"><button class="btn btn-sm" type="button" data-action="add-document" data-id="' + l.id + '">Add</button></div>');
+      (readOnly ? "" : '<div class="add-note"><input type="text" id="doc-input-' + l.id + '" placeholder="Document name, e.g. SOW pertains to client" style="flex:1;border:1px solid var(--edge);background:var(--paper);color:var(--ink);border-radius:8px;padding:6px 9px;font-size:.8rem;font-family:inherit;"><button class="btn btn-sm" type="button" data-action="add-document" data-id="' + l.id + '">Add</button></div>');
   }
 
   function renderContractorPanel(l, c) {
@@ -2556,7 +2556,7 @@
         '</div>' +
         '<h5>Contractor documents</h5>' +
         '<div>' + docsHtml + '</div>' +
-        (readOnly ? "" : '<div class="add-note"><input type="text" id="cdoc-input-' + l.id + '-' + c.id + '" placeholder="Document name, e.g. SOW pertains to contractor" style="flex:1;border:1px solid var(--ink);background:var(--surface);color:var(--ink);border-radius:8px;padding:6px 9px;font-size:.8rem;font-family:inherit;"><button class="btn btn-sm" type="button" data-action="add-candidate-document" data-id="' + l.id + '" data-cid="' + c.id + '">Add</button></div>') +
+        (readOnly ? "" : '<div class="add-note"><input type="text" id="cdoc-input-' + l.id + '-' + c.id + '" placeholder="Document name, e.g. SOW pertains to contractor" style="flex:1;border:1px solid var(--edge);background:var(--surface);color:var(--ink);border-radius:8px;padding:6px 9px;font-size:.8rem;font-family:inherit;"><button class="btn btn-sm" type="button" data-action="add-candidate-document" data-id="' + l.id + '" data-cid="' + c.id + '">Add</button></div>') +
       '</div>';
   }
 
@@ -4876,7 +4876,8 @@
     var html = '' +
       '<div class="topbar">' +
         '<div class="brand">' +
-          '<img class="brand-logo" src="/img/nimbl-logo.png" alt="nimbl.ai" width="901" height="214">' +
+          '<img class="brand-logo brand-logo-light" src="/img/nimbl-logo.png" alt="nimbl.ai" width="901" height="214">' +
+          '<img class="brand-logo brand-logo-dark" src="/img/nimbl-logo-dark.png" alt="nimbl.ai" width="901" height="214">' +
           '<div><h1>Radar</h1><div class="tag">Nearshore LATAM staffing · lead CRM</div></div>' +
         '</div>' +
         '<div class="topbar-right">' +
@@ -4887,6 +4888,7 @@
               '<button class="btn-link" type="button" data-action="logout">Log out</button>' +
             '</div>' : '') +
           '<div class="scan-meta" title="A scan for new roles runs automatically every day">Last scanned<br><span class="mono">' + fmtDate(state.lastScanned) + '</span></div>' +
+          '<button class="theme-switch" type="button" role="switch" aria-checked="' + window.RadarTheme.isDark() + '" data-action="theme-toggle"><span>Dark mode</span><span class="theme-track" aria-hidden="true"><span class="theme-knob"></span></span></button>' +
           '<button class="btn" type="button" data-action="refresh-scan" title="Load the newest leads from the daily scan">↻ Refresh</button>' +
           '<button class="btn bk-btn" type="button" data-action="backup-toggle" aria-expanded="' + backupOpen + '" title="Backups and the Chrome extension"><span class="bk-dot ' + (backupHealthy() ? 'ok' : 'warn') + '" aria-hidden="true" title="' + (backupHealthy() ? 'Backups are up to date' : 'Backups need attention') + '"></span>Settings</button>' +
           (readOnly ? "" : '<button class="btn btn-primary" type="button" data-action="open-add">+ Add lead</button>') +
@@ -5652,6 +5654,7 @@
       return;
     }
     if (action === "talent-act-pin") { talentApi("PUT", "/api/talent-activities/" + encodeURIComponent(t.getAttribute("data-aid")), { pinned: t.getAttribute("data-on") === "1" }); return; }
+    if (action === "theme-toggle") { window.RadarTheme.toggle(); return; }
     if (action === "talent-page") { talentNav(t.getAttribute("data-page")); return; }
     if (action === "talent-log") {
       var lt = findTalent(t.getAttribute("data-tid"));
