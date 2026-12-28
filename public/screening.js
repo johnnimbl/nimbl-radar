@@ -329,6 +329,7 @@ window.RadarScreening = function (ctx) {
   return {
     active: function () { return !!route(); },
     render: function () { var r = route(); return r.page === "list" ? renderList() : renderSheet(r.id); },
-    profilePanel: profilePanel
+    profilePanel: profilePanel,
+    forget: function () { data = null; sheets = {}; } // after a candidate is deleted
   };
 };

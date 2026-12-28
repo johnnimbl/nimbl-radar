@@ -1401,6 +1401,61 @@
     '</div>';
   }
 
+  // ---- Privacy: told they're in Radar, and when to delete them (server/talent.js) ----
+  var INFORMED_HOW = ["LinkedIn message", "Email", "On a call", "They applied"];
+  // GDPR: people Nimbl found itself must be told within a month at the latest.
+  function privacyIssues(t) {
+    var out = [], today = todayStr();
+    if (!t.informedOn) {
+      var by = addDays(t.createdAt, 30);
+      out.push(today > by ? { level: "late", text: "Not told yet, was due " + fmtDate(by) } : { level: "soon", text: "Tell them by " + fmtDate(by) });
+    }
+    if (!t.keepUntil) out.push({ level: "soon", text: "No delete-by date" });
+    else if (t.keepUntil <= today) out.push({ level: "late", text: "Delete-by date passed on " + fmtDate(t.keepUntil) });
+    return out;
+  }
+  function renderPrivacyDue(items) {
+    var rows = items.map(function (t) { return { t: t, p: privacyIssues(t) }; }).filter(function (x) { return x.p.length; })
+      .sort(function (a, b) { return (a.p[0].level === "late" ? 0 : 1) - (b.p[0].level === "late" ? 0 : 1); });
+    if (!rows.length) return '';
+    return '<section class="panel tp-panel pv-due"><h3>Privacy to do · ' + rows.length + '</h3>' + rows.map(function (x) {
+      return '<div class="th-row"><div class="th-main">' + nameBtn(x.t) + '</div><div class="th-side">' +
+        x.p.map(function (i) { return '<span class="pv-tag' + (i.level === "late" ? ' pv-late' : '') + '">' + escapeHtml(i.text) + '</span>'; }).join("") + '</div></div>';
+    }).join("") + '</section>';
+  }
+  function renderTalentPrivacy(t) {
+    var d = readOnly ? " disabled" : "", issues = privacyIssues(t);
+    return '<section class="panel tp-panel"><h3>Privacy</h3><div class="sc-grid">' +
+        '<label class="sc-f"><span>Told we hold their details</span><input type="date" data-action="talent-text" data-tid="' + escapeHtml(t.id) + '" data-key="informedOn" value="' + escapeHtml(t.informedOn || "") + '"' + d + '></label>' +
+        '<label class="sc-f"><span>How</span><select class="mini" data-action="talent-text" data-tid="' + escapeHtml(t.id) + '" data-key="informedHow"' + d + '><option value="">Choose…</option>' +
+          INFORMED_HOW.map(function (h) { return '<option' + (t.informedHow === h ? ' selected' : '') + '>' + h + '</option>'; }).join("") + '</select></label>' +
+        '<label class="sc-f"><span>Delete by</span><input type="date" data-action="talent-text" data-tid="' + escapeHtml(t.id) + '" data-key="keepUntil" value="' + escapeHtml(t.keepUntil || "") + '"' + d + '></label>' +
+      '</div>' +
+      issues.map(function (i) { return '<span class="pv-tag' + (i.level === "late" ? ' pv-late' : '') + '">' + escapeHtml(i.text) + '</span>'; }).join("") +
+      '<p class="th-sub pv-help">Radar reminds you but never deletes anyone by itself. They can ask to see everything here, notes included.</p>' +
+      (readOnly ? '' : '<button type="button" class="btn btn-sm pv-del" data-action="talent-erase" data-tid="' + escapeHtml(t.id) + '">Delete this candidate</button>') +
+    '</section>';
+  }
+  function eraseTalent(t) {
+    if (!window.confirm("Delete " + (t.name || "this candidate") + " and everything Radar holds about them?\n\nThis removes their profile, files, notes, call sheets, matches and client pipeline entries. It can't be undone.")) return;
+    talentBusy++;
+    fetch("/api/talent/" + encodeURIComponent(t.id), { method: "DELETE" })
+      .then(function (res) {
+        if (res.status === 401) { window.location.href = "/auth/login"; return null; }
+        return res.json().then(function (j) { if (!res.ok) throw new Error(j.error || ("HTTP " + res.status)); return j; });
+      })
+      .then(function (j) {
+        if (!j) return;
+        talent = talent.filter(function (x) { return x.id !== t.id; });
+        screenings.forget();
+        talentNav("home");
+        if (j.leadIds.length) refreshData(true);
+        toast("Deleted. Backups in Google Drive still hold older copies.");
+      })
+      .catch(function (err) { toast(err.message); })
+      .finally(function () { talentBusy--; render(); });
+  }
+
   function renderTalentHome(items) {
     var funnel = '<div class="tf-funnel">' + TALENT_STAGES.map(function (s) {
       var n = items.filter(function (t) { return t.stage === s; }).length;
@@ -1463,7 +1518,7 @@
         '<section class="th-panel"><h3>Hotlist <span class="mono th-count">' + hot.length + '</span></h3>' + hotHtml + '</section>' +
         '<section class="th-panel"><h3>Best open matches</h3>' + bestHtml + '</section>' +
         '<section class="th-panel"><h3>Recent activity</h3>' + recentHtml + '</section>' +
-      '</div>';
+      '</div>' + renderPrivacyDue(items);
   }
 
   function renderTalentBoard(items) {
@@ -1959,7 +2014,7 @@
       renderTalentPins(t) +
       '<div class="tp-grid">' +
         '<div class="tp-col">' + renderTalentTimeline(t) + renderTalentMatches(t) + '</div>' +
-        '<div class="tp-col">' + screenings.profilePanel(t) + renderScreening(t) + renderTalentDocs(t) +
+        '<div class="tp-col">' + screenings.profilePanel(t) + renderScreening(t) + renderTalentPrivacy(t) + renderTalentDocs(t) +
           '<section class="panel tp-panel"><h3>Skills and certifications</h3>' +
             (t.skills.length || t.certifications.length ? '<div class="tal-skills">' + t.skills.map(function (s) { return '<span class="tal-skill">' + escapeHtml(s) + '</span>'; }).join("") +
               t.certifications.map(function (s) { return '<span class="tal-skill tal-cert" title="Certification">' + escapeHtml(s) + '</span>'; }).join("") + '</div>' : '<div class="act-empty">None recorded.</div>') +
@@ -5645,6 +5700,7 @@
       return;
     }
     if (action === "talent-act-del") { talentApi("DELETE", "/api/talent-activities/" + encodeURIComponent(t.getAttribute("data-aid"))); return; }
+    if (action === "talent-erase") { var et = findTalent(t.getAttribute("data-tid")); if (et) eraseTalent(et); return; }
     if (action === "talent-file-del") {
       var tfn = t.closest(".file-item");
       if (!window.confirm("Delete " + (tfn ? tfn.querySelector(".file-name").textContent : "this file") + "? This can't be undone.")) return;

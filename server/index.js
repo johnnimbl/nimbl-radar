@@ -519,6 +519,13 @@ app.put("/api/talent/:id", ensureAuthenticated, async (req, res) => {
     res.json(t);
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to save the candidate." }); }
 });
+app.delete("/api/talent/:id", ensureAuthenticated, async (req, res) => {
+  try {
+    const out = await talent.eraseTalent(actorPool(pool, emailOf(req)), req.params.id);
+    if (!out.ok) return res.status(out.status).json({ error: out.error });
+    res.json(out);
+  } catch (err) { console.error(err); res.status(500).json({ error: "Failed to delete the candidate. Nothing was removed." }); }
+});
 app.post("/api/talent-matches/:id/:how(suggested|added|dismissed)", ensureAuthenticated, async (req, res) => {
   try {
     const t = await talent.setMatch(actorPool(pool, emailOf(req)), req.params.id, req.params.how, (req.body || {}).candidateId || "");

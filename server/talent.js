@@ -12,6 +12,7 @@ const ACTIVITY_TYPES = ["Call", "LinkedIn message", "Email", "WhatsApp", "Note",
 const FILE_KINDS = ["CV", "LinkedIn PDF", "Call notes", "Other"];
 // John's screening call, kept to known keys.
 const SCREENING_KEYS = { callDate: 10, english: 40, usHours: 40, notice: 120, certsVerified: 40, interest: 40, rating: 1, strengths: 2000, concerns: 2000 };
+const INFORMED_HOW = ["LinkedIn message", "Email", "On a call", "They applied"];
 const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null);
 const dateStr = (d) => (d ? (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10)) : "");
 
@@ -75,6 +76,7 @@ function toJson(r, matches, acts, fl) {
     skills: r.skills || [], certifications: r.certifications || [], english: r.english, rate: r.rate,
     availability: r.availability, vetted: !!r.vetted, okToShare: !!r.ok_to_share, status: r.status,
     stage: STAGES.includes(r.stage) ? r.stage : "Sourced", lastContacted: dateStr(r.last_contacted), nextCheckIn: dateStr(r.next_check_in),
+    informedOn: dateStr(r.informed_on), informedHow: r.informed_how || "", keepUntil: dateStr(r.keep_until),
     screening: cleanScreening(r.screening), hasSourceText: !!(r.source_text && r.source_text.length), activities: (acts || []).map(activityJson), files: (fl || []).map(fileJson),
     summary: r.summary, profile: cleanProfile(r.profile), notes: r.notes, source: r.source, addedBy: r.added_by || "",
     createdAt: r.created_at.toISOString().slice(0, 10), updatedAt: r.updated_at.toISOString(),
@@ -124,6 +126,9 @@ async function updateTalent(pool, id, body) {
   }
   if ("nextCheckIn" in body) add("next_check_in", isoDate(body.nextCheckIn));
   if ("lastContacted" in body) add("last_contacted", isoDate(body.lastContacted));
+  if ("informedOn" in body) add("informed_on", isoDate(body.informedOn));
+  if ("informedHow" in body && (body.informedHow === "" || INFORMED_HOW.includes(body.informedHow))) add("informed_how", body.informedHow);
+  if ("keepUntil" in body) add("keep_until", isoDate(body.keepUntil));
   if ("screening" in body) add("screening", JSON.stringify(cleanScreening(body.screening)));
   if ("skills" in body) add("skills", list(body.skills));
   if ("profile" in body) add("profile", JSON.stringify(cleanProfile(body.profile)));
@@ -132,6 +137,39 @@ async function updateTalent(pool, id, body) {
     await pool.query(`update talent set ${sets.join(", ")}, updated_at = now() where id = $${vals.length}`, vals);
   }
   return getTalent(pool, id);
+}
+
+// Deletes a person everywhere Radar holds them: profile, timeline, files, matches and screening sheets
+// (by cascade), unsent and used outreach drafts about them, their entries in client pipelines, and their
+// name in the change history. Someone who was placed is refused: contract and payment records may have to
+// be kept by law, so that needs a person to decide. Returns { ok, leadIds } or { status, error }.
+async function eraseTalent(pool, id) {
+  id = String(id);
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    const t = (await c.query("select id, name, stage from talent where id = $1 for update", [id])).rows[0];
+    if (!t) { await c.query("ROLLBACK"); return { status: 404, error: "That candidate no longer exists." }; }
+    const rows = (await c.query("select id, lead_id, name, stage from candidates where id in (select candidate_id from talent_matches where talent_id = $1 and candidate_id <> '')", [id])).rows;
+    if (t.stage === "Placed" || rows.some((r) => r.stage === "Placed")) {
+      await c.query("ROLLBACK");
+      return { status: 409, error: "This person has been placed, so contract and payment records may need to be kept by law. Check that first, then change their stage to delete them." };
+    }
+    const leadIds = [...new Set(rows.map((r) => r.lead_id))];
+    await c.query("delete from agent_drafts where kind = 'talent' and meta->>'talentId' = $1", [id]);
+    await c.query("delete from candidates where id = any($1)", [rows.map((r) => r.id)]);
+    for (const name of new Set(rows.map((r) => r.name).concat(t.name))) {
+      if (name && leadIds.length) await c.query("update audit_log set detail = replace(detail, $1, '(deleted candidate)') where lead_id = any($2) and action = 'candidate' and position($1 in detail) > 0", [name, leadIds]);
+    }
+    await c.query("delete from talent where id = $1", [id]);
+    // Proof that it was done and by whom, without saying who the person was.
+    await c.query("insert into audit_log (lead_id, actor, action, detail) values (null, radar_actor(), 'erased', 'Deleted a candidate and everything held about them')");
+    await c.query("COMMIT");
+    return { ok: true, leadIds };
+  } catch (err) {
+    await c.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally { c.release(); }
 }
 
 // how: "suggested" | "added" | "dismissed"; candidateId is the pipeline row made when added.
@@ -244,5 +282,5 @@ async function deleteTalentFile(pool, fileId) {
 
 module.exports = {
   listTalent, getTalent, updateTalent, setMatch, cleanProfile, addActivity, deleteActivity, pinActivity, createTalent, findByLinkedin, linkedinSlug,
-  saveTalentFile, getTalentFile, deleteTalentFile, STATUSES, STAGES, ACTIVITY_TYPES, FILE_KINDS,
+  saveTalentFile, getTalentFile, deleteTalentFile, eraseTalent, INFORMED_HOW, STATUSES, STAGES, ACTIVITY_TYPES, FILE_KINDS,
 };

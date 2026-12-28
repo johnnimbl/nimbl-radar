@@ -23,3 +23,8 @@ Radar has no AI of its own. Claude does this on the database.
 Claude may rewrite `brief` ({summary, check, terms: [{term, meaning}]}) and `questions`
 ([{id, section, q, hint, must}]) in plain English from the job description. Keep existing ids.
 The next sheet for the same role copies them.
+
+## Privacy (server/talent.js, `tests/privacy.test.js`)
+- Each candidate has `informed_on`, `informed_how` and `keep_until` (12 months by default). Talent > Home lists who still needs telling and whose date has passed. Radar never deletes anyone by itself.
+- "Delete this candidate" removes the person everywhere in the database. Google Drive backups made earlier still hold a copy.
+- Someone marked Placed can't be deleted until a person has checked what must be kept by law.

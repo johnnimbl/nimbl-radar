@@ -326,3 +326,10 @@ create table if not exists screenings (
 );
 create index if not exists screenings_talent_idx on screenings(talent_id);
 alter table screenings enable row level security;
+
+-- Privacy: when the person was told Nimbl holds their details, how, and when to delete the record.
+-- New candidates get 12 months; people added before this have no date until someone sets one.
+alter table talent add column if not exists informed_on date;
+alter table talent add column if not exists informed_how text not null default '';
+alter table talent add column if not exists keep_until date;
+alter table talent alter column keep_until set default ((current_date + interval '12 months')::date);

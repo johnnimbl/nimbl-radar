@@ -128,4 +128,14 @@ test("notes, won-by, stickies, candidates and the extension API", { skip: !DB &&
     assert.strictEqual(look.data.talent.id, made.data.id);
     assert.strictEqual((await call("POST", "/api/ext/talent", { name: "Sam Ext", linkedin: li }, auth)).status, 409);
   });
+  await t.test("an older tab can't bring back a deleted candidate", async () => {
+    const made = (await call("POST", "/api/talent", { name: "Gone " + id })).data;
+    await save((l) => { l.candidates.push({ id: id + "-gone", name: "Gone " + id, stage: "Identified", notes: [], documents: [] }); });
+    await pool.query("insert into talent_matches (id, talent_id, lead_id, status, candidate_id) values ($1,$2,$3,'added',$4)", [id + "-gm", made.id, id, id + "-gone"]);
+    const old = await state();
+    assert.strictEqual((await call("DELETE", "/api/talent/" + made.id)).status, 200);
+    old.leads.find((l) => l.id === id).priority = "Low";
+    await call("PUT", "/api/state", old);
+    assert.ok(!(await lead()).candidates.some((c) => c.id === id + "-gone"));
+  });
 });
