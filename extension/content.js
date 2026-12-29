@@ -34,7 +34,7 @@
     talent: null,          // their record in Radar's Talent tab, if they are a candidate
     edits: {},             // draft id -> edited text
     lastInserted: null,    // {contactId, text, touch}
-    replyOpen: false, replyText: "", flash: null, busy: false,
+    replyOpen: false, replyText: "", flash: null, busy: false, savingTalent: false,
     view: "person",        // "person" (the profile or conversation) or "home" (the dashboard)
     otherOpen: false,      // panel open on other LinkedIn pages (feed, search…): closed until you open it
     home: null, homeLoading: false, homeError: "", homeAt: 0,
@@ -342,11 +342,18 @@
       (onPerson ? tab("person", '<span class="who">' + esc(who) + "</span>", S.view === "person") : "") + tab("home", home, homeView) + "</div>";
   }
 
-  function renderTalentLine() {
+  // Right under the name on every profile, whether or not they're also a client contact: "Add to
+  // Talent", or where they stand once they're in. Conversations only show the second one, because
+  // the headline and profile text come from the profile page.
+  function renderTalent() {
     const t = S.talent;
-    if (!t) return "";
+    if (!t) {
+      if (S.page.type !== "profile") return "";
+      return '<button type="button" class="btn btn-primary btn-full" data-act="add-talent"' + (S.busy ? " disabled" : "") + ">" + (S.savingTalent ? "Adding…" : "+ Add to Talent") + "</button>";
+    }
     const link = S.radarUrl ? S.radarUrl + "/#talent/" + encodeURIComponent(t.id) : "";
-    return '<div class="row sub">In Talent: ' + esc(t.stage) + (link ? ' · <a href="' + esc(link) + '" target="_blank" rel="noopener">Open</a>' : "") + "</div>";
+    return '<div class="talent-in"><span><strong>✓ In Talent</strong>' + (t.stage ? " · " + esc(t.stage) : "") + "</span>" +
+      (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">Open in Radar ↗</a>' : "") + "</div>";
   }
 
   function renderContact(c) {
@@ -357,7 +364,7 @@
     let h = '<div class="sec"><div class="row"><span class="name">' + esc(c.name) + '</span><span class="chip ' + stageCls + '">' + esc(c.stage) + "</span></div>" +
       (c.title || c.location ? '<div class="sub">' + esc([c.title, c.location].filter(Boolean).join(" · ")) + "</div>" : "") +
       '<div class="row sub">' + esc(lead.company || "") + (radarLink ? ' · <a href="' + esc(radarLink) + '" target="_blank" rel="noopener">Open in Radar ↗</a>' : "") + "</div>" +
-      '<div class="sub">Touch ' + (c.step || 0) + " of 5" + (c.nextFollowUp ? " · " + esc(followLabel(c.nextFollowUp)) : "") + "</div>" + renderTalentLine() + "</div>";
+      '<div class="sub">Touch ' + (c.step || 0) + " of 5" + (c.nextFollowUp ? " · " + esc(followLabel(c.nextFollowUp)) : "") + "</div>" + renderTalent() + "</div>";
     if (c.agentFound) {
       h += '<div class="warnbox"><strong>Found by the agent.</strong><span>Check that the title on this profile still matches before you reach out.</span>' +
         '<div class="row"><button type="button" class="btn" data-act="checked">Title looks right</button></div></div>';
@@ -466,12 +473,12 @@
 
   function renderAdd(p) {
     const list = S.searchResults || S.companies;
-    let h = '<div class="sec"><div class="row"><span class="name">' + esc(p.name || "This person") + '</span><span class="chip warn">Not in Radar</span></div>' + renderTalentLine() + "</div>";
+    let h = '<div class="sec"><div class="row"><span class="name">' + esc(p.name || "This person") + '</span>' + (S.talent ? "" : '<span class="chip warn">Not in Radar</span>') + "</div>" + renderTalent() + "</div>";
     if (S.page.type === "messaging" && !p.slug) return h + '<p class="note">Open their profile to add them to Radar.</p>';
     h += '<div class="sec"><label for="rp-name">Name<input type="text" id="rp-name" value="' + esc(p.name) + '"></label>' +
       '<label for="rp-title">Title<input type="text" id="rp-title" value="' + esc(p.title) + '"></label>' +
       '<label for="rp-loc">Location<input type="text" id="rp-loc" value="' + esc(p.location) + '"></label></div>';
-    h += '<div class="sec"><h3>Company in Radar</h3>' +
+    h += '<div class="sec"><h3>Or save as a client contact</h3>' +
       '<input type="search" id="rp-search" aria-label="Search companies in Radar" placeholder="Search companies…" value="' + esc(S.search || "") + '">';
     if (list && list.length) {
       h += list.map((l) => '<button type="button" class="pick" data-act="pick" data-id="' + esc(l.id) + '" aria-pressed="' + (S.chosenLead && S.chosenLead.id === l.id) + '">' +
@@ -479,8 +486,7 @@
     } else {
       h += '<p class="note">' + (p.company && !S.searchResults ? "No company called “" + esc(p.company) + "” in Radar. Search above, or add the company in Radar first." : "Search for the company above.") + "</p>";
     }
-    h += '</div><div class="row"><button type="button" class="btn btn-primary" data-act="save-contact"' + (S.chosenLead ? "" : " disabled") + ">Save to Radar" + (S.chosenLead ? " · " + esc(S.chosenLead.company) : "") + "</button>" +
-      (S.page.type === "profile" && !S.talent ? '<button type="button" class="btn" data-act="save-candidate">Save as candidate</button>' : "") + "</div>";
+    h += '</div><div class="row"><button type="button" class="btn btn-primary" data-act="save-contact"' + (S.chosenLead ? "" : " disabled") + ">Save to Radar" + (S.chosenLead ? " · " + esc(S.chosenLead.company) : "") + "</button></div>";
     return h;
   }
 
@@ -586,19 +592,20 @@
       render();
       return;
     }
-    if (act === "save-candidate") {
+    if (act === "add-talent") {
       if (S.busy || !S.person) return;
-      const v = (k) => ((root.getElementById("rp-" + k) || {}).value || "").trim();
       const person = S.person;
-      const form = { name: v("name"), title: v("title"), location: v("loc") };
-      Object.assign(person, form); // keep what was typed if the panel redraws
-      S.busy = true;
+      // The boxes are only there for someone who isn't a contact yet; otherwise use what the page says.
+      ["name", "title", "loc"].forEach((k) => { const el = root.getElementById("rp-" + k); if (el) person[k === "loc" ? "location" : k] = el.value.trim(); });
       const seq = loadSeq;
-      const r = await api("POST", "/talent", { name: form.name, headline: form.title, location: form.location, linkedin: person.linkedin, profileText: profileText() });
-      S.busy = false;
-      if (seq !== loadSeq) return; // moved to another profile meanwhile
-      if (r && r.ok) { S.talent = { id: r.data.id, stage: r.data.stage }; flash("Saved to Talent in Radar.", true); }
-      else flash((r && r.error) || "Couldn't save.", false);
+      const body = { name: person.name, headline: person.title, location: person.location, linkedin: person.linkedin, profileText: profileText() };
+      S.busy = true; S.savingTalent = true; render();
+      const r = await api("POST", "/talent", body).catch(() => null);
+      S.busy = false; S.savingTalent = false;
+      if (seq !== loadSeq) { render(); return; } // moved to another profile meanwhile
+      if (r && r.ok) { S.talent = { id: r.data.id, stage: r.data.stage }; flash((person.name || "They").split(" ")[0] + " is in Talent now.", true); }
+      else if (r && r.status === 409) refresh(); // a colleague added them first: show where they stand
+      else flash((r && r.error) || "Couldn't add them. Try again.", false);
       return;
     }
     if (act === "save-contact") {
