@@ -17,6 +17,9 @@ test("tags for people and roles", () => {
   assert.ok(p("Senior engineer | React, Python & Go", "").includes("Golang"));
   assert.ok(!p("MuleSoft Solutions Architect", "mulesoft ".repeat(9)).includes("Mulesoft Developer"));
   assert.deepStrictEqual(T.forRole({ title: "Salesforce Solution Architect (CPQ / Revenue Cloud)", roleType: "Salesforce Consultant", skills: "" }), ["Salesforce SA", "CPQ"]);
+  assert.ok(p("Salesforce Senior Administrator | Salesforce Certified", "").includes("Salesforce Admin") && !p("Marketing Cloud Administrator", "").includes("Salesforce Admin"));
+  assert.deepStrictEqual(T.forRole({ title: "Lead Data Engineer (Databricks)", roleType: "Data Engineer (Databricks)", skills: "" }), ["Data Engineer", "Databricks"]);
+  assert.deepStrictEqual(T.forRole({ title: "Solutions Engineer", roleType: "Forward Deployed Engineer", skills: "Python" }), ["Python", "Forward Deployed Engineer"]);
   assert.deepStrictEqual(T.withEdits(["CPQ", "LWC"], { add: ["Java", "Made up"], del: ["CPQ"] }), ["Java", "LWC"]);
   const c = T.certsFor({ headline: "", certifications: ["Marketing Cloud Next Consultant (Dec 2026)"], text: "Salesforce Certified Platform\nDeveloper I. Salesforce Certified Data 360 Consultant. Worked as a system administrator and Sales Cloud Consultant." });
   assert.deepStrictEqual(c, ["Marketing Cloud Next Consultant", "Platform Developer I", "Data Cloud Consultant"], "a job title isn't a certificate");

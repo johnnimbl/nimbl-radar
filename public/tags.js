@@ -18,7 +18,8 @@
     ["Mulesoft Developer", /mulesoft (developer|engineer|consultant)|\bmulesoft\b(?![^|.;]{0,30}architect)/, 4], ["Mulesoft Architect", /mulesoft[^|.;]{0,30}architect/, 1],
     ["Salesforce Consultant / BA", /\bconsult(ant|ora?)\b|business (systems )?analyst|functional analyst|analista funcional|product owner/, "sf"], ["Snowflake", /\bsnowflake\b/, 3], ["CDP", /data cloud|data 360|\bcdp\b|customer data platform/, 3], ["CRM Analytics", /crm analytics|einstein analytics|tableau crm/, 2],
     ["Magento", /\bmagento\b/, 2], ["Project Manager", /project manager|delivery manager|delivery lead|scrum master|\bpmo\b|gerente de projeto|gestora? de proyecto/, "job"], [".NET", /(^|[^a-z])\.net\b|\bc#|\basp\.net/, 3], ["MS Dynamics", /dynamics (365|crm|ax|nav)|(ms|microsoft) dynamics/, 2],
-    ["Adobe Experience Manager", /adobe experience manager|\baem\b/, 2], ["Oracle Cloud", /oracle (fusion )?cloud|oracle fusion/, 2], ["BOOMI", /\bboomi\b/, 2], ["Sales Operations Manager", /(sales|revenue) op(eration)?s (manager|lead|director|head)|\brevops\b/, "job"], ["Agent Force", /\bagent ?force\b|\bagentblazer\b/, 3], ["Thoughtspot", /thoughtspot/, 1]
+    ["Adobe Experience Manager", /adobe experience manager|\baem\b/, 2], ["Oracle Cloud", /oracle (fusion )?cloud|oracle fusion/, 2], ["BOOMI", /\bboomi\b/, 2], ["Sales Operations Manager", /(sales|revenue) op(eration)?s (manager|lead|director|head)|\brevops\b/, "job"], ["Agent Force", /\bagent ?force\b|\bagentblazer\b/, 3], ["Thoughtspot", /thoughtspot/, 1],
+    ["Databricks", /\bdatabricks\b/, 3], ["Forward Deployed Engineer", /forward[- ]deployed|\bfde\b/, "job"], ["Salesforce Admin", /(?<!cloud )(?<!certified platform )(?<!certified )\badmin(istrator|istradora?)?\b/, "sf"]
   ];
   var TAGS = RULES.map(function (r) { return r[0]; }), RULE = {};
   RULES.forEach(function (r) { RULE[r[0]] = r; });
@@ -48,6 +49,7 @@
     return RULES.map(function (x, i) {
       var on = typeof x[2] === "number" ? x[1].test(all) : (x[2] === "job" || sf) && x[1].test(jobs);
       if (x[0] === "Data Engineer" && /data engineer|databricks/.test(type)) on = true;
+      if (x[0] === "Forward Deployed Engineer" && /forward deployed/.test(type)) on = true;
       if (x[0] === "Mulesoft Developer") on = on && /mulesoft/.test(title);
       return on ? { tag: x[0], w: x[1].test(title) ? 1 : 0, i: i } : null;
     }).filter(Boolean).sort(function (a, b) { return b.w - a.w || a.i - b.i; }).map(function (x) { return x.tag; });
