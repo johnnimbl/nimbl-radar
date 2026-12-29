@@ -143,7 +143,8 @@
     const h = new Date().getHours(), fn = ctx.me && ctx.me.name ? first(ctx.me.name) : "";
     const cols = ctx.mode === "talent" ? talentHome(d, ctx) : clientsHome(d, ctx);
     return '<div class="hello"><h1>Good ' + (h < 12 ? "morning" : h < 19 ? "afternoon" : "evening") + (fn ? ", " + esc(fn.charAt(0).toUpperCase() + fn.slice(1)) : "") + "</h1><p>" +
-      new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" }) + "</p></div>" + searchBox(ctx.search || "") +
+      new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" }) + "</p></div>" + (ctx.wide ? "" : searchBox(ctx.search || "")) + // expanded: search is in the header
+
       '<div class="' + (ctx.wide ? "cols" : "stack") + '"><div class="stack">' + cols[0] + '</div><div class="stack">' + cols[1] + "</div></div>";
   }
 
@@ -203,6 +204,6 @@
     "</div>";
   }
 
-  const api = { render, modeSwitch, hits, fmtDay, renderProfile, chip, avatar, fixAvatars, first };
+  const api = { render, modeSwitch, searchBox, hits, fmtDay, renderProfile, chip, avatar, fixAvatars, first };
   if (typeof window !== "undefined") window.RadarHome = api;
 })();

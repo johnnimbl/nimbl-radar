@@ -280,7 +280,7 @@
     const pg = S.page;
     S.contact = null; S.talent = null; S.companies = []; S.chosenLead = null; S.searchResults = null; S.search = ""; S.replyOpen = false;
     S.roles = null; S.allRoles = false; S.allMessages = false; S.thread = null; S.logOpen = false; S.logText = ""; S.mode = S.lastMode;
-    S.error = ""; S.needsKey = false; S.flash = null; S.person = null;
+    S.error = ""; S.needsKey = false; S.flash = null; S.person = null; S.query = "";
     if (!pg) { render(); return; }
     if (pg.type === "other") { S.view = "home"; render(); if (S.otherOpen) loadHome(); return; }
     S.view = "person";
@@ -433,11 +433,13 @@
     wrap.innerHTML =
       '<section class="panel' + (S.wide ? " wide" : "") + '" aria-label="Nimbl Radar">' +
         '<div class="top"><div class="head"><img class="logo" src="' + chrome.runtime.getURL("icons/logo.png") + '" alt="nimbl.ai"><strong>Radar</strong>' +
+          // Expanded: the switch and search share the first row with the logo and buttons.
+          (S.wide ? window.RadarHome.modeSwitch(S.mode) + window.RadarHome.searchBox(S.query) : "") +
           (S.me ? window.RadarHome.chip(S.me, {}, profView) : "") +
           '<button type="button" class="btn wide-btn" data-act="wide" title="' + (S.wide ? "Back to the narrow panel" : "Show more on the screen") + '" aria-pressed="' + !!S.wide + '">' + (S.wide ? "Shrink" : "Expand") + "</button>" +
           '<button type="button" class="icon-btn" data-act="retry" title="Refresh" aria-label="Refresh">↻</button>' +
           '<button type="button" class="icon-btn" data-act="close" title="Hide panel" aria-label="Hide panel">–</button></div>' +
-          window.RadarHome.modeSwitch(S.mode) + renderSwitch(onPerson, homeView) + "</div>" +
+          (S.wide ? "" : window.RadarHome.modeSwitch(S.mode)) + renderSwitch(onPerson, homeView) + "</div>" +
         '<div class="body">' + body + "</div>" +
       "</section>";
     window.RadarHome.fixAvatars(wrap);
@@ -645,6 +647,8 @@
   }
 
   root.addEventListener("click", async (e) => {
+    const hits = root.getElementById("gs-list");
+    if (hits && !e.target.closest(".gs")) hits.hidden = true;
     const b = e.target.closest("[data-act]");
     if (!b) return;
     const act = b.getAttribute("data-act");

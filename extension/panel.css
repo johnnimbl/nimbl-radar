@@ -78,7 +78,16 @@ label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; font
 
 /* Wider "client card" view: two columns side by side */
 .panel.wide { width: min(980px, 100vw); }
-.wide .mode:not(.mode-sm) { max-width: 500px; }
+/* Expanded header: everything on one row, tabs underneath. */
+.wide .head { gap: 8px; padding: 12px 10px 8px 16px; }
+.wide .head strong { flex: none; margin-right: 8px; }
+.wide .head .mode { margin: 0; flex: 0 0 230px; }
+.wide .head .mode button { min-height: 28px; }
+.wide .head .gs { flex: 1; min-width: 120px; margin: 0 6px; }
+.wide .tabs { padding-top: 2px; }
+.wide .who-h { flex-direction: row; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
+.wide .hello { margin-bottom: -2px; }
+@media (max-width: 760px) { .wide .head { flex-wrap: wrap; } .wide .head .gs { order: 9; flex-basis: 100%; margin: 0; } }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 @media (max-width: 860px) { .cols { grid-template-columns: minmax(0, 1fr); } }
