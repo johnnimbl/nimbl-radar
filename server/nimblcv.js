@@ -132,17 +132,28 @@ function employerNames(cv) {
   });
   return [...names].sort((a, b) => b.length - a.length);
 }
-function scrubber(cv, fullName) {
+// Schools, as written and each half of "Vilniaus universitetas / Vilnius University".
+const schoolNames = (cv) => [...new Set(cv.education.flatMap((e) => [e.school].concat(e.school.split(/\s+[/|–-]\s+|\s*[(,)]\s*/))).map((n) => n.trim()).filter((n) => n.length > 2 && !/^(university|universidad|universidade|college|school|instituto?)$/i.test(n)))].sort((a, b) => b.length - a.length);
+// The level only: the box in Radar also holds notes like "Fluent (from his CV, not checked)".
+function englishLevel(s) {
+  if (/\bnot (fluent|professional|native|advanced)/i.test(s || "")) return "";
+  const m = /\b(native or bilingual|native|bilingual|fluent|advanced|professional|conversational|intermediate|basic|[ABC][12])\b/i.exec(s || "");
+  return m ? (/^[abc][12]$/i.test(m[1]) ? m[1].toUpperCase() : m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase()) : "";
+}
+// "Senior Engineer at Luminor" / "full-time at Luminor since Oct 2025" -> Luminor
+const mentioned = (s) => [...String(s || "").matchAll(/(?:\bat|\bwith|\ben|@)\s*(\p{Lu}[\p{L}\p{N}&.'-]*(?:\s+\p{Lu}[\p{L}\p{N}&.'-]*)*)/gu)].map((m) => m[1].replace(/[.,]$/, "")).filter((n) => n.length > 2 && !KEEP.test(n));
+function scrubber(cv, fullName, more) {
   const L = "[\\p{L}\\p{N}]";
   const word = (n) => new RegExp("(?<!" + L + ")" + esc(n) + "(?!" + L + ")", "giu");
-  const employers = employerNames(cv).map(word);
+  const employers = [...new Set(employerNames(cv).concat(more || []))].sort((a, b) => b.length - a.length).map(word), schools = schoolNames(cv).map(word);
   const people = [...new Set((cv.name + " " + (fullName || "")).split(/\s+/))].filter((n) => n.replace(/[^\p{L}]/gu, "").length > 2).map((n) => new RegExp("(?<!" + L + ")" + esc(n) + "(?!" + L + ")", "gu"));
   return (t) => {
     let s = String(t || "").replace(/\S+@\S+\.\S+/g, "").replace(/(https?:\/\/|www\.)\S+/gi, "").replace(/\+?\d[\d\s().-]{8,}\d/g, (m) => (m.replace(/\D/g, "").length >= 9 ? "" : m)) // phone numbers, not "2011 - 2016"
       ;
     employers.forEach((re) => { s = s.replace(re, "the company"); });
+    schools.forEach((re) => { s = s.replace(re, "a university"); });
     people.forEach((re) => { s = s.replace(re, ""); });
-    return s.replace(/\s{2,}/g, " ").replace(/\s+([,.;:])/g, "$1").trim();
+    return s.replace(/\b(the|a|an) (the company|a university)\b/gi, "$2").replace(/\s{2,}/g, " ").replace(/\s+([,.;:])/g, "$1").trim();
   };
 }
 
@@ -152,19 +163,19 @@ const noEmployer = (h) => h.replace(/\s+(?:at|en|na|no|@)\s+(?:the company\b.*|@
 
 // Turns what was read into the fields the letterhead PDF prints. named = with their name and employers.
 function toProfile(cv, t, named) {
-  const scrub = named ? (x) => x : scrubber(cv, t.name);
+  const scrub = named ? (x) => x : scrubber(cv, t.name, mentioned(t.headline).concat(mentioned(t.availability)));
   const all = (list) => list.map(scrub).filter(Boolean);
   const eng = cv.languages.find((l) => /ingl[eé]s|english|anglais|englisch/i.test(l)) || "";
   const level = (LEVEL.find((x) => x[0].test(eng)) || [])[1] || "";
   const place = cv.location || t.location || "";
-  const headline = named ? cv.headline || t.headline : scrub(noEmployer(short(cv.headline || t.headline))) || short(cv.jobs[0] ? cv.jobs[0].role : "") || "Candidate profile";
+  const headline = named ? cv.headline || t.headline : scrub(noEmployer(short(cv.headline))) || short(cv.jobs[0] ? cv.jobs[0].role : "") || "Candidate profile";
   const seen = new Set();
   const skills = cv.skills.concat(t.skills || []).filter((s) => { const k = s.toLowerCase(); return seen.has(k) ? false : seen.add(k); });
   return {
     headline, summary: all(cv.summary).join("\n\n"), skills: all(skills), certifications: all(cv.certifications),
     experience: cv.jobs.map((j) => ({ role: scrub(j.role), sector: named ? [j.company, j.place].filter(Boolean).join(", ") : "", period: j.period, points: all(j.points) })),
     education: cv.education.map((e) => named ? [e.degree, e.school].filter(Boolean).join(", ") : scrub(e.degree.replace(/\s*·?\s*\([^)]*\d{4}[^)]*\)/g, ""))).filter(Boolean).join("\n\n"),
-    location: named ? place : place.split(",").pop().trim(), english: level || t.english || "", availability: t.availability || "",
+    location: named ? place : place.split(",").pop().trim(), english: level || englishLevel(t.english),
   };
 }
 
@@ -178,7 +189,13 @@ async function nimblPdf(pool, id, opts) {
   const t = await require("./talent").getTalent(pool, id);
   if (!t) return { status: 404, error: "That candidate isn't in Radar any more." };
   const written = !!(t.profile.headline || t.profile.summary), named = !!opts.named;
-  let profile = !named && written ? t.profile : null;
+  let profile = null;
+  if (!named && written) {
+    // Written for clients already; still take out their name and current employer if either slipped in.
+    const scrub = scrubber({ name: t.name, jobs: [], education: [] }, "", mentioned(t.headline).concat(mentioned(t.availability)));
+    const deep = (v) => (typeof v === "string" ? scrub(v) : Array.isArray(v) ? v.map(deep) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v);
+    profile = deep(t.profile);
+  }
   if (!profile) {
     const files = (await pool.query("select name, data from talent_files where talent_id = $1 and kind in ('LinkedIn PDF','CV') and name ilike '%.pdf' order by (kind = 'LinkedIn PDF') desc, uploaded_at desc limit 5", [String(id)])).rows;
     let other = "";
@@ -198,4 +215,4 @@ async function nimblPdf(pool, id, opts) {
   return { pdf, name: "Nimbl.ai - " + (named ? t.name : profile.headline || "Candidate profile") };
 }
 
-module.exports = { nimblPdf, ownText, parseLinkedinPdf, toProfile, period };
+module.exports = { englishLevel, nimblPdf, ownText, parseLinkedinPdf, toProfile, period };

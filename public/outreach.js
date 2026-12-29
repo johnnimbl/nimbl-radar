@@ -60,6 +60,19 @@
     return "";
   }
 
+  // When someone can start, in words a client may read; "" when it isn't known. The availability box in
+  // Radar also holds private notes ("Unknown: full-time at Acme"), so only plain timing words get out:
+  // one word that isn't on the list and nothing is shown.
+  var TIMING = /^(available|availability|now|immediately|immediate|asap|from|in|after|on|early|mid|late|end|beginning|start|starting|of|the|a|an|and|or|to|until|with|notice|period|weeks?|months?|days?|hours?|per|part|full|time|negotiable|next|year|spring|summer|autumn|winter|q[1-4]|\d{1,4}(st|nd|rd|th|h)?|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)$/;
+  function availabilityText(s) {
+    s = String(s || "").trim().replace(/[.;,]+$/, "");
+    var ws = s.toLowerCase().split(/[^a-z0-9\u00c0-\u024f]+/).filter(Boolean);
+    if (!ws.length || !ws.every(function (w) { return TIMING.test(w); })) return "";
+    if (/\b(now|immediate|immediately|asap)\b/i.test(s)) return "Available now";
+    if (!/\d|notice|next|spring|summer|autumn|winter|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec/i.test(s)) return "";
+    return /^available/i.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : /notice/i.test(s) ? s : "Available " + s.replace(/^(From|In|After|On|Early|Mid|Late|End|Next)\b/, function (w) { return w.toLowerCase(); });
+  }
+
   // Cleared = John has said this person may be put forward. Nobody else is ever pitched.
   function isCleared(t) {
     return !!(t && t.okToShare === true && ["Placed", "Not available"].indexOf(t.status) === -1 && ["Placed", "Parked"].indexOf(t.stage) === -1);
@@ -86,7 +99,7 @@
       if (ws.length && ws.every(function (w) { return hay.indexOf(" " + w + " ") !== -1; }) && skillHits.indexOf(s) === -1) skillHits.push(s);
     });
     if (skillHits.length) { score += Math.min(30, skillHits.length * 6); reasons.push(skillHits.slice(0, 4).join(", ")); }
-    if (/now|immediate/i.test(t.availability || p.availability || "")) { score += 10; reasons.push("available now"); }
+    if ((availabilityText(t.availability) || availabilityText(p.availability)) === "Available now") { score += 10; reasons.push("available now"); }
     // A match Claude already scored for this company counts too.
     var stored = (t.matches || []).filter(function (m) { return m.leadId === l.id && m.status !== "dismissed"; })
       .filter(function (m) { return !role.title || roleKey(m.jobTitle) === roleKey(role.title) || !m.jobTitle; })[0];
@@ -129,8 +142,7 @@
     var best = certs.filter(function (c) { return words(c).some(function (w) { return w.length > 3 && SKILL_STOP.indexOf(w) === -1 && rw.indexOf(w) !== -1; }); })[0] || certs[0] || "";
     var certPhrase = !certs.length ? "" : certs.length === 1 ? "the " + best + " certification"
       : certs.length + " " + (practiceOf(t.practice) === "Salesforce" ? "Salesforce " : "") + "certifications including " + best;
-    var avail = String(t.availability || p.availability || "").trim();
-    var availText = /now|immediate/i.test(avail) ? "Available now" : (!avail || /^(unknown|to be confirmed|tbc|tbd)/i.test(avail) ? "" : (/^available/i.test(avail) ? avail : "Available " + avail.replace(/^from\b/i, "from")));
+    var availText = availabilityText(t.availability) || availabilityText(p.availability);
     var years = t.yearsExperience ? Math.round(Number(t.yearsExperience)) : 0;
     return { candRole: candRole, focus: focus, country: country, certPhrase: certPhrase, availText: availText, years: years, headline: head };
   }
@@ -381,7 +393,7 @@
 
   return {
     MONTHS: MONTHS, daysBetween: daysBetween, monthName: monthName, cleanTitle: cleanTitle, roleKey: roleKey,
-    allRoles: allRoles, openRoles: openRoles, roleStart: roleStart, practiceOf: practiceOf, isCleared: isCleared,
+    availabilityText: availabilityText, allRoles: allRoles, openRoles: openRoles, roleStart: roleStart, practiceOf: practiceOf, isCleared: isCleared,
     scoreCandidate: scoreCandidate, matchCandidates: matchCandidates, candidateFacts: candidateFacts, pitchDrafts: pitchDrafts, scrub: scrub,
     warmRoute: warmRoute, introsAsked: introsAsked, WARM_LABELS: WARM_LABELS,
     messageType: messageType, outreachTouches: outreachTouches, replyStats: replyStats,

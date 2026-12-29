@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const { PDFDocument, rgb, setCharacterSpacing, LineCapStyle } = require("pdf-lib");
 const fontkit = require("@pdf-lib/fontkit");
+const RO = require("../public/outreach");
 
 const PX = 0.75;
 const W = 794, H = 1123;
@@ -299,7 +300,7 @@ async function renderProfilePdf(t, opts) {
   };
   // opts.name: the version with the person's name and employers on it. Otherwise nothing identifies them.
   const named = clean((opts || {}).name || "").trim();
-  const title = named || clean(p.headline || t.headline || "Candidate profile");
+  const title = named || clean(p.headline || "Candidate profile");
   // A code derived from the record id by hashing, so it can't spell out part of the person's name.
   const ref = "Ref. NR-" + require("crypto").createHash("sha1").update(String(t.id || "")).digest("hex").slice(0, 6).toUpperCase();
   doc.setTitle(title + " - Nimbl.ai");
@@ -315,7 +316,7 @@ async function renderProfilePdf(t, opts) {
     { label: "Seniority", value: [t.seniority, t.yearsExperience ? t.yearsExperience + "+ years" : ""].filter(Boolean).join(", ") },
     { label: "Based in", value: p.location },
     { label: "English", value: p.english },
-    { label: "Availability", value: t.availability || p.availability },
+    { label: "Availability", value: RO.availabilityText(t.availability) || RO.availabilityText(p.availability) },
   ]);
   w.section("Summary", p.summary);
   w.section("Highlights", null, lines(p.highlights));

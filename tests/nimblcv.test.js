@@ -21,16 +21,30 @@ test("reads LinkedIn's layout", async () => {
 });
 
 test("the anonymous PDF doesn't identify them; the named one keeps contact details out", async () => {
-  const cv = await N.parseLinkedinPdf(await linkedinPdf()), t = { id: "tal-jane", name: "Jane Example", skills: ["LWC"] };
+  const cv = await N.parseLinkedinPdf(await linkedinPdf()), t = { id: "tal-jane", name: "Jane Example", skills: ["LWC"], headline: "Developer at Luminor", availability: "Unknown: full-time at Luminor since Oct 2025", english: "Fluent (per Initech, not checked)" };
   const read = async (named) => (await extractText("x.pdf", await renderProfilePdf(Object.assign({}, t, { profile: N.toProfile(cv, t, named) }), { email: "john@nimbl.ai", name: named ? t.name : "" }))).text.replace(/\s+/g, " ");
   const anon = await read(false);
-  ["Jane", "Example", "Acme", "300 123", "example.com", "Universidad X", "Bogot", "2014"].forEach((x) => assert.ok(!anon.includes(x), x + " leaked"));
+  ["Luminor", "Unknown", "Availability", "Initech", "checked", "Jane", "Example", "Acme", "300 123", "example.com", "Universidad X", "Bogot", "2014"].forEach((x) => assert.ok(!anon.includes(x), x + " leaked"));
   ["Lead Developer", "Jan 2022 - Present", "Server-Side", "Apex work with Salesforce", "2019 - 2021", "BSc Computing", "Colombia"].forEach((x) => assert.ok(anon.includes(x), x + " missing"));
   const named = await read(true);
+  ["Luminor", "Unknown", "checked"].forEach((x) => assert.ok(!named.includes(x), x + " leaked"));
   ["Jane Example", "Acme Corp", "Universidad X"].forEach((x) => assert.ok(named.includes(x), x + " missing"));
 });
 
 test("other people on the page aren't theirs", () => {
   assert.strictEqual(N.ownText("Jane\nApex\nMore profiles for you\nBob\nMuleSoft"), "Jane\nApex");
   assert.strictEqual(N.ownText("I show more profiles for you daily\nApex"), "I show more profiles for you daily\nApex");
+});
+
+test("only plain timing and levels reach a client", () => {
+  const { availabilityText } = require("../public/outreach");
+  ["Unknown: full-time at Luminor since Oct 2025", "Unknown", "Freelance; capacity unknown", "Runs his own company", "To be confirmed", "Not available now", "Contract with Acme until March", "Full time", ""].forEach((x) => assert.strictEqual(availabilityText(x), "", x));
+  assert.strictEqual(availabilityText("Available now"), "Available now");
+  assert.strictEqual(availabilityText("Immediately"), "Available now");
+  assert.strictEqual(availabilityText("January 2027"), "Available January 2027");
+  assert.strictEqual(availabilityText("From 15 February"), "Available from 15 February");
+  assert.strictEqual(availabilityText("2 weeks notice"), "2 weeks notice");
+  assert.strictEqual(N.englishLevel("Not checked"), "");
+  assert.strictEqual(N.englishLevel("Fluent (per his LinkedIn); check on a call"), "Fluent");
+  assert.strictEqual(N.englishLevel("Native or bilingual (from his CV, not checked)"), "Native or bilingual");
 });
