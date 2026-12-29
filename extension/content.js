@@ -51,7 +51,21 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // "kai@nimbl.ai" -> " · by Kai" (who logged it in Radar; older entries have no author)
   const byWho = (e) => { e = String(e || ""); if (!e) return ""; const n = e.includes("@") ? e.split("@")[0].split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") : e; return " · by " + esc(n); };
-  const api = (method, path, body) => chrome.runtime.sendMessage({ type: "api", method, path, body });
+  // Reloading or updating the extension cuts off the copy already running in open tabs: Chrome then
+  // refuses every call it makes. Stop quietly and ask for a page refresh instead of throwing errors.
+  let timer = null;
+  const alive = () => { try { return !!(chrome.runtime && chrome.runtime.id); } catch (e) { return false; } };
+  function cutOff() {
+    if (alive()) return false;
+    clearInterval(timer);
+    if (!wrap.querySelector('[data-act="reload-page"]')) wrap.innerHTML = '<button type="button" class="tab" data-act="reload-page" title="Radar was updated. Click to refresh this page.">Refresh for Radar</button>';
+    return true;
+  }
+  const api = async (method, path, body) => {
+    if (cutOff()) return { ok: false, error: "Radar was updated. Refresh this page." };
+    try { return await chrome.runtime.sendMessage({ type: "api", method, path, body }); }
+    catch (e) { cutOff(); return { ok: false, error: "Couldn't reach Radar. Refresh this page and try again." }; }
+  };
   const text = (el) => (el ? (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim() : "");
   const visible = (el) => !!(el && el.isConnected && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
   const slugOf = (href) => { const m = /\/in\/([^/?#]+)/.exec(href || ""); return m ? decodeURIComponent(m[1]).toLowerCase() : ""; };
@@ -114,11 +128,6 @@
   function profileText() {
     const main = document.querySelector("main");
     return main ? String(main.innerText || main.textContent || "").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim().slice(0, 60000) : "";
-  }
-
-  function ownSlug() {
-    const me = document.querySelector('.global-nav__me a[href*="/in/"], a.global-nav__me-link[href*="/in/"], .feed-identity-module a[href*="/in/"]');
-    return me ? slugOf(me.getAttribute("href")) : "";
   }
 
   // LinkedIn draws its message windows inside a shadow root (2026), so look there as well.
@@ -327,7 +336,7 @@
   }
   // Who the extension is signed in as (cached for 10 minutes).
   async function loadMe(force) {
-    if (!force && S.me) return;
+    if ((!force && S.me) || cutOff()) return;
     const c = (await chrome.storage.local.get({ me: null })).me;
     if (!force && c && Date.now() - c.at < 600000) { S.me = c.user; render(); return; }
     const r = await api("GET", "/me");
@@ -386,6 +395,7 @@
 
   // ---------- render ----------
   function render() {
+    if (cutOff()) return;
     const pg = S.page;
     host.style.display = pg ? "" : "none";
     if (!pg) { wrap.innerHTML = ""; return; }
@@ -446,7 +456,7 @@
   // Tabs under the switch: [ person ] [ Home ].
   function renderSwitch(onPerson, homeView) {
     const t = S.home && S.home.talent;
-    const due = !S.home ? 0 : S.mode === "talent" ? (t ? t.toAnswer.length + t.checkIns.length : 0) : S.home.todo.followUps.length;
+    const due = !S.home ? 0 : S.mode === "talent" ? (t ? t.toAnswer.length + t.checkIns.length : 0) : S.home.todo.followUps.filter((f) => f.daysOver <= 14).length + ((S.home.clients || {}).replies || []).length;
     const name = personName();
     const who = name ? String(name).split(" ")[0] : (S.page && S.page.type === "messaging" ? "Conversation" : "Profile");
     const tab = (view, label, sel) => '<button type="button" role="tab" data-act="view" data-view="' + view + '" aria-selected="' + sel + '">' + label + "</button>";
@@ -635,6 +645,8 @@
     const b = e.target.closest("[data-act]");
     if (!b) return;
     const act = b.getAttribute("data-act");
+    if (act === "reload-page") { location.reload(); return; }
+    if (cutOff()) return;
     const id = b.getAttribute("data-id");
     const other = S.page && S.page.type === "other";
     if (act === "close") { if (other) S.otherOpen = false; else { S.open = false; chrome.storage.local.set({ panelOpen: false }); } render(); return; }
@@ -808,6 +820,7 @@
   // ---------- follow LinkedIn's in-page navigation ----------
   let lastKey = "";
   function tick() {
+    if (cutOff()) return;
     const pg = pageType();
     const key = pg ? pg.type + ":" + (pg.slug || pg.key) : "";
     if (key !== lastKey) {
@@ -826,7 +839,7 @@
   // Your saved choices first, so the panel opens the way you left it.
   chrome.storage.local.get({ panelOpen: true, panelWide: false, mode: "clients" }).then((v) => {
     S.open = v.panelOpen; S.wide = v.panelWide; S.mode = S.lastMode = v.mode === "talent" ? "talent" : "clients";
-    setInterval(tick, 800);
+    timer = setInterval(tick, 800);
     tick();
   });
 })();
