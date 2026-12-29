@@ -16,6 +16,7 @@ window.RadarScreening = function (ctx) {
   var tab = {};                         // id -> "prep" | "call" | "after"
   var picks = {};                       // id -> { key: false } for unticked suggestions
   var form = null;                      // new sheet form: { talentId, jdId, roleTitle, interviewer, callDate, callTime }
+  var adding = false, find = "";        // "+ New call sheet" on the list: choosing the candidate
   var who = "";                         // dashboard filter
   var queue = {}, timer = null, sending = Promise.resolve(), unsaved = 0;
 
@@ -116,8 +117,34 @@ window.RadarScreening = function (ctx) {
           (s.waitingForClaude ? '<div class="tal-muted">Transcript waiting for Claude</div>' : s.suggestionCount ? '<div class="tal-muted">' + s.suggestionCount + ' suggestions to check</div>' : "") + '</td>' +
           '<td>' + esc(s.outcome.recommendation || "—") + '</td><td>' + esc(s.outcome.nextStep || "—") + '</td></tr>';
       }).join("") + '</tbody></table></div>'
-      : '<div class="empty"><strong>No screening sheets yet.</strong><br>Open a candidate and choose "New screening sheet".</div>';
-    return '<div class="tal">' + stats + chips + table + '</div>';
+      : '<div class="empty"><strong>No call sheets yet.</strong><br>Start one with "New call sheet".</div>';
+    return '<div class="tal">' + (adding ? renderAdd() : '<div class="scr-head"><p class="help">One sheet per candidate per role: what to ask, what they said, and what you decided.</p><button type="button" class="btn btn-primary" data-sc="add">+ New call sheet</button></div>') + stats + chips + table + '</div>';
+  }
+
+  // Starting a sheet from the list: pick the person, then the same form as on their profile.
+  function people() {
+    var words = ctx.fold(find).split(/\s+/).filter(Boolean);
+    var hits = ctx.talent().filter(function (t) { var s = ctx.fold([t.name, t.headline, t.location].join(" ")); return words.every(function (w) { return s.indexOf(w) !== -1; }); })
+      .sort(function (a, b) { return onJobs(b).length - onJobs(a).length || (a.name || "").localeCompare(b.name || ""); });
+    return hits.length ? hits.slice(0, 8).map(function (t) { return '<button type="button" data-sc="add-who" data-id="' + esc(t.id) + '"><strong>' + esc(t.name || "(no name)") + '</strong><span>' + esc([t.headline, onJobs(t).map(function (m) { return "on a job at " + m.company; })[0]].filter(Boolean).join(" · ")) + '</span></button>'; }).join("") +
+      (hits.length > 8 ? '<p class="help">' + (hits.length - 8) + ' more. Type to narrow it down.</p>' : "") : '<p class="help">Nobody matches. Add them to Talent first.</p>';
+  }
+  function onJobs(t) { return (t.matches || []).filter(function (m) { return m.status === "added" && m.stage !== "Placed" && m.stage !== "Not going ahead"; }); }
+  function renderAdd() {
+    var t = form && ctx.talent().filter(function (p) { return p.id === form.talentId; })[0];
+    return '<section class="panel tp-panel scr-add"><h3>New call sheet' + (t ? " for " + esc(t.name) : "") + '</h3>' + (t ? '<button type="button" class="btn-link" data-sc="add-back">Choose someone else</button>' + renderForm(t)
+      : '<label class="sc-f sc-wide"><span>Who is the call with?</span><input type="search" id="scr-find" value="' + esc(find) + '" placeholder="Search candidates" autocomplete="off"></label><div class="hi-list" id="scr-people">' + people() + '</div>' +
+        '<div class="panel-actions"><button type="button" class="btn btn-sm" data-sc="new-cancel">Cancel</button></div>') + '</section>';
+  }
+  // The job they're already on, when it has a job description.
+  function newForm(id) {
+    var t = ctx.talent().filter(function (p) { return p.id === id; })[0], jd = "", RO = window.RadarOutreach;
+    onJobs(t || {}).some(function (m) {
+      var at = data ? data.roles.filter(function (r) { return r.leadId === m.leadId; }) : [];
+      var same = at.filter(function (r) { return RO.roleKey(r.title) === RO.roleKey(m.jobTitle); })[0];
+      jd = (same || {}).jdId || ""; return !!jd;
+    });
+    return { talentId: id, jdId: jd, roleTitle: "", interviewer: "", callDate: "", callTime: "" };
   }
 
   function area(label, field, value, rows, ph) {
@@ -137,10 +164,12 @@ window.RadarScreening = function (ctx) {
     var terms = s.brief.terms.length ? '<h3 class="tp-gap">Words explained</h3>' + s.brief.terms.map(function (t) {
       return '<details class="scr-term"><summary>' + esc(t.term) + '</summary><p>' + esc(t.meaning) + '</p></details>';
     }).join("") : "";
-    return '<div class="tp-grid"><div class="tp-col"><section class="panel tp-panel"><h3>Before the call</h3>' +
+    var soon = s.status === "prep" || s.status === "booked";
+    return (s.preparedAt ? '<p class="tp-note">Claude prepared this on ' + ctx.fmtDate(s.preparedAt) + '. Change anything you like.</p>' : soon ? '<div class="tal-warn scr-soon">These are starter questions. Claude writes better ones, and what to ask ' + esc((s.talentName || "").split(/\s+/)[0] || "them") + ' in particular, on the next weekday morning at about 8:20. Need it sooner? Ask Claude to "prepare the call sheets in Radar".</div>' : "") +
+      '<div class="tp-grid"><div class="tp-col"><section class="panel tp-panel"><h3>Before the call</h3>' +
         area("The role in plain English", "brief.summary", s.brief.summary, 6) +
-        area("What to check with this person", "brief.check", s.brief.check, 3, "Gaps in their profile, things to confirm") +
-        area("Your prep notes", "prepNotes", s.prepNotes, 3) + terms + '</section></div>' +
+        area("What this role needs", "brief.check", s.brief.check, 3, "What the client won't do without") +
+        area("Ask this person in particular", "prepNotes", s.prepNotes, 5, "Gaps in their profile, things to confirm") + terms + '</section></div>' +
       '<div class="tp-col"><section class="panel tp-panel"><h3>Questions for this role</h3><p class="tp-note">Changes carry over to the next candidate screened for this role.</p>' +
         s.questions.map(function (q) {
           return '<div class="scr-edit"><textarea rows="2" data-sc-q="' + q.id + '" aria-label="Question">' + esc(q.q) + '</textarea>' +
@@ -153,7 +182,7 @@ window.RadarScreening = function (ctx) {
   function renderCall(s) {
     var notes = (s.prepNotes || "").trim();
     return '<p class="tp-note">Tell them before you start the transcript in Google Meet.</p>' +
-      (notes ? '<section class="panel tp-panel scr-prep"><h3>Your prep notes</h3><div class="scr-prep-text">' + esc(notes) + '</div></section>' : "") + sections(s).map(function (g) {
+      (notes ? '<section class="panel tp-panel scr-prep"><h3>Ask them in particular</h3><div class="scr-prep-text">' + esc(notes) + '</div></section>' : "") + sections(s).map(function (g) {
       return '<section class="panel tp-panel"><h3>' + esc(g.name) + '</h3>' + g.list.map(function (q) {
         var a = s.answers[q.id] || {};
         return '<div class="scr-q' + (a.done ? " done" : "") + '"><label class="scr-ask"><input type="checkbox" data-sc-done="' + q.id + '"' + (a.done ? " checked" : "") + '><span>' + esc(q.q) +
@@ -211,7 +240,7 @@ window.RadarScreening = function (ctx) {
     // The client's name is only shown while preparing, in case the screen is shared on the call.
     var t = tab[id] || savedTab(id) || (s.status === "done" || s.status === "reviewed" ? "after" : "prep");
     tab[id] = t;
-    return '<div class="tp"><div class="tp-topbar"><button type="button" class="btn-link tp-back" data-sc="list">← All screenings</button><span class="tal-muted" data-sc-saved role="status">' + (unsaved ? "Saving…" : "") + '</span></div>' +
+    return '<div class="tp"><div class="tp-topbar"><button type="button" class="btn-link tp-back" data-sc="list">← All call sheets</button><span class="tal-muted" data-sc-saved role="status">' + (unsaved ? "Saving…" : "") + '</span></div>' +
       '<section class="panel tp-head"><div class="tp-top"><div class="tp-id"><h2>' + esc(s.talentName) + '</h2><div class="tal-headline">' + esc(s.roleTitle) + (s.company && t === "prep" ? " · " + esc(s.company) : "") + '</div></div>' +
         '<div class="tal-flags">' + (/^https:\/\/meet\.google\.com\//.test(s.meetLink || "") ? '<a class="btn btn-sm" href="' + esc(s.meetLink) + '" target="_blank" rel="noopener">Join the call</a>' : "") + '<button type="button" class="btn btn-sm" data-sc="candidate" data-id="' + esc(s.talentId) + '">Candidate profile</button><button type="button" class="btn btn-sm btn-ghost" data-sc="remove">Delete sheet</button></div></div>' +
         '<div class="tp-facts"><label>Who\'s calling <input type="text" data-sc-f="interviewer" value="' + esc(s.interviewer) + '" placeholder="e.g. Brian"></label>' +
@@ -239,12 +268,12 @@ window.RadarScreening = function (ctx) {
   function profilePanel(t) {
     if (!data) load();
     var mine = data ? data.items.filter(function (s) { return s.talentId === t.id; }) : [];
-    return '<section class="panel tp-panel"><h3>Screening sheets</h3>' +
+    return '<section class="panel tp-panel"><h3>Call sheets</h3>' +
       mine.map(function (s) {
         return '<div class="tp-sub"><div><button type="button" class="btn-link scr-name" data-sc="open" data-id="' + s.id + '">' + esc(s.roleTitle) + '</button>' +
           '<div class="tal-muted">' + when(s) + (s.interviewer ? " · " + esc(s.interviewer) : "") + (s.outcome.recommendation ? " · " + esc(s.outcome.recommendation) : "") + '</div></div>' + pill(s) + '</div>';
       }).join("") +
-      (data && form && form.talentId === t.id ? renderForm(t) : '<div class="tp-gap"><button type="button" class="btn btn-sm" data-cal="open" data-id="' + esc(t.id) + '">Book a call</button> <button type="button" class="btn btn-sm" data-sc="new" data-id="' + esc(t.id) + '">+ New screening sheet</button></div>') +
+      (data && form && form.talentId === t.id ? renderForm(t) : '<div class="tp-gap"><button type="button" class="btn btn-sm" data-cal="open" data-id="' + esc(t.id) + '">Book a call</button> <button type="button" class="btn btn-sm" data-sc="new" data-id="' + esc(t.id) + '">+ New call sheet</button></div>') +
     '</section>';
   }
 
@@ -277,6 +306,7 @@ window.RadarScreening = function (ctx) {
     else return;
     save(s.id, patch);
   }
+  document.addEventListener("input", function (e) { if (e.target.id !== "scr-find") return; find = e.target.value; var el = document.getElementById("scr-people"); if (el) el.innerHTML = people(); });
   var SEL = "[data-sc-f],[data-sc-note],[data-sc-done],[data-sc-q],[data-sc-must],[data-sc-pick],[data-sc-new]";
   document.addEventListener("input", function (e) { if (e.target.matches && e.target.matches(SEL) && !/^(checkbox)$/.test(e.target.type) && e.target.tagName !== "SELECT") field(e.target); });
   document.addEventListener("change", function (e) {
@@ -302,9 +332,11 @@ window.RadarScreening = function (ctx) {
     else if (a === "open") { delete sheets[b.dataset.id]; go("#talent/screen/" + b.dataset.id); }
     else if (a === "who") { who = b.dataset.v; ctx.render(); }
     else if (a === "candidate") { flush().then(function () { data = null; ctx.openTalent(b.dataset.id); }); }
-    else if (a === "new") { form = { talentId: b.dataset.id, jdId: "", roleTitle: "", interviewer: "", callDate: "", callTime: "" }; ctx.render(); }
-    else if (a === "new-cancel") { form = null; ctx.render(); }
-    else if (a === "new-save") { api("POST", "/api/screenings", form).then(function (n) { form = null; data = null; sheets[n.id] = n; go("#talent/screen/" + n.id); }).catch(say); }
+    else if (a === "new" || a === "add-who") { form = newForm(b.dataset.id); ctx.render(); }
+    else if (a === "add") { adding = true; form = null; find = ""; ctx.render(); var i = document.getElementById("scr-find"); if (i) i.focus(); }
+    else if (a === "add-back") { form = null; ctx.render(); }
+    else if (a === "new-cancel") { form = null; adding = false; ctx.render(); }
+    else if (a === "new-save") { api("POST", "/api/screenings", form).then(function (n) { form = null; adding = false; data = null; sheets[n.id] = n; go("#talent/screen/" + n.id); }).catch(say); }
     else if (!s) return;
     else if (a === "tab") { tab[s.id] = b.dataset.v; try { window.sessionStorage.setItem("scr-tab-" + s.id, b.dataset.v); } catch (err) { /* ignore */ } ctx.render(); }
     else if (a === "q-add") { s.questions.push({ id: "q" + Date.now().toString(36), section: "Role", q: "", hint: "", must: false }); ctx.render(); var all = document.querySelectorAll("[data-sc-q]"); all[all.length - 1].focus(); }

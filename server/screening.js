@@ -92,6 +92,8 @@ function toJson(r, full) {
     roleTitle: r.role_title, interviewer: r.interviewer, callDate: dateStr(r.call_date), callTime: r.call_time, inCalendar: !!r.event_id, meetLink: r.meet_link || "", transcriptWanted: !!r.event_id && r.call_notes && !r.transcript && r.transcript_state === "", transcriptDeleted: r.transcript_state === "deleted" && !r.transcript, status: r.status,
     outcome: cleanOutcome(r.outcome), hasTranscript: !!r.transcript, suggestionCount: Object.keys(suggestions).length,
     waitingForClaude: !!r.transcript && !(r.suggestions && r.suggestions.items) && r.status !== "reviewed",
+    // Claude's weekday run prepares each new sheet once and leaves the date here (docs/SCREENING.md).
+    preparedAt: str(obj(r.brief).preparedAt, 10),
     asked: questions.filter((q) => obj(obj(r.answers)[q.id]).done).length, total: questions.length,
     reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at ? r.reviewed_at.toISOString() : "", updatedAt: r.updated_at.toISOString(),
   };

@@ -1232,7 +1232,8 @@
   var talentLog = null;               // the "log a touch" form on a profile: { tid, type, direction, date, summary, leadId, nextCheckIn }
   var talentUploading = {};
   if (pendingTalentHash === "board") talentPage = "board"; else if (pendingTalentHash && !/^(screen|calendar|search$)/.test(pendingTalentHash)) talentId = pendingTalentHash;
-  var screenings = window.RadarScreening({ escapeHtml: escapeHtml, fmtDate: fmtDate, whoName: whoName, toast: toast, openTalent: openTalent, reloadTalent: loadTalent,
+  var screenings = window.RadarScreening({ escapeHtml: escapeHtml, fmtDate: fmtDate, whoName: whoName, toast: toast, openTalent: openTalent, reloadTalent: loadTalent, talent: function () { return talent; },
+    fold: function (s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/gi, "l").toLowerCase(); },
     render: function () { if (screenings && screenings.active()) view = "talent"; render(); } });
 
   // Tags, summaries and searching Talent in plain words (find.js).

@@ -1350,3 +1350,7 @@ button.cal-ev:focus-visible,.cal-ev.sel{outline:2px solid var(--teal);z-index:2;
 .cc-sales .help{margin:2px 0 0;}
 .cc-sales-in{display:flex;flex-direction:column;gap:12px;margin-top:12px;}
 .ct-old{margin-top:12px;padding-top:10px;border-top:1px dashed var(--muted);display:flex;flex-direction:column;gap:8px;align-items:flex-start;}
+.scr-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;}
+.scr-head .help{margin:0;}
+.scr-add{margin-bottom:16px;max-width:680px;}
+.scr-soon{margin-bottom:12px;}
