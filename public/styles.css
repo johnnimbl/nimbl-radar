@@ -1311,7 +1311,7 @@ button.cal-ev:focus-visible,.cal-ev.sel{outline:2px solid var(--teal);z-index:2;
 .hi-when{color:var(--ink-soft);font-size:.78rem;}
 .hi-link{background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer;text-align:left;}
 .hi-board .board-col{flex:1 1 180px;min-width:180px;}
-.hi-board .board-col.is-empty{flex:0 1 92px;min-width:84px;}
+.hi-board .board-col.is-empty{flex:0 1 104px;min-width:102px;}
 .hi-board .kb-top{align-items:flex-start;}
 .hi-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:10px 0;border-top:1px solid var(--hair);}
 .hi-h + .hi-row{border-top:0;}
