@@ -43,7 +43,7 @@
   var state = { lastScanned: "", roleTypes: [], leads: [] };
   var filters = { roleType: "All", priority: "All", status: "All", q: "" };
   var expandedId = null;
-  var VIEWS = ["leads", "targets", "pipeline", "crm", "talent", "posts", "results", "playbook"];
+  var VIEWS = ["home", "leads", "targets", "pipeline", "crm", "talent", "posts", "results", "playbook"];
   var crmLeadId = null;               // the prospect whose full client card is open (CRM tab), if any
   var clientQuery = "";               // CRM list search box
   var inClientCard = false;           // true while the full-page client card is being built (contact cards drop their own timeline)
@@ -85,7 +85,7 @@
   }
   var cardMore = false;               // client card: show the full company text instead of the short version
   var tlLimit = 12;                   // client card: how many timeline entries are showing
-  var view = "leads";
+  var view = "home";
   var pendingTalentHash = "";
   var wonEdit = null;                 // lead id whose "Won by" is being edited
   var pinOpen = null;                 // "lead:<id>" or "talent:<id>": the "pin a note" box that's open
@@ -607,7 +607,7 @@
   }
 
   function setView(v) {
-    view = VIEWS.indexOf(v) !== -1 ? v : "leads";
+    view = VIEWS.indexOf(v) !== -1 ? v : "home";
     activityForm = null;
     pitch = null;
     warmEdit = null;
@@ -616,7 +616,7 @@
     talentId = null;
     talentLog = null;
     stopDictation();
-    try { window.history.replaceState(null, "", view === "leads" ? window.location.pathname : view === "talent" && talentPage === "board" ? "#talent/board" : "#" + view); } catch (e) { /* ignore */ }
+    try { window.history.replaceState(null, "", view === "home" ? window.location.pathname : view === "talent" && talentPage === "board" ? "#talent/board" : "#" + view); } catch (e) { /* ignore */ }
   }
 
   /* ---------------- rendering ---------------- */
@@ -634,7 +634,7 @@
         '<div class="stat' + (nn > 0 ? " stat-highlight" : "") + '"><div class="num mono">' + nn + '</div><div class="lbl">New roles found</div></div>' +
         '<div class="stat"><div class="num mono">' + highPriorityCount() + '</div><div class="lbl">High priority</div></div>' +
         '<div class="stat"><div class="num mono">' + activeOutreachCount() + '</div><div class="lbl">In active outreach</div></div>' +
-        '<div class="stat stat-link' + (dueNowCount() > 0 ? " stat-highlight" : "") + '" role="button" tabindex="0" title="Open the Pipeline tab" data-action="set-view" data-view="pipeline"><div class="num mono">' + dueNowCount() + '</div><div class="lbl">Follow-ups due</div></div>' +
+        '<div class="stat stat-link' + (dueNowCount() > 0 ? " stat-highlight" : "") + '" role="button" tabindex="0" title="Open Follow-ups" data-action="set-view" data-view="pipeline"><div class="num mono">' + dueNowCount() + '</div><div class="lbl">Follow-ups due</div></div>' +
       '</div>';
   }
 
@@ -679,7 +679,7 @@
     var all = allFollowUps();
     var due = all.filter(function (f) { return f.days <= 0; });
     var upcoming = all.filter(function (f) { return f.days > 0 && f.days <= FOLLOWUP_WINDOW_DAYS; });
-    var link = '<button class="btn-link" type="button" data-action="set-view" data-view="pipeline">Open Pipeline →</button>';
+    var link = '<button class="btn-link" type="button" data-action="set-view" data-view="pipeline">Open Follow-ups →</button>';
     if (!due.length) {
       var line;
       if (upcoming.length) {
@@ -703,7 +703,7 @@
           (readOnly ? "" : '<button class="btn btn-sm" type="button" data-action="followup-log" data-id="' + f.lead.id + '" data-cid="' + c.id + '">Log activity</button>') +
         '</div>';
     }).join("");
-    if (due.length > shown.length) body += '<div class="help">+ ' + (due.length - shown.length) + ' more due on the Pipeline tab.</div>';
+    if (due.length > shown.length) body += '<div class="help">+ ' + (due.length - shown.length) + ' more due in Follow-ups.</div>';
     return '<div class="priorities followups"><h3>Due now ' + link + '</h3><div class="priority-list">' + body + '</div></div>';
   }
 
@@ -1264,7 +1264,31 @@
   var talentUploading = {};
   if (pendingTalentHash === "board") talentPage = "board"; else if (pendingTalentHash && !/^screen/.test(pendingTalentHash)) talentId = pendingTalentHash;
   var screenings = window.RadarScreening({ escapeHtml: escapeHtml, fmtDate: fmtDate, whoName: whoName, toast: toast, openTalent: openTalent, reloadTalent: loadTalent,
-    render: function () { view = "talent"; render(); } });
+    render: function () { if (screenings && screenings.active()) view = "talent"; render(); } });
+
+  // Header, main menu, search and the Home page (home.js).
+  var home = window.RadarHome({
+    escapeHtml: escapeHtml, fmtDate: fmtDate, today: todayStr,
+    readOnly: function () { return readOnly; }, user: function () { return currentUser; }, backupHealthy: backupHealthy,
+    lastScanned: function () { return state.lastScanned; }, leads: function () { return state.leads; }, talent: function () { return talent; },
+    screenings: function () { return screenings; },
+    freshLeads: function () { return prospectLeads().filter(function (l) { return l.isNew; }); },
+    daysLate: function (iso) { return isIsoDate(iso) ? -diffDays(iso, todayStr()) : 0; },
+    moves: function () { var q = crmQuery; crmQuery = ""; try { return nextMoves(crmContacts()).moves; } finally { crmQuery = q; } },
+    checkIns: function () { return talent.map(function (t) { return { t: t, c: talentCheckIn(t) }; }).filter(function (x) { return x.c && x.c.level !== "soon"; }); },
+    replies: function () {
+      var out = [];
+      state.leads.forEach(function (l) { (l.replySuggestions || []).forEach(function (r) { var c = findContact(l, r.contactId); if (c) out.push({ lead: l, r: r, contact: c }); }); });
+      return out;
+    },
+    counts: function () {
+      var live = state.leads.filter(function (l) { return DEAD_STATUSES.indexOf(l.status) === -1; });
+      return { overdue: overdueCount(), newRoles: newRolesCount(), crmAlerts: crmAlertCount(), talent: talentDueCount(), replies: replyInboxCount(), posts: postsDueCount(),
+        outreach: live.filter(function (l) { return ACTIVE_STATUSES.indexOf(l.status) !== -1; }).length,
+        talking: live.filter(function (l) { return l.status !== "Won" && (l.contacts || []).some(function (c) { return c.stage === "Replied" || c.stage === "Meeting booked"; }); }).length,
+        won: live.filter(function (l) { return l.status === "Won"; }).length };
+    }
+  });
 
   function talentStageIdx(s) { var i = TALENT_STAGES.indexOf(s); return i === -1 ? 0 : i; }
   function talentFirst(t) { return ((t.name || "").trim().split(/\s+/)[0]) || "them"; }
@@ -1389,9 +1413,8 @@
     }
     return '<div class="tal-head">' +
       '<div class="tal-nav" role="tablist">' +
-        '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + (talentPage === "home") + '" data-action="talent-page" data-page="home">Home</button>' +
+        '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + (talentPage === "home") + '" data-action="talent-page" data-page="home">Overview</button>' +
         '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + (talentPage === "board") + '" data-action="talent-page" data-page="board">Board</button>' +
-        '<button type="button" role="tab" class="tal-navbtn" aria-selected="false" data-sc="list">Screenings</button>' +
       '</div>' +
       '<div class="tal-tools">' +
         (readOnly ? '' : '<button type="button" class="btn btn-sm btn-primary" data-action="tadd-open">+ Add candidate</button>') +
@@ -2693,7 +2716,7 @@
       return '<button type="button" class="btn-link" data-action="crm-open" data-id="' + l.id + '">' + escapeHtml(l.company) + ' →</button>';
     }).join(" ") : "";
     return '<p class="crm-hidden-note">' + saved.length + (saved.length === 1 ? ' company is' : ' companies are') +
-      ' in your CRM and not listed here. <button type="button" class="btn-link" data-action="set-view" data-view="crm">Open CRM</button>' + hitHtml + '</p>';
+      ' in your CRM and not listed here. <button type="button" class="btn-link" data-action="set-view" data-view="crm">Open Companies</button>' + hitHtml + '</p>';
   }
 
   function renderTable() {
@@ -2758,20 +2781,6 @@
 
   function overdueCount() {
     return allFollowUps().filter(function (f) { return f.days < 0; }).length;
-  }
-
-  function renderViewTabs() {
-    var fresh = newRolesCount();
-    var overdue = overdueCount();
-    function tab(v, label, extra) {
-      return '<button type="button" class="viewtab" role="tab" aria-selected="' + (view === v) + '" data-action="set-view" data-view="' + v + '">' + label + (extra || "") + '</button>';
-    }
-    function count(n, what) { return n > 0 ? ' <span class="tab-count" title="' + n + ' ' + what + '">' + n + '</span>' : ""; }
-    return '<div class="viewtabs" role="tablist">' +
-      tab("leads", "Leads", count(fresh, fresh === 1 ? "new lead" : "new leads")) +
-      tab("targets", "Targets") +
-      tab("pipeline", "Pipeline", count(overdue, overdue === 1 ? "overdue follow-up" : "overdue follow-ups")) +
-      tab("crm", "CRM", count(crmAlertCount(), crmAlertCount() === 1 ? "new role at a CRM company" : "new roles at CRM companies")) + tab("talent", "Talent", count(talentDueCount(), talentDueCount() === 1 ? "candidate to check in with" : "candidates to check in with")) + tab("posts", "Posts", count(postsDueCount(), postsDueCount() === 1 ? "post to publish today" : "posts to publish")) + tab("results", "Results", count(replyInboxCount(), replyInboxCount() === 1 ? "reply found in Gmail to confirm" : "replies found in Gmail to confirm")) + tab("playbook", "Playbook") + '</div>';
   }
 
   function crmContactsFor(l) {
@@ -3748,7 +3757,7 @@
     }).join("");
     var body;
     if (!all.length) {
-      body = '<div class="empty crm-empty"><strong>No prospects in your CRM yet.</strong><br>When a lead looks worth pursuing, open it in the Leads tab and press <em>★ Save to CRM</em>. It then gets its own full-page client card here, with status, people, outreach plan, timeline and notes in one place.<div style="margin-top:12px"><button class="btn btn-primary" type="button" data-action="set-view" data-view="leads">Go to Leads</button></div></div>';
+      body = '<div class="empty crm-empty"><strong>No prospects in your CRM yet.</strong><br>When a lead looks worth pursuing, open it in New leads and press <em>★ Save to CRM</em>. It then gets its own full-page client card here, with status, people, outreach plan, timeline and notes in one place.<div style="margin-top:12px"><button class="btn btn-primary" type="button" data-action="set-view" data-view="leads">Go to Leads</button></div></div>';
     } else if (!list.length) {
       body = '<div class="empty">No prospects match this filter.</div>';
     } else {
@@ -4507,7 +4516,7 @@
         '<textarea rows="' + rows + '" data-action="pitch-edit" data-key="' + key + '">' + escapeHtml(x.drafts[key]) + '</textarea></div>';
     }
     var body = "";
-    if (!x.role) body = '<p class="help">' + escapeHtml(l.company) + ' has no open role on file. Add the role in the Leads tab first.</p>';
+    if (!x.role) body = '<p class="help">' + escapeHtml(l.company) + ' has no open role on file. Add the role in New leads first.</p>';
     else if (!x.hit) {
       body = '<p class="help">Nobody who is cleared to share matches this role.' + (x.match.heldBack ? ' ' + x.match.heldBack + ' good match' + (x.match.heldBack === 1 ? " is" : "es are") + ' waiting to be cleared: tick "OK to share" on their Talent profile once they have agreed.' : '') + '</p>';
     }
@@ -4874,30 +4883,11 @@
 
   function render() {
     var html = '' +
-      '<div class="topbar">' +
-        '<div class="brand">' +
-          '<img class="brand-logo brand-logo-light" src="/img/nimbl-logo.png" alt="nimbl.ai" width="901" height="214">' +
-          '<img class="brand-logo brand-logo-dark" src="/img/nimbl-logo-dark.png" alt="nimbl.ai" width="901" height="214">' +
-          '<div><h1>Radar</h1><div class="tag">Nearshore LATAM staffing · lead CRM</div></div>' +
-        '</div>' +
-        '<div class="topbar-right">' +
-          (currentUser ?
-            '<div class="user-chip" title="' + escapeHtml(currentUser.email) + '">' +
-              (currentUser.photo ? '<img src="' + escapeHtml(currentUser.photo) + '" alt="">' : '') +
-              '<span>' + escapeHtml(currentUser.name || currentUser.email) + '</span>' +
-              '<button class="btn-link" type="button" data-action="logout">Log out</button>' +
-            '</div>' : '') +
-          '<div class="scan-meta" title="A scan for new roles runs automatically every day">Last scanned<br><span class="mono">' + fmtDate(state.lastScanned) + '</span></div>' +
-          '<button class="theme-switch" type="button" role="switch" aria-checked="' + window.RadarTheme.isDark() + '" data-action="theme-toggle"><span>Dark mode</span><span class="theme-track" aria-hidden="true"><span class="theme-knob"></span></span></button>' +
-          '<button class="btn" type="button" data-action="refresh-scan" title="Load the newest leads from the daily scan">↻ Refresh</button>' +
-          '<button class="btn bk-btn" type="button" data-action="backup-toggle" aria-expanded="' + backupOpen + '" title="Backups and the Chrome extension"><span class="bk-dot ' + (backupHealthy() ? 'ok' : 'warn') + '" aria-hidden="true" title="' + (backupHealthy() ? 'Backups are up to date' : 'Backups need attention') + '"></span>Settings</button>' +
-          (readOnly ? "" : '<button class="btn btn-primary" type="button" data-action="open-add">+ Add lead</button>') +
-        '</div>' +
-      '</div>' +
+      home.header() +
       (readOnly ? '<div class="readonly-note">This view is read-only — open the artifact in claude.ai as its owner to edit statuses, notes, and contacts.</div>' : '') +
       renderBackupPanel() +
-      renderViewTabs() +
-      (view === "targets" ? renderTargets() : view === "results" ? renderResults() : view === "pipeline" ? renderCrm() : view === "crm" ? renderClients() : view === "talent" ? renderTalent() : view === "posts" ? renderPosts() : view === "playbook" ? renderPlaybook() : (
+      home.nav(view) +
+      (view === "home" ? home.render() : view === "targets" ? renderTargets() : view === "results" ? renderResults() : view === "pipeline" ? renderCrm() : view === "crm" ? renderClients() : view === "talent" ? renderTalent() : view === "posts" ? renderPosts() : view === "playbook" ? renderPlaybook() : (
       renderNewBanner() +
       renderStats() +
       renderFollowUps() +
@@ -5641,6 +5631,7 @@
       return;
     }
     if (action === "talent-open") { talentAdd = null; openTalent(t.getAttribute("data-tid")); return; }
+    if (action === "add-candidate-new") { setView("talent"); action = "tadd-open"; }
     if (action === "tadd-open") { talentAdd = { f: {}, file: null, reading: "", text: "", existingId: "" }; render(); var tn = document.querySelector('input[data-action="tadd-field"][data-key="name"]'); if (tn) tn.focus(); return; }
     if (action === "tadd-cancel") { talentAdd = null; render(); return; }
     if (action === "tadd-backdrop") { if (e.target === t) { talentAdd = null; render(); } return; }
@@ -6040,7 +6031,7 @@
 
   window.addEventListener("popstate", function () {
     var parts = (window.location.hash || "").replace(/^#/, "").split("/");
-    var next = VIEWS.indexOf(parts[0]) !== -1 ? parts[0] : "leads";
+    var next = VIEWS.indexOf(parts[0]) !== -1 ? parts[0] : "home";
     activityForm = null;
     stopDictation();
     view = next;

@@ -11,7 +11,7 @@ window.RadarScreening = function (ctx) {
   };
   var OUT_LABELS = { recommendation: "Recommendation", english: "English", usHours: "US hours", notice: "Notice period", salary: "Salary expectation",
     travel: "Travel and visa", gaps: "Gaps", samples: "Samples asked for", nextStep: "Next step", summary: "Call summary" };
-  var data = null, loading = false;     // { items, roles }
+  var data = null, loading = false, loadedAt = 0;     // { items, roles }
   var sheets = {};                      // id -> full sheet
   var tab = {};                         // id -> "prep" | "call" | "after"
   var picks = {};                       // id -> { key: false } for unticked suggestions
@@ -93,18 +93,12 @@ window.RadarScreening = function (ctx) {
   function mark(text) { var el = document.querySelector("[data-sc-saved]"); if (el) el.textContent = text; }
 
   /* ---------------- rendering ---------------- */
-  function nav(sel) {
-    function b(label, act, page, on) { return '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + on + '" ' + act + page + '>' + label + '</button>'; }
-    return '<div class="tal-head"><div class="tal-nav" role="tablist">' +
-      b("Home", 'data-action="talent-page" ', 'data-page="home"', false) + b("Board", 'data-action="talent-page" ', 'data-page="board"', false) +
-      b("Screenings", 'data-sc="list"', "", sel) + '</div></div>';
-  }
   function opt(v, label, cur) { return '<option value="' + esc(v) + '"' + (v === cur ? " selected" : "") + '>' + esc(label) + '</option>'; }
   function when(s) { return s.callDate ? ctx.fmtDate(s.callDate) + (s.callTime ? ", " + esc(s.callTime) : "") : "Not booked"; }
   function pill(s) { return '<span class="scr-pill scr-' + s.status + '">' + STATUS[s.status] + '</span>'; }
 
   function renderList() {
-    if (!data) { load(); return '<div class="tal">' + nav(true) + '<div class="empty">Loading screening sheets…</div></div>'; }
+    if (!data) { load(); return '<div class="tal">' + '<div class="empty">Loading screening sheets…</div></div>'; }
     var people = data.items.map(function (s) { return s.interviewer; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; }).sort();
     var items = data.items.filter(function (s) { return !who || s.interviewer === who; });
     var stats = '<div class="stats">' + Object.keys(STATUS).map(function (k) {
@@ -123,7 +117,7 @@ window.RadarScreening = function (ctx) {
           '<td>' + esc(s.outcome.recommendation || "—") + '</td><td>' + esc(s.outcome.nextStep || "—") + '</td></tr>';
       }).join("") + '</tbody></table></div>'
       : '<div class="empty"><strong>No screening sheets yet.</strong><br>Open a candidate and choose "New screening sheet".</div>';
-    return '<div class="tal">' + nav(true) + stats + chips + table + '</div>';
+    return '<div class="tal">' + stats + chips + table + '</div>';
   }
 
   function area(label, field, value, rows, ph) {
@@ -210,8 +204,8 @@ window.RadarScreening = function (ctx) {
   function savedTab(id) { try { var v = window.sessionStorage.getItem("scr-tab-" + id); return /^(prep|call|after)$/.test(v || "") ? v : ""; } catch (e) { return ""; } }
   function renderSheet(id) {
     var s = sheets[id];
-    if (!s) { loadSheet(id); return '<div class="tal">' + nav(false) + '<div class="empty">Loading screening sheet…</div></div>'; }
-    if (s.missing) return '<div class="tal">' + nav(false) + '<div class="empty">' + esc(s.missing) + '</div></div>';
+    if (!s) { loadSheet(id); return '<div class="tal">' + '<div class="empty">Loading screening sheet…</div></div>'; }
+    if (s.missing) return '<div class="tal">' + '<div class="empty">' + esc(s.missing) + '</div></div>';
     // The client's name is only shown while preparing, in case the screen is shared on the call.
     var t = tab[id] || savedTab(id) || (s.status === "done" || s.status === "reviewed" ? "after" : "prep");
     tab[id] = t;
@@ -334,6 +328,8 @@ window.RadarScreening = function (ctx) {
   return {
     active: function () { return !!route(); },
     render: function () { var r = route(); return r.page === "list" ? renderList() : renderSheet(r.id); },
+    // For the Home page: what's planned. Loads in the background the first time.
+    items: function () { if (!loading && Date.now() - loadedAt > 60000) { loadedAt = Date.now(); load(true); } return data ? data.items : []; },
     profilePanel: profilePanel,
     forget: function () { data = null; sheets = {}; } // after a candidate is deleted
   };
