@@ -55,6 +55,7 @@ function parse(q, people, today) {
   else if ((m = take(/\b(?:who )?(?:replied|answered|responded|wrote back|got back)(?: to (?:me|us))?\b/))) contact = { type: "contact", how: "replied" };
   else if (take(new RegExp("\\b" + NO + "(?: \\w+){0,3} (?:" + VERB + "|contact)\\b")) || take(/\buncontacted\b/)) contact = { type: "contact", how: "never" };
   else if ((m = take(new RegExp("\\b(?:(i|we|you|john|kai|brian) )?(?:have |has |had |'ve |ve )?(?:already )?" + VERB + "\\b")))) contact = { type: "contact", how: "yes" };
+  if (contact && /repl/.test(contact.how)) take(new RegExp("\\b(?:(?:i|we|you) )?(?:have |has |had |'ve |ve )?(?:already )?" + VERB + "\\b")); // "contacted about CPQ, never replied"
   if (contact) {
     if ((m = take(/\bby (me|john|kai|brian)\b/))) contact.by = m[1];
     const at = new RegExp("~[ ~]*(?:them |to |me |us )?" + ABOUT + "\\b").exec(s);

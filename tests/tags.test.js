@@ -29,6 +29,7 @@ test("questions in plain words", () => {
   assert.deepStrictEqual(ask("Platform Developer II certified people in Mexico"), ["Certificate: Platform Developer II", "In Mexico"]);
   assert.deepStrictEqual(ask("Java or Python"), ["Java or Python"]); assert.deepStrictEqual(ask("Java and Python"), ["Java", "Python"]);
   assert.deepStrictEqual(ask("who hasn't replied"), ["Hasn't replied"]); assert.deepStrictEqual(ask("never contacted"), ["Never contacted"]);
+  assert.deepStrictEqual(ask("Contacted about Marketing Cloud, never replied"), ["Hasn't replied about Salesforce Marketing Cloud"]);
   assert.deepStrictEqual(ask("(((  or and ???"), []);
 });
 
