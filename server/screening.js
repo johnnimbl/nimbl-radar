@@ -88,7 +88,7 @@ function toJson(r, full) {
   const suggestions = cleanSuggestions(r.suggestions, questions, r.transcript);
   const out = {
     id: r.id, talentId: r.talent_id, talentName: r.talent_name, leadId: r.lead_id, company: r.company || "", jdId: r.jd_id,
-    roleTitle: r.role_title, interviewer: r.interviewer, callDate: dateStr(r.call_date), callTime: r.call_time, inCalendar: !!r.event_id, meetLink: r.meet_link || "", status: r.status,
+    roleTitle: r.role_title, interviewer: r.interviewer, callDate: dateStr(r.call_date), callTime: r.call_time, inCalendar: !!r.event_id, meetLink: r.meet_link || "", transcriptWanted: !!r.event_id && r.call_notes && !r.transcript && r.transcript_state === "", transcriptDeleted: r.transcript_state === "deleted" && !r.transcript, status: r.status,
     outcome: cleanOutcome(r.outcome), hasTranscript: !!r.transcript, suggestionCount: Object.keys(suggestions).length,
     waitingForClaude: !!r.transcript && !(r.suggestions && r.suggestions.items) && r.status !== "reviewed",
     asked: questions.filter((q) => obj(obj(r.answers)[q.id]).done).length, total: questions.length,
@@ -209,6 +209,12 @@ async function reopen(pool, id) {
   await pool.query("update screenings set status = 'done', reviewed_at = null, reviewed_by = '', updated_at = now() where id = $1", [String(id)]);
   return get(pool, id);
 }
+// The candidate doesn't want it kept: gone from here, along with what was suggested from it, and never fetched again.
+async function forgetTranscript(pool, id) {
+  await row(pool, id);
+  await pool.query("update screenings set transcript = '', suggestions = '{}'::jsonb, transcript_state = 'deleted', call_notes = false, updated_at = now() where id = $1", [String(id)]);
+  return get(pool, id);
+}
 async function remove(pool, id) { await pool.query("delete from screenings where id = $1", [String(id)]); return { ok: true }; }
 
-module.exports = { list, get, create, update, apply, review, reopen, remove };
+module.exports = { list, get, create, update, apply, review, reopen, remove, forgetTranscript };

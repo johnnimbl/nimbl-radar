@@ -328,6 +328,10 @@ create table if not exists screenings (
 alter table screenings add column if not exists event_id text not null default '';
 alter table screenings add column if not exists event_calendar text not null default '';
 alter table screenings add column if not exists meet_link text not null default '';
+alter table screenings add column if not exists event_by text not null default '';
+-- Did the invitation say there'd be a transcript, and what became of it: '' | 'fetched' | 'deleted' (never fetched again).
+alter table screenings add column if not exists call_notes boolean not null default false;
+alter table screenings add column if not exists transcript_state text not null default '';
 alter table screenings add column if not exists call_minutes integer not null default 0;
 create index if not exists screenings_talent_idx on screenings(talent_id);
 alter table screenings enable row level security;

@@ -188,7 +188,9 @@ window.RadarScreening = function (ctx) {
       return '<label class="sc-f"><span>' + OUT_LABELS[k] + '</span><input type="text" data-sc-f="outcome.' + k + '" value="' + esc(s.outcome[k] || "") + '" placeholder="' + (ph || "") + '"></label>';
     }
     return '<div class="tp-grid"><div class="tp-col"><section class="panel tp-panel"><h3>Call transcript</h3>' +
-        area("Paste the Google Meet transcript", "transcript", s.transcript, 10) +
+        (s.transcriptWanted ? '<div class="tal-warn">Radar adds the transcript by itself after the call, once Google has it ready. <button type="button" class="btn-link" data-sc="pull">Check now</button></div>' : s.transcriptDeleted ? '<p class="tp-note">The transcript was deleted from Radar.</p>' : "") +
+        area(s.transcriptWanted ? "Or paste it here" : "Google Meet transcript", "transcript", s.transcript, 10) +
+        (s.transcript || s.transcriptWanted ? '<button type="button" class="btn-link" data-sc="forget">' + (s.transcript ? "Delete the transcript" : "Don\'t fetch a transcript for this call") + '</button>' : "") +
         (s.waitingForClaude ? '<div class="tal-warn">Waiting for Claude. Ask Claude to "read the screening transcripts in Radar", then check the suggestions here.</div>' : "") +
       '</section>' + renderSuggestions(s) + '</div>' +
       '<div class="tp-col"><section class="panel tp-panel"><h3>Outcome</h3><div class="sc-grid">' + pick("recommendation") + pick("english") + pick("usHours") +
@@ -310,6 +312,12 @@ window.RadarScreening = function (ctx) {
     else if (a === "apply") { var off = picks[s.id] || {}; act(s, "/apply", { keys: Object.keys(s.suggestions).filter(function (k) { return off[k] !== false; }) }).then(function () { delete picks[s.id]; }); }
     else if (a === "review") { act(s, "/review").then(function (n) { if (n) { ctx.reloadTalent(); ctx.toast("Reviewed. Added to " + n.talentName + "'s profile."); } }); }
     else if (a === "reopen") act(s, "/reopen");
+    else if (a === "pull") { b.disabled = true; flush().then(function () { return api("POST", "/api/screenings/" + s.id + "/transcript"); }).then(function (r) { sheets[s.id] = r.sheet; data = null; ctx.render(); if (r.said) ctx.toast(r.said); }).catch(function (e) { b.disabled = false; say(e); }); }
+    else if (a === "forget") {
+      if (s.transcript && !window.confirm("Delete the transcript and anything suggested from it? Answers already saved in this sheet or on their profile stay, so clear those yourself. Google keeps its own copy in Drive: delete that too.")) return;
+      if (queue[s.id]) delete queue[s.id].transcript;
+      flush().then(function () { return api("DELETE", "/api/screenings/" + s.id + "/transcript"); }).then(function (n) { sheets[s.id] = n; data = null; ctx.render(); }).catch(say);
+    }
     else if (a === "remove") {
       if (!window.confirm("Delete this screening sheet, including its notes and transcript?" + (s.inCalendar ? " The call stays in Google Calendar: cancel it there if it's off." : ""))) return;
       delete queue[s.id];

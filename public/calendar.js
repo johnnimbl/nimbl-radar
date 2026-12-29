@@ -42,7 +42,7 @@ window.RadarCalendar = function (ctx) {
 
   /* ---------------- the booking being made ---------------- */
   function rid() { var a = new Uint8Array(12); window.crypto.getRandomValues(a); return [].map.call(a, function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""); }
-  function blank() { return { date: "", from: null, minutes: 30, tid: "", q: "", c: null, jdId: "", roleTitle: "", email: "", step: "edit", title: "", description: "", requestId: rid(), error: "", clash: false, busy: false }; }
+  function blank() { return { date: "", from: null, minutes: 30, tid: "", q: "", c: null, jdId: "", roleTitle: "", email: "", notes: true, step: "edit", title: "", description: "", requestId: rid(), error: "", clash: false, busy: false }; }
   function choose(tid) {
     if (!form) form = blank();
     form.tid = tid; form.c = null; form.q = ""; form.error = ""; draw();
@@ -108,7 +108,7 @@ window.RadarCalendar = function (ctx) {
   }
   function invite() {
     var u = ctx.user(), t = form.c || ctx.talent().filter(function (x) { return x.id === form.tid; })[0] || { name: "" };
-    return CT.invite({ name: t.name, person: who().name, booker: u ? u.name || u.email : "", role: role(), linkedin: form.c ? form.c.linkedin : "" });
+    return CT.invite({ name: t.name, person: who().name, booker: u ? u.name || u.email : "", role: role(), linkedin: form.c ? form.c.linkedin : "", notes: form.notes });
   }
   function field(label, html, note) { return '<label class="cal-f"><span>' + label + '</span>' + html + (note ? '<em>' + note + '</em>' : "") + '</label>'; }
   function opt(v, l, cur) { return '<option value="' + esc(v) + '"' + (String(v) === String(cur) ? " selected" : "") + '>' + esc(l) + '</option>'; }
@@ -128,6 +128,7 @@ window.RadarCalendar = function (ctx) {
   function card() {
     var w = week(), p = who();
     if (done) return '<section class="panel cal-card"><h3>Invitation sent</h3><p>' + esc(done.name) + ' gets it at <b>' + esc(done.sentTo) + '</b>, and it\'s in ' + esc(done.who) + '\'s calendar for ' + esc(done.when) + '.</p>' +
+      (done.notes === "on" ? '<p>Notes and the transcript start by themselves once ' + esc(done.who) + ' joins.</p>' : done.notes === "manual" ? '<p class="cal-hint">Google didn\'t let Radar switch on notes for this call. ' + esc(done.who) + ' needs to start them in Google Meet when the call begins.</p>' : "") +
       (done.screeningId ? '<button type="button" class="btn btn-primary" data-sc="open" data-id="' + esc(done.screeningId) + '">Open the call sheet</button>' : '<p class="cal-err">The call sheet didn\'t save. You can start one from their profile.</p>') + '<button type="button" class="btn" data-cal="close">Book another</button></section>';
     if (picked) return '<section class="panel cal-card"><div class="cal-ch"><h3>' + esc(picked.title) + '</h3><button type="button" class="btn-link" data-cal="close">Close</button></div><p>' + longDay(picked.date) + ', ' + CT.hhmm(picked.from) + " to " + CT.hhmm(picked.to) + '</p>' + (picked.guest ? '<p>Invitation: <b>' + GUEST[picked.guest] + '</b></p>' : "") +
       (picked.screeningId ? '<button type="button" class="btn btn-primary" data-sc="open" data-id="' + esc(picked.screeningId) + '">Open the call sheet</button>' : "") + (safe(picked.meet) ? '<a class="btn" href="' + esc(picked.meet) + '" target="_blank" rel="noopener">Join the call</a>' : "") +
@@ -157,7 +158,8 @@ window.RadarCalendar = function (ctx) {
     var clash = form.clash || overlap();
     return '<section class="panel cal-card"><div class="cal-ch"><h3>Check the invitation</h3><button type="button" class="btn-link" data-cal="back">Change</button></div>' +
       '<p><b>' + longDay(form.date) + ', ' + span() + '</b><br>' + (theirTime() || "Madrid time.") + '</p><p>' + esc(p.name) + '\'s calendar, with a Google Meet link<br>To: <b>' + esc(form.email.trim()) + '</b></p>' +
-      field("Title", '<input type="text" id="cal-title" data-cal-f="title" value="' + esc(form.title) + '">') + field("Description", '<textarea id="cal-desc" rows="4" data-cal-f="description">' + esc(form.description) + '</textarea>', esc(CT.first(form.c.name)) + " sees all of this. Keep notes, rates and the client's name out of it.") +
+      field("Title", '<input type="text" id="cal-title" data-cal-f="title" value="' + esc(form.title) + '">') + field("Description", '<textarea id="cal-desc" rows="9" data-cal-f="description">' + esc(form.description) + '</textarea>', esc(CT.first(form.c.name)) + " sees all of this. Keep notes, rates and the client's name out of it. They can also change the event, such as moving it.") +
+      '<label class="cal-tick"><input type="checkbox" id="cal-notes" data-cal-f="notes"' + (form.notes ? " checked" : "") + '> Google Meet takes notes and a transcript</label>' +
       (clash ? '<p class="cal-err">' + esc(p.short) + ' has something else at that time.</p>' : "") + err() +
       '<button type="button" class="btn btn-primary" data-cal="send"' + (form.busy ? " disabled" : "") + '>' + (form.busy ? "Sending…" : clash ? "Send it anyway" : "Send the invitation") + '</button><p class="cal-note">Nothing is sent until you press this.</p></section>';
   }
@@ -167,7 +169,7 @@ window.RadarCalendar = function (ctx) {
     var w = week();
     if (w && !w.connected) return '<section class="panel cal-connect"><h2>Connect your Google Calendar</h2>' + (w.problem ? '<p class="cal-err">' + esc(w.problem) + '</p>' : "") +
       '<p>See the week for ' + esc(w.people.map(function (p) { return p.short; }).join(", ").replace(/, ([^,]*)$/, " and $1")) + ' here, click a free space and send the invitation.</p>' +
-      '<ul><li>Google will say Radar can view and edit events on all your calendars. Radar only adds the calls you book here.</li><li>Colleagues see your own events as "Busy". Candidate calls show by name.</li><li>Nothing is sent until you press send.</li></ul>' +
+      '<ul><li>Google will say Radar can view and edit events on all your calendars. Radar only adds the calls you book here.</li><li>It will also ask to change your Google Meet settings, so notes and transcripts can start by themselves, and to read your Meet calls. Radar only reads transcripts of calls booked here, and saves them with the call sheet.</li><li>Colleagues see your own events as "Busy". Candidate calls show by name.</li><li>Nothing is sent until you press send.</li></ul>' +
       (w.configured ? '<a class="btn btn-primary" href="/auth/calendar' + (routeTid ? "?candidate=" + encodeURIComponent(routeTid) : "") + '">Connect Google Calendar</a>' : '<p class="cal-err">Google sign-in isn\'t set up on this server.</p>') + '</section>';
     if (!w && !loading && problem) return '<div class="empty">' + esc(problem) + '<br><button type="button" class="btn btn-sm" data-cal="retry">Try again</button></div>';
     var people = (w && w.people) || (weeks._people || []), end = CT.addDays(start, days().length - 1);
@@ -235,8 +237,8 @@ window.RadarCalendar = function (ctx) {
     if (form.busy) return;
     var f = form, p = who();
     f.busy = true; f.error = ""; draw();
-    api("POST", "/api/calendar/book", { person: person, date: f.date, time: CT.hhmm(f.from), minutes: f.minutes, talentId: f.tid, jdId: f.jdId, roleTitle: role(), email: f.email.trim(), title: f.title, description: f.description, requestId: f.requestId, force: !!(f.clash || overlap()) }).then(function (r) {
-      done = { name: f.c.name, sentTo: r.sentTo, who: p.short, when: longDay(f.date) + ", " + span(), screeningId: r.screeningId };
+    api("POST", "/api/calendar/book", { person: person, date: f.date, time: CT.hhmm(f.from), minutes: f.minutes, talentId: f.tid, jdId: f.jdId, roleTitle: role(), email: f.email.trim(), title: f.title, description: f.description, requestId: f.requestId, notes: f.notes, force: !!(f.clash || overlap()) }).then(function (r) {
+      done = { name: f.c.name, sentTo: r.sentTo, who: p.short, when: longDay(f.date) + ", " + span(), screeningId: r.screeningId, notes: r.notes };
       form = null; routeTid = ""; window.history.replaceState(null, "", "#talent/calendar"); ctx.booked(); load();
     }).catch(function (e) {
       f.busy = false;
@@ -248,6 +250,7 @@ window.RadarCalendar = function (ctx) {
   document.addEventListener("change", change);
   function change(ev) {
     var k = ev.target.getAttribute && ev.target.getAttribute("data-cal-f"); if (!k || !form) return;
+    if (k === "notes") { form.notes = ev.target.checked; form.description = CT.withNotes(form.description, form.notes); draw(); return; }
     var v = ev.target.value, was = form[k];
     if (k === "date" && !/^20\d\d-\d\d-\d\d$/.test(v)) return;
     form[k] = k === "from" || k === "minutes" ? Number(v) : v;

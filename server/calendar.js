@@ -10,10 +10,12 @@ const CT = require("../public/caltime");
 const screening = require("./screening");
 
 const SCOPE = "https://www.googleapis.com/auth/calendar.events";
+// Lets Radar switch on notes and transcripts for the calls it books. Optional: booking works without it.
+const MEET_SCOPE = "https://www.googleapis.com/auth/meetings.space.settings https://www.googleapis.com/auth/meetings.space.readonly"; // the second reads the transcript afterwards
 // Tests stand in for Google with a local server; never possible in production.
 const FAKE = process.env.NODE_ENV !== "production" ? process.env.RADAR_FAKE_GOOGLE || "" : "";
-const URLS = FAKE ? { auth: FAKE + "/auth", token: FAKE + "/token", info: FAKE + "/userinfo", api: FAKE + "/calendar/v3" }
-  : { auth: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", info: "https://www.googleapis.com/oauth2/v3/userinfo", api: "https://www.googleapis.com/calendar/v3" };
+const URLS = FAKE ? { auth: FAKE + "/auth", token: FAKE + "/token", info: FAKE + "/userinfo", api: FAKE + "/calendar/v3", meet: FAKE + "/meet/v2" }
+  : { auth: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", info: "https://www.googleapis.com/oauth2/v3/userinfo", api: "https://www.googleapis.com/calendar/v3", meet: "https://meet.googleapis.com/v2" };
 
 // Whose calendars appear: CALENDAR_PEOPLE="Name <email>, Name <email>"
 const PEOPLE = (process.env.CALENDAR_PEOPLE || "Kai Manson <kai@nimbl.ai>, Brian O'Hare <brian@nimbl.ai>, John Villarde <john@nimbl.ai>")
@@ -46,7 +48,7 @@ async function load(pool, email) {
 const redirectUri = () => (process.env.PUBLIC_URL || "").replace(/\/$/, "") + "/auth/calendar/callback";
 function authUrl(state, hint) {
   const p = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID || "test", redirect_uri: redirectUri(), response_type: "code",
-    scope: SCOPE + " email", access_type: "offline", prompt: "consent", state });
+    scope: SCOPE + " " + MEET_SCOPE + " email", access_type: "offline", prompt: "consent", state });
   if (hint) p.set("login_hint", hint);
   return URLS.auth + "?" + p;
 }
@@ -92,11 +94,11 @@ async function accessToken(pool, email) {
   tokens.set(key, { token: t.access_token, until: Date.now() + ((t.expires_in || 3600) - 120) * 1000 });
   return t.access_token;
 }
-async function google(pool, email, method, path, body) {
+async function google(pool, email, method, path, body, base) {
   const token = await accessToken(pool, email);
   let res;
   try {
-    res = await fetch(URLS.api + path, { method, signal: AbortSignal.timeout(15000), headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    res = await fetch((base || URLS.api) + path, { method, signal: AbortSignal.timeout(15000), headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   } catch (e) { throw fail(502, "Google Calendar isn't answering. Try again in a minute.", "unreachable"); }
   const data = await res.json().catch(() => ({}));
   if (res.ok) return data;
@@ -229,6 +231,22 @@ async function clientNamed(pool, text, talentId, jdId) {
   return (rows.map((r) => r.company).find((c) => { const k = String(c || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); return k.length > 2 && flat.includes(" " + k + " "); })) || "";
 }
 
+// Has Google Meet start notes and the transcript by itself. Only the call's organiser may, and only on some
+// Google plans, so a "no" is normal: the person is told to press the button in the call instead.
+async function autoNotes(pool, email, meetLink) {
+  const code = meetCode(meetLink);
+  if (!code) return false;
+  const config = { artifactConfig: { transcriptionConfig: { autoTranscriptionGeneration: "ON" }, smartNotesConfig: { autoSmartNotesGeneration: "ON" } } };
+  const mask = "config.artifactConfig.transcriptionConfig,config.artifactConfig.smartNotesConfig";
+  try {
+    const space = await google(pool, email, "GET", "/spaces/" + code, null, URLS.meet).catch(() => null);
+    const name = space && /^spaces\/[\w-]+$/.test(space.name || "") ? space.name : "spaces/" + code;
+    const got = await google(pool, email, "PATCH", "/" + name + "?updateMask=" + encodeURIComponent(mask), { config }, URLS.meet);
+    const a = (got.config || {}).artifactConfig || {};
+    return (a.transcriptionConfig || {}).autoTranscriptionGeneration === "ON" && (a.smartNotesConfig || {}).autoSmartNotesGeneration === "ON";
+  } catch (e) { console.error("Meet notes not switched on:", e.google || "", e.message); return false; }
+}
+
 async function book(pool, email, body) {
   const b = body || {}, person = PEOPLE.find((p) => p.id === b.person);
   if (!person) throw fail(400, "Choose who is taking the call.");
@@ -261,7 +279,7 @@ async function book(pool, email, body) {
     try {
       ev = await google(pool, email, "POST", calPath(person.id) + "?sendUpdates=all&conferenceDataVersion=1", {
         id: eventId, summary: title, description, start: { dateTime: b.date + "T" + b.time + ":00", timeZone: CT.ZONE }, end: { dateTime: iso(to), timeZone: CT.ZONE },
-        attendees: [{ email: guest }], conferenceData: { createRequest: { requestId: b.requestId, conferenceSolutionKey: { type: "hangoutsMeet" } } },
+        attendees: [{ email: guest }], guestsCanModify: true, conferenceData: { createRequest: { requestId: b.requestId, conferenceSolutionKey: { type: "hangoutsMeet" } } },
         extendedProperties: { private: { radarTalent: t.id } }, // only visible on this copy, not to the candidate
       });
     } catch (e) {
@@ -272,6 +290,7 @@ async function book(pool, email, body) {
   }
 
   // The invitation is out. Whatever happens next must not look like it failed.
+  const notes = b.notes === true ? ((await autoNotes(pool, email, ev.hangoutLink)) ? "on" : "manual") : "off";
   let sheet = null;
   try {
     if (guest !== t.email) await pool.query("update talent set email = $2, updated_at = now() where id = $1", [t.id, guest]);
@@ -279,9 +298,71 @@ async function book(pool, email, body) {
     const open = done || (await pool.query(`select id from screenings where talent_id = $1 and status = 'prep' and event_id = '' and ((jd_id <> '' and jd_id = $2) or lower(role_title) = lower($3)) order by updated_at desc limit 1`, [t.id, jdId, role])).rows[0];
     const facts = { interviewer: person.short, callDate: b.date, callTime: b.time };
     sheet = open ? await screening.update(pool, open.id, facts) : await screening.create(pool, Object.assign({ talentId: t.id, jdId, roleTitle: role }, facts), email);
-    await pool.query("update screenings set event_id = $2, event_calendar = $3, meet_link = $4, call_minutes = $5 where id = $1", [sheet.id, eventId, person.id, ev.hangoutLink || "", minutes]);
+    await pool.query("update screenings set event_id = $2, event_calendar = $3, meet_link = $4, call_minutes = $5, event_by = $6, call_notes = $7 where id = $1", [sheet.id, eventId, person.id, ev.hangoutLink || "", minutes, email, b.notes === true]);
   } catch (e) { console.error("Call booked, sheet not saved:", e.message); }
-  return { ok: true, eventId, sentTo: guest, link: ev.htmlLink || "", meet: ev.hangoutLink || "", screeningId: sheet ? sheet.id : "" };
+  return { ok: true, eventId, sentTo: guest, link: ev.htmlLink || "", meet: ev.hangoutLink || "", notes, screeningId: sheet ? sheet.id : "" };
 }
 
-module.exports = { configured, authUrl, finishConnect, disconnect, status, week, candidate, book, PEOPLE, isCall, seal, unseal };
+// ---------------------------------------------------------------- the transcript, after the call
+// Google gives a call's transcript only to its organiser, so the person who booked it is tried first, then the
+// person whose calendar it's in. Only for calls booked here whose invitation said there'd be a transcript.
+const meetCode = (link) => (/^https:\/\/meet\.google\.com\/([a-z]+-[a-z]+-[a-z]+)/.exec(link || "") || [])[1] || "";
+async function readTranscript(pool, email, code) {
+  const all = async (path, key, params) => {
+    const out = []; let pageToken = "";
+    do {
+      const p = new URLSearchParams(Object.assign({ pageSize: "100" }, params)); if (pageToken) p.set("pageToken", pageToken);
+      const d = await google(pool, email, "GET", path + "?" + p, null, URLS.meet);
+      out.push(...(d[key] || [])); pageToken = d.nextPageToken || "";
+    } while (pageToken);
+    return out;
+  };
+  const records = (await all("/conferenceRecords", "conferenceRecords", { filter: 'space.meeting_code = "' + code + '"' })).sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)));
+  if (records.some((r) => !r.endTime)) return { pending: true, text: "" };
+  const lines = [];
+  for (const r of records) {
+    const list = await all("/" + r.name + "/transcripts", "transcripts");
+    if (list.some((t) => t.state === "STARTED")) return { pending: true, text: "" };
+    if (!list.length) continue;
+    const names = new Map((await all("/" + r.name + "/participants", "participants")).map((p) => [p.name, ((p.signedinUser || p.anonymousUser || p.phoneUser || {}).displayName || "Guest").replace(/[\r\n:]+/g, " ")]));
+    for (const t of list) for (const e of await all("/" + t.name + "/entries", "transcriptEntries")) {
+      const who = names.get(e.participant) || "Guest", last = lines[lines.length - 1], text = String(e.text || "").trim();
+      if (!text) continue;
+      if (last && last.who === who) last.text += " " + text; else lines.push({ who, text });
+    }
+  }
+  return { pending: false, text: lines.map((l) => l.who + ": " + l.text).join("\n") };
+}
+// Returns what happened, in words, for the "Check now" button.
+async function pullOne(pool, id) {
+  const s = (await pool.query("select id, event_by, event_calendar, meet_link, call_date::text d, call_time t, call_minutes m, transcript, transcript_state from screenings where id = $1", [String(id)])).rows[0];
+  if (!s) throw fail(404, "That screening sheet no longer exists.");
+  const code = meetCode(s.meet_link);
+  if (!code || s.transcript || s.transcript_state === "deleted") return "";
+  if (!s.d || !/^\d\d:\d\d$/.test(s.t) || CT.toUtc(s.d, s.t) > Date.now()) return "The call hasn't happened yet.";
+  let said = "Nobody on this call has connected their Google Calendar to Radar.";
+  for (const email of [...new Set([s.event_by, s.event_calendar])]) {
+    if (!(await status(pool, email)).connected) continue;
+    let got;
+    try { got = await readTranscript(pool, email, code); } catch (e) { said = e.noAccess || e.google === 404 ? "Google didn't let Radar read this call's transcript. Paste it here instead." : e.message; continue; }
+    if (got.pending) return "Google is still preparing the transcript. Radar will keep checking.";
+    if (!got.text) { said = "Google has no transcript for this call yet. If nobody started it, there won't be one."; continue; }
+    // Somebody may have pasted or deleted it meanwhile: theirs stands.
+    const r = await pool.query("update screenings set transcript = $2, transcript_state = 'fetched', suggestions = '{}'::jsonb, status = case when status in ('prep','booked') then 'done' else status end, updated_at = now() where id = $1 and transcript = '' and transcript_state <> 'deleted' returning id", [s.id, got.text.slice(0, 200000)]);
+    return r.rowCount ? "Transcript added." : "";
+  }
+  return said;
+}
+// Runs while Radar is awake, and when somebody opens Home or the call sheets. Google keeps transcripts for 30 days.
+let lastPull = 0;
+async function pullTranscripts(pool, gapMs = 5 * 60000) {
+  if (Date.now() - lastPull < gapMs) return;
+  lastPull = Date.now();
+  const rows = (await pool.query("select id, call_date::text d, call_time t, call_minutes m from screenings where call_notes and event_id <> '' and transcript = '' and transcript_state = '' and status in ('booked','done') and call_date between current_date - 29 and current_date + 1")).rows;
+  for (const s of rows) {
+    if (!/^\d\d:\d\d$/.test(s.t) || CT.toUtc(s.d, s.t) + 10 * 60000 > Date.now()) continue;
+    await pullOne(pool, s.id).catch((e) => console.error("Transcript:", e.message));
+  }
+}
+
+module.exports = { pullOne, pullTranscripts, configured, authUrl, finishConnect, disconnect, status, week, candidate, book, PEOPLE, isCall, seal, unseal };

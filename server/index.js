@@ -529,7 +529,10 @@ const screen = (fn) => async (req, res) => {
     res.status(err.status || 500).json({ error: err.status ? err.message : "Something went wrong with that screening sheet." });
   }
 };
-app.get("/api/screenings", ensureAuthenticated, screen((req, db) => screening.list(db)));
+const pull = () => calendar.pullTranscripts(pool).catch((err) => console.error("Transcripts:", err.message)); // in the background
+app.get("/api/screenings", ensureAuthenticated, screen((req, db) => { pull(); return screening.list(db); }));
+app.post("/api/screenings/:id/transcript", ensureAuthenticated, screen(async (req, db) => { const said = await calendar.pullOne(db, req.params.id); return { said, sheet: await screening.get(db, req.params.id) }; }));
+app.delete("/api/screenings/:id/transcript", ensureAuthenticated, screen((req, db) => screening.forgetTranscript(db, req.params.id)));
 app.get("/api/screenings/:id", ensureAuthenticated, screen((req, db) => screening.get(db, req.params.id)));
 app.post("/api/screenings", ensureAuthenticated, screen((req, db) => screening.create(db, req.body || {}, emailOf(req))));
 app.put("/api/screenings/:id", ensureAuthenticated, screen((req, db) => screening.update(db, req.params.id, req.body || {})));
@@ -760,6 +763,7 @@ app.listen(port, () => {
     .then((r) => { if (r.checked) console.log(`Company LinkedIn: checked ${r.checked} websites, found ${r.found}.`); })
     .catch((err) => console.error("Company LinkedIn:", err.message));
   if (!process.env.RADAR_NO_BACKGROUND) {
+    setInterval(pull, 10 * 60 * 1000);
     setTimeout(() => fillLinkedins(120), 20 * 1000);
     setInterval(() => fillLinkedins(25), 6 * 3600 * 1000);
   }

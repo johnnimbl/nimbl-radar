@@ -1269,6 +1269,7 @@ button.cal-ev:focus-visible,.cal-ev.sel{outline:2px solid var(--teal);z-index:2;
 .cal-row input,.cal-row select{padding:8px 5px;font-size:.8rem;}
 .cal-f textarea{resize:vertical;}
 .cal-who{display:flex;justify-content:space-between;gap:8px;}
+.cal-tick{display:flex;gap:8px;align-items:center;font-weight:600;cursor:pointer;} .cal-tick input{width:17px;height:17px;accent-color:var(--teal);margin:0;}
 .cal-note:empty{display:none;} .cal-note{font-size:.78rem;color:var(--ink-soft);}
 .cal-hint{background:var(--surface-2);border-radius:8px;padding:9px 11px;font-weight:600;}
 .cal-err{color:var(--critical);font-weight:600;margin:0;}

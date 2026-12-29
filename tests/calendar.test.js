@@ -18,6 +18,9 @@ test("times: Madrid clocks, clock changes and candidates' time zones", () => {
   assert.strictEqual(CT.monday("2027-01-03"), "2026-12-28");
   assert.strictEqual(CT.invite({ name: "Łukasz Nowak", person: "Kai Manson", booker: "john" }).title, "Łukasz & Kai (J)");
   assert.strictEqual(CT.invite({ name: "Eva H", person: "John Villarde", booker: "John" }).title, "Eva & John");
+  const d = CT.invite({ name: "Eva", person: "Kai", role: "Architect", linkedin: "https://x", notes: true }).description;
+  assert.strictEqual(d, "Architect\nhttps://x\n\n" + CT.NOTES);
+  assert.strictEqual(CT.withNotes("Hello\n\n" + CT.NOTES + "\n\nBye", false), "Hello\n\nBye");
 });
 
 test("calendar: connect, privacy, booking, moves and cancellations", { skip: !DB && "set TEST_DATABASE_URL" }, async (t) => {
@@ -69,15 +72,32 @@ test("calendar: connect, privacy, booking, moves and cancellations", { skip: !DB
   assert.strictEqual(g.sent.length, 0, "nothing sent by a refused booking");
 
   const sheet = await require("../server/screening").create(pool, { talentId: x, roleTitle: "MC Architect" }, me);
-  g.dropNext = true; const r = req(); // Google books it but the answer is lost
+  g.dropNext = true; const r = req({ notes: true }); // Google books it but the answer is lost
   await assert.rejects(cal.book(pool, me, r), /Press send again/);
-  const done = await cal.book(pool, me, r); await cal.book(pool, me, r);
+  const done = await cal.book(pool, me, r); g.meet = false; const again = await cal.book(pool, me, r);
+  assert.deepStrictEqual([done.notes, again.notes], ["on", "manual"], "a refusal by Google Meet doesn't fail the booking");
+  assert.strictEqual(g.notes[0].space, "spaces/jQCF");
+  assert.strictEqual(g.calendars[kai].events.find((e) => e.id === done.eventId).guestsCanModify, true);
   assert.deepStrictEqual(g.sent, [{ to: ["lukasz@example.com"], title: "Łukasz & Kai (J)", body: "MC Architect" }], "one invitation only");
   assert.strictEqual(done.screeningId, sheet.id, "uses the sheet being prepared");
   const row = async () => (await pool.query("select interviewer, call_date::text d, call_time t, status, call_minutes m, meet_link from screenings where id = $1", [sheet.id])).rows[0];
   assert.deepStrictEqual(await row(), { interviewer: "Kai", d: wed, t: "18:00", status: "booked", m: 30, meet_link: "https://meet.google.com/abc-defg-hij" });
   assert.strictEqual((await pool.query("select email from talent where id = $1", [x])).rows[0].email, "lukasz@example.com");
   await assert.rejects(cal.book(pool, me, Object.assign({}, r, { time: "19:00" })), /already booked/);
+
+  // The transcript, once the call is over.
+  const get = async () => (await pool.query("select transcript, status, transcript_state s from screenings where id = $1", [sheet.id])).rows[0];
+  g.meet = true; g.call = { live: true, said: [[1, "Hi."], [1, "What's your notice period?"], [2, "Two weeks."], [1, "Thanks"]] };
+  await cal.pullTranscripts(pool, 0); assert.strictEqual((await get()).transcript, "", "not before the call");
+  await pool.query("update screenings set call_date = current_date - 1 where id = $1", [sheet.id]);
+  await pool.query("update screenings set call_notes = false where id = $1", [sheet.id]); g.call.live = false;
+  await cal.pullTranscripts(pool, 0); assert.strictEqual((await get()).transcript, "", "not when the invitation didn't say so");
+  await pool.query("update screenings set call_notes = true where id = $1", [sheet.id]); g.call.live = true;
+  assert.match(await cal.pullOne(pool, sheet.id), /still preparing/); g.call.live = false; await cal.pullTranscripts(pool, 0);
+  assert.deepStrictEqual(await get(), { transcript: "Kai Manson: Hi. What's your notice period?\nLukasz: Two weeks.\nKai Manson: Thanks", status: "done", s: "fetched" });
+  const gone = await require("../server/screening").forgetTranscript(pool, sheet.id); assert.strictEqual(gone.transcriptDeleted, true);
+  await cal.pullTranscripts(pool, 0); await cal.pullOne(pool, sheet.id); assert.strictEqual((await get()).transcript, "", "deleted stays deleted");
+  await pool.query("update screenings set status = 'booked', call_date = $2 where id = $1", [sheet.id, wed]);
 
   // Moved in Google, within the week and then out of it; then cancelled.
   const ev = g.calendars[kai].events.find((e) => e.id === done.eventId), move = (d, a, b) => { const n = g.add(kai, { start: at(d, a), end: at(d, b) }); g.calendars[kai].events.pop(); ev.start = n.start; ev.end = n.end; };

@@ -46,10 +46,16 @@
 
   function first(n) { return String(n || "").trim().split(/\s+/)[0] || ""; }
   // "Łukasz & Kai (J)", the way the team titles its calls: candidate, who's calling, who booked it.
+  var NOTES = "Google Meet will take notes and a transcript of our call. We keep them with your profile and use them to write up what we talked about. If you'd rather it didn't, tell us before or at the start and we'll switch it off. You can also ask us to delete them afterwards.";
+  // Adds or takes out the line about notes, leaving anything typed by hand alone.
+  function withNotes(text, on) {
+    var t = String(text || "").replace(NOTES, "").replace(/\n{3,}/g, "\n\n").trim();
+    return on ? (t ? t + "\n\n" : "") + NOTES : t;
+  }
   function invite(o) {
     var who = first(o.person), by = first(o.booker);
     return { title: first(o.name) + " & " + who + (by && by.toLowerCase() !== who.toLowerCase() ? " (" + by.charAt(0).toUpperCase() + ")" : ""),
-      description: [o.role, o.linkedin].filter(Boolean).join("\n") };
+      description: withNotes([o.role, o.linkedin].filter(Boolean).join("\n"), o.notes) };
   }
-  return { ZONE: ZONE, wall: parts, toUtc: toUtc, hhmm: hhmm, mins: mins, addDays: addDays, monday: monday, zoneFor: zoneFor, invite: invite, first: first };
+  return { ZONE: ZONE, wall: parts, toUtc: toUtc, hhmm: hhmm, mins: mins, addDays: addDays, monday: monday, zoneFor: zoneFor, invite: invite, NOTES: NOTES, withNotes: withNotes, first: first };
 }));
