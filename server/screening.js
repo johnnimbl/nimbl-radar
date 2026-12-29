@@ -6,7 +6,9 @@ const crypto = require("crypto");
 const hiring = require("./hiring");
 
 const STATUSES = ["prep", "booked", "done", "reviewed"];
+const DEPTHS = ["quick", "standard", "deep"];
 const OUTCOME = {
+  presence: ["Great", "OK", "Weak"],
   recommendation: ["Put forward", "Put forward after checks", "Second call", "Not a fit"],
   english: ["Basic", "Conversational", "Professional", "Fluent / C1+"],
   usHours: ["Yes, full overlap", "Partial overlap", "No"],
@@ -43,8 +45,16 @@ function cleanQuestions(list) {
     let id = /^[a-zA-Z0-9_-]{1,40}$/.test(q.id || "") ? q.id : qid();
     if (seen.has(id)) id = qid();
     seen.add(id);
-    return { id, section: str(q.section, 60).trim() || "Role", q: str(q.q, 400).trim(), hint: str(q.hint, 400).trim(), must: q.must === true };
+    return { id, section: str(q.section, 60).trim() || "Role", q: str(q.q, 400).trim(), hint: str(q.hint, 400).trim(), must: q.must === true, quick: q.quick === true };
   }).filter((q) => q.q);
+}
+// Every sheet has a short version. Sheets written before that existed get one worked out: the opening, two
+// must-ask questions about their work, and the practical must-asks.
+function withQuick(list) {
+  if (!list.length || list.some((q) => q.quick)) return list;
+  const core = /^(warm-up|practicalities|close)$/i;
+  const work = list.filter((q) => q.must && !core.test(q.section)).slice(0, 2);
+  return list.map((q) => Object.assign({}, q, { quick: work.includes(q) || /^warm-up$/i.test(q.section) || (q.must && core.test(q.section)) }));
 }
 // Claude writes these straight into the database, so they are cleaned on the way out.
 // { items: { "<question id>" | "outcome.<field>": { value, quote } } }
@@ -64,11 +74,18 @@ function cleanSuggestions(s, questions, transcript) {
   return items;
 }
 
-const CORE_START = [{ section: "Warm-up", q: "Tell me about your current role. Who do you work with, and on what?", hint: "Listen to their English and presence.", must: true }];
+// The quick intro is the same for every role: how they speak, how they come across, and a project or two.
+const CORE_START = [
+  { section: "Warm-up", q: "Are you happy for me to turn on the call transcript, so I don't miss anything?", hint: "Ask before you switch it on. If they say no, just take notes.", quick: true },
+  { section: "Warm-up", q: "Tell me a bit about yourself and what you're working on now.", hint: "Listen to their English and how they come across.", must: true, quick: true },
+  { section: "Projects", q: "Tell me about a recent project you're proud of. What was your part in it?", hint: "Good: easy to follow, and says what they did themselves.", must: true, quick: true },
+  { section: "Projects", q: "And one that was closer to this role?", hint: "It doesn't need to be technical. You want a real example.", quick: true },
+];
 const CORE_END = [
-  { section: "Practicalities", q: "Are you happy working US hours?", must: true },
-  { section: "Practicalities", q: "What is your notice period and salary expectation?", hint: "Note it; don't quote a figure.", must: true },
-  { section: "Close", q: "Is there anything you can send us, such as samples or certification links?" },
+  { section: "Practicalities", q: "Are you happy with a contract role on US hours?", must: true, quick: true },
+  { section: "Practicalities", q: "What is your notice period and rate expectation?", hint: "Note it; don't quote a figure.", must: true, quick: true },
+  { section: "Close", q: "Would you be happy for us to share your profile with the client?", hint: "Don't name the client. If yes, tick \"OK to share\" on their profile.", must: true, quick: true },
+  { section: "Close", q: "What questions do you have for me?", hint: "Tell them when they'll hear back." },
 ];
 function starter(jd) {
   const c = obj(jd && jd.content);
@@ -81,15 +98,15 @@ function starter(jd) {
   };
 }
 
-const SELECT = `select s.*, t.name talent_name, l.company from screenings s
+const SELECT = `select s.*, t.name talent_name, t.headline talent_headline, t.location talent_location, t.linkedin talent_linkedin, t.summary talent_summary, l.company from screenings s
   join talent t on t.id = s.talent_id left join leads l on l.id = s.lead_id`;
 
 function toJson(r, full) {
-  const questions = cleanQuestions(r.questions);
+  const questions = withQuick(cleanQuestions(r.questions));
   const suggestions = cleanSuggestions(r.suggestions, questions, r.transcript);
   const out = {
     id: r.id, talentId: r.talent_id, talentName: r.talent_name, leadId: r.lead_id, company: r.company || "", jdId: r.jd_id,
-    roleTitle: r.role_title, interviewer: r.interviewer, callDate: dateStr(r.call_date), callTime: r.call_time, inCalendar: !!r.event_id, meetLink: r.meet_link || "", transcriptWanted: !!r.event_id && r.call_notes && !r.transcript && r.transcript_state === "", transcriptDeleted: r.transcript_state === "deleted" && !r.transcript, status: r.status,
+    roleTitle: r.role_title, depth: DEPTHS.includes(r.depth) ? r.depth : "quick", interviewer: r.interviewer, callDate: dateStr(r.call_date), callTime: r.call_time, inCalendar: !!r.event_id, meetLink: r.meet_link || "", transcriptWanted: !!r.event_id && r.call_notes && !r.transcript && r.transcript_state === "", transcriptDeleted: r.transcript_state === "deleted" && !r.transcript, status: r.status,
     outcome: cleanOutcome(r.outcome), hasTranscript: !!r.transcript, suggestionCount: Object.keys(suggestions).length,
     waitingForClaude: !!r.transcript && !(r.suggestions && r.suggestions.items) && r.status !== "reviewed",
     // Claude's weekday run prepares each new sheet once and leaves the date here (docs/SCREENING.md).
@@ -97,7 +114,8 @@ function toJson(r, full) {
     asked: questions.filter((q) => obj(obj(r.answers)[q.id]).done).length, total: questions.length,
     reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at ? r.reviewed_at.toISOString() : "", updatedAt: r.updated_at.toISOString(),
   };
-  if (full) Object.assign(out, { brief: cleanBrief(r.brief), questions, answers: obj(r.answers), prepNotes: r.prep_notes, transcript: r.transcript, suggestions });
+  if (full) Object.assign(out, { brief: cleanBrief(r.brief), questions, answers: obj(r.answers), prepNotes: r.prep_notes, transcript: r.transcript, suggestions,
+    about: { headline: r.talent_headline || "", location: r.talent_location || "", linkedin: r.talent_linkedin || "", summary: r.talent_summary || "" } });
   return out;
 }
 
@@ -129,10 +147,10 @@ async function create(pool, body, email) {
   const date = isoDate(body.callDate);
   const id = "scr" + crypto.randomBytes(9).toString("hex");
   await pool.query(
-    `insert into screenings (id, talent_id, lead_id, jd_id, role_title, interviewer, call_date, call_time, status, brief, questions, created_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    `insert into screenings (id, talent_id, lead_id, jd_id, role_title, interviewer, call_date, call_time, status, brief, questions, created_by, depth)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
     [id, String(body.talentId), jd ? jd.lead_id : "", jd ? jd.id : "", title, str(body.interviewer, 80).trim(), date, str(body.callTime, 20),
-      date ? "booked" : "prep", JSON.stringify(cleanBrief(base.brief)), JSON.stringify(cleanQuestions(base.questions)), str(email, 200)]);
+      date ? "booked" : "prep", JSON.stringify(cleanBrief(base.brief)), JSON.stringify(withQuick(cleanQuestions(base.questions))), str(email, 200), DEPTHS.includes(body.depth) ? body.depth : "quick"]);
   if (date) await hiring.advance(pool, body.talentId, "Screening call", { leadId: jd ? jd.lead_id : "", title });
   return get(pool, id);
 }
@@ -144,6 +162,7 @@ async function update(pool, id, body) {
   const add = (sql, v) => { vals.push(v); sets.push(sql.replace("?", "$" + vals.length)); };
   if ("interviewer" in body) add("interviewer = ?", str(body.interviewer, 80).trim());
   if ("callDate" in body) add("call_date = ?", isoDate(body.callDate));
+  if (DEPTHS.includes(body.depth)) add("depth = ?", body.depth);
   if ("callTime" in body) add("call_time = ?", str(body.callTime, 20));
   if ("prepNotes" in body) add("prep_notes = ?", str(body.prepNotes, 8000));
   if ("brief" in body) add("brief = brief || ?::jsonb", JSON.stringify(Object.fromEntries(Object.entries(obj(body.brief)).filter(([k]) => k === "summary" || k === "check").map(([k, v]) => [k, str(v, 3000)]))));
@@ -206,7 +225,7 @@ async function review(pool, id, email) {
   ["english", "usHours", "notice"].forEach((k) => { if (s.outcome[k]) facts[k] = s.outcome[k]; });
   await pool.query("update talent set screening = screening || $2::jsonb, last_contacted = greatest(coalesce(last_contacted, $3::date), $3::date), updated_at = now() where id = $1", [s.talentId, JSON.stringify(facts), date]);
   const lines = ["Screening call: " + s.roleTitle, "Recommendation: " + s.outcome.recommendation];
-  [["summary", "Summary"], ["english", "English"], ["usHours", "US hours"], ["notice", "Notice period"], ["salary", "Salary expectation"], ["gaps", "Gaps"], ["samples", "Samples asked for"], ["nextStep", "Next step"]].forEach(([k, label]) => { if (s.outcome[k]) lines.push(label + ": " + s.outcome[k]); });
+  [["summary", "Summary"], ["presence", "How they came across"], ["english", "English"], ["usHours", "US hours"], ["notice", "Notice period"], ["salary", "Salary expectation"], ["gaps", "Gaps"], ["samples", "Samples asked for"], ["nextStep", "Next step"]].forEach(([k, label]) => { if (s.outcome[k]) lines.push(label + ": " + s.outcome[k]); });
   await pool.query("insert into talent_activities (talent_id, type, direction, summary, activity_date, lead_id) values ($1,'Call','Outbound',$2,$3,$4)", [s.talentId, lines.join("\n"), date, s.leadId]);
   if (s.outcome.recommendation === "Put forward") await hiring.advance(pool, s.talentId, "Approved", { leadId: s.leadId, title: s.roleTitle });
   return get(pool, id);

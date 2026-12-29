@@ -20,11 +20,14 @@ Radar has no AI of its own. Claude does this on the database.
    usHours (Yes, full overlap | Partial overlap | No), notice, salary, gaps, samples, nextStep, summary.
    Don't rate English from a written transcript: leave that to the person who was on the call.
 
+## Kinds of call
+`depth`: quick (default: questions with `quick: true`, the same short intro for every role), standard (quick plus `must`), deep (all). First calls are for English, how someone comes across, and a project or two, so keep the quick set short and not technical. A question with notes always shows.
+
 ## When John asks to "prepare the call sheets in Radar"
 Sheets with `status in ('prep','booked')` and no `brief.preparedAt`. Read the job description (`jd_id`), the candidate (`talent`) and the sheet.
-1. `questions`: replace only the starter ones ("Tell me about your experience with this: ...") with 5 to 8 plain questions, each with a hint on what a good answer sounds like. Keep everything a person wrote or edited, and every existing id.
+1. `questions`: replace only the starter ones ("Tell me about your experience with this: ...") with 4 to 6 plain questions, 2 or 3 of them `must`, none `quick`, each with a hint on what a good answer sounds like. Keep everything a person wrote or edited, and every existing id.
 2. `brief.summary`, `brief.check` (what the role needs) and `brief.terms`, only where empty or still the job description's own text.
-3. `prep_notes`, only if empty: "Ask <first name> in particular:" and 3 to 5 things from their own profile. Facts only.
+3. `prep_notes`, only if empty: "Ask <first name> in particular:" and at most 3 short things from their own profile, one line each, starting "- ". Facts only.
 4. Set `brief.preparedAt` to today (YYYY-MM-DD). Never name the client in questions, hints or prep_notes: they show during the call.
 
 ## Improving a role's sheet

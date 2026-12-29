@@ -4,12 +4,17 @@ window.RadarScreening = function (ctx) {
   "use strict";
   var esc = ctx.escapeHtml;
   var STATUS = { prep: "To prepare", booked: "Booked", done: "To review", reviewed: "Reviewed" };
+  // What each kind of call covers. Notes on hidden questions are kept, and a question with notes always shows.
+  var DEPTH = { quick: ["Quick intro", "about 15 min", "How they speak, how they come across, and a project or two."],
+    standard: ["Screening", "about 30 min", "The quick intro, plus the must-ask questions for this role."],
+    deep: ["In depth", "about 45 min", "Every question for this role."] };
   var OPTS = {
+    presence: ["Great", "OK", "Weak"],
     recommendation: ["Put forward", "Put forward after checks", "Second call", "Not a fit"],
     english: ["Basic", "Conversational", "Professional", "Fluent / C1+"],
     usHours: ["Yes, full overlap", "Partial overlap", "No"]
   };
-  var OUT_LABELS = { recommendation: "Recommendation", english: "English", usHours: "US hours", notice: "Notice period", salary: "Salary expectation",
+  var OUT_LABELS = { presence: "How they came across", recommendation: "Recommendation", english: "English", usHours: "US hours", notice: "Notice period", salary: "Salary expectation",
     travel: "Travel and visa", gaps: "Gaps", samples: "Samples asked for", nextStep: "Next step", summary: "Call summary" };
   var data = null, loading = false, loadedAt = 0;     // { items, roles }
   var sheets = {};                      // id -> full sheet
@@ -18,6 +23,7 @@ window.RadarScreening = function (ctx) {
   var form = null;                      // new sheet form: { talentId, jdId, roleTitle, interviewer, callDate, callTime }
   var adding = false, find = "";        // "+ New call sheet" on the list: choosing the candidate
   var who = "";                         // dashboard filter
+  var editing = {};                     // id + part -> true while its text boxes are open
   var queue = {}, timer = null, sending = Promise.resolve(), unsaved = 0;
 
   function route() {
@@ -144,15 +150,46 @@ window.RadarScreening = function (ctx) {
       var same = at.filter(function (r) { return RO.roleKey(r.title) === RO.roleKey(m.jobTitle); })[0];
       jd = (same || {}).jdId || ""; return !!jd;
     });
-    return { talentId: id, jdId: jd, roleTitle: "", interviewer: "", callDate: "", callTime: "" };
+    return { talentId: id, jdId: jd, depth: "quick", roleTitle: "", interviewer: "", callDate: "", callTime: "" };
   }
 
   function area(label, field, value, rows, ph) {
-    return '<label class="sc-f sc-wide"><span>' + label + '</span><textarea rows="' + rows + '" data-sc-f="' + field + '" placeholder="' + esc(ph || "") + '">' + esc(value || "") + '</textarea></label>';
+    return '<label class="ck-f"><span>' + label + '</span><textarea rows="' + rows + '" data-sc-f="' + field + '" placeholder="' + esc(ph || "") + '">' + esc(value || "") + '</textarea></label>';
   }
+  function text(label, field, value, ph, type, off) {
+    return '<label class="ck-f"><span>' + label + '</span><input type="' + (type || "text") + '" data-sc-f="' + field + '" value="' + esc(value || "") + '" placeholder="' + esc(ph || "") + '"' + (off ? ' disabled title="Move the call in Google Calendar"' : "") + '></label>';
+  }
+  // Big buttons for a choice, as on the first call kits. Pressing the chosen one again clears it.
+  function seg(field, options, cur) {
+    return '<div class="ck-seg" role="group">' + options.map(function (o) { return '<button type="button" aria-pressed="' + (o[0] === cur) + '" data-sc="choose" data-f="' + field + '" data-v="' + esc(o[0]) + '">' + esc(o[1]) + '</button>'; }).join("") + '</div>';
+  }
+  function same(list) { return list.map(function (o) { return [o, o]; }); }
+  function first(s) { return (s.talentName || "").trim().split(/\s+/)[0] || "them"; }
+  // Plain text with "- " lines as a proper list.
+  function rich(t) {
+    var h = "", list = false;
+    String(t || "").split(/\n/).forEach(function (ln) {
+      var m = /^\s*[-•*]\s+(.*)$/.exec(ln);
+      if (m) { if (!list) { h += "<ul>"; list = true; } h += "<li>" + esc(m[1]) + "</li>"; }
+      else { if (list) { h += "</ul>"; list = false; } if (ln.trim()) h += "<p>" + esc(ln.trim()) + "</p>"; }
+    });
+    return h + (list ? "</ul>" : "");
+  }
+  function notesFor(s) { return String(s.prepNotes || "").replace(/^\s*ask .{1,40} in particular:?\s*/i, "").trim(); }
+  function shown(s) {
+    return s.questions.filter(function (q) {
+      var a = s.answers[q.id] || {};
+      return s.depth === "deep" || q.quick || (s.depth === "standard" && q.must) || a.done || (a.note || "").trim();
+    });
+  }
+  function depthPicker(s) {
+    return '<div class="ck-card ck-kind"><h3>What kind of call is this?</h3><div class="ck-seg" role="group">' + Object.keys(DEPTH).map(function (k) {
+      return '<button type="button" aria-pressed="' + (s.depth === k) + '" data-sc="depth" data-v="' + k + '"><strong>' + DEPTH[k][0] + '</strong><small>' + DEPTH[k][1] + '</small></button>'; }).join("") + '</div><p class="ck-sub">' + DEPTH[s.depth][2] + " " + shown(s).length + ' questions.</p></div>';
+  }
+  function edit(s, part, label) { var on = editing[s.id + part]; return '<button type="button" class="btn-link" data-sc="edit" data-part="' + part + '">' + (on ? "Done" : label || "Edit") + '</button>'; }
   function sections(s) {
     var out = [];
-    s.questions.forEach(function (q) {
+    shown(s).forEach(function (q) {
       var g = out.filter(function (x) { return x.name === q.section; })[0];
       if (!g) out.push(g = { name: q.section, list: [] });
       g.list.push(q);
@@ -161,42 +198,41 @@ window.RadarScreening = function (ctx) {
   }
 
   function renderPrep(s) {
-    var terms = s.brief.terms.length ? '<h3 class="tp-gap">Words explained</h3>' + s.brief.terms.map(function (t) {
-      return '<details class="scr-term"><summary>' + esc(t.term) + '</summary><p>' + esc(t.meaning) + '</p></details>';
-    }).join("") : "";
-    var soon = s.status === "prep" || s.status === "booked";
-    return (s.preparedAt ? '<p class="tp-note">Claude prepared this on ' + ctx.fmtDate(s.preparedAt) + '. Change anything you like.</p>' : soon ? '<div class="tal-warn scr-soon">These are starter questions. Claude writes better ones, and what to ask ' + esc((s.talentName || "").split(/\s+/)[0] || "them") + ' in particular, on the next weekday morning at about 8:20. Need it sooner? Ask Claude to "prepare the call sheets in Radar".</div>' : "") +
-      '<div class="tp-grid"><div class="tp-col"><section class="panel tp-panel"><h3>Before the call</h3>' +
-        area("The role in plain English", "brief.summary", s.brief.summary, 6) +
-        area("What this role needs", "brief.check", s.brief.check, 3, "What the client won't do without") +
-        area("Ask this person in particular", "prepNotes", s.prepNotes, 5, "Gaps in their profile, things to confirm") + terms + '</section></div>' +
-      '<div class="tp-col"><section class="panel tp-panel"><h3>Questions for this role</h3><p class="tp-note">Changes carry over to the next candidate screened for this role.</p>' +
-        s.questions.map(function (q) {
-          return '<div class="scr-edit"><textarea rows="2" data-sc-q="' + q.id + '" aria-label="Question">' + esc(q.q) + '</textarea>' +
-            '<div><label class="tal-check' + (q.must ? " on" : "") + '"><input type="checkbox" data-sc-must="' + q.id + '"' + (q.must ? " checked" : "") + '> Must ask</label>' +
-            '<button type="button" class="btn-link" data-sc="q-del" data-q="' + q.id + '">Remove</button></div></div>';
-        }).join("") +
-        '<button type="button" class="btn btn-sm" data-sc="q-add">+ Add question</button></section></div></div>';
+    var soon = s.status === "prep" || s.status === "booked", b = s.brief, n = notesFor(s), a = s.about || {}, name = esc(first(s));
+    var role = editing[s.id + "role"], who = editing[s.id + "who"], qs = editing[s.id + "qs"];
+    return depthPicker(s) +
+      '<div class="ck-card"><div class="ck-h"><h3>The role in 30 seconds</h3>' + edit(s, "role") + '</div>' + (role ? area("In plain English", "brief.summary", b.summary, 6) + area("What they must have", "brief.check", b.check, 4, "What the client won't do without")
+        : (rich(b.summary) || '<p class="ck-sub">Nothing written yet.</p>') + (b.check ? '<h4>What they must have</h4>' + rich(b.check) : "")) + '<p class="ck-warn">Don\'t name the client or quote a rate on the call.</p></div>' +
+      '<div class="ck-card"><div class="ck-h"><h3>About ' + name + '</h3>' + edit(s, "who") + '</div>' + (a.headline || a.location ? '<p><strong>' + esc(a.headline) + '</strong>' + (a.location ? (a.headline ? "<br>" : "") + esc(a.location) : "") + '</p>' : "") + (a.summary && !/^ranked /i.test(a.summary) ? '<p>' + esc(a.summary) + '</p>' : "") +
+        (who ? area("Worth asking " + name, "prepNotes", s.prepNotes, 7, "Gaps in their profile, things to confirm. Start each line with a dash.") : n ? '<h4>Worth asking ' + name + '</h4>' + rich(n) : '<p class="ck-sub">Nothing noted to ask them in particular.</p>') + '</div>' +
+      (b.terms.length ? '<div class="ck-card"><h3>Words explained</h3>' + b.terms.map(function (t) { return '<details><summary>' + esc(t.term) + '</summary><p>' + esc(t.meaning) + '</p></details>'; }).join("") + '</div>' : "") +
+      '<div class="ck-card"><div class="ck-h"><h3>The questions</h3>' + edit(s, "qs", "Change them") + '</div>' + (qs ? '<p class="ck-sub">Changes carry over to the next candidate for this role.</p>' + s.questions.map(function (q) {
+          return '<div class="scr-edit"><textarea rows="2" data-sc-q="' + q.id + '" aria-label="Question">' + esc(q.q) + '</textarea><div><label class="tal-check' + (q.quick ? " on" : "") + '"><input type="checkbox" data-sc-quick="' + q.id + '"' + (q.quick ? " checked" : "") + '> In the quick intro</label>' +
+            '<label class="tal-check' + (q.must ? " on" : "") + '"><input type="checkbox" data-sc-must="' + q.id + '"' + (q.must ? " checked" : "") + '> Must ask</label><button type="button" class="btn-link" data-sc="q-del" data-q="' + q.id + '">Remove</button></div></div>';
+        }).join("") + '<button type="button" class="btn btn-sm" data-sc="q-add">+ Add question</button>'
+        : '<ol class="ck-ol">' + shown(s).map(function (q) { return '<li>' + esc(q.q) + '</li>'; }).join("") + '</ol>') +
+      '</div>' + (s.preparedAt ? '<p class="ck-sub">Claude prepared this on ' + ctx.fmtDate(s.preparedAt) + '.</p>' : soon ? '<p class="ck-sub">Claude adds questions for this role on the next weekday morning, at about 8:20. The quick intro is ready now. Need the rest sooner? Ask Claude to "prepare the call sheets in Radar".</p>' : "") +
+      '<button type="button" class="btn btn-primary ck-next" data-sc="tab" data-v="call">Start the call</button>';
   }
 
   function renderCall(s) {
-    var notes = (s.prepNotes || "").trim();
-    return '<p class="tp-note">Tell them before you start the transcript in Google Meet.</p>' +
-      (notes ? '<section class="panel tp-panel scr-prep"><h3>Ask them in particular</h3><div class="scr-prep-text">' + esc(notes) + '</div></section>' : "") + sections(s).map(function (g) {
-      return '<section class="panel tp-panel"><h3>' + esc(g.name) + '</h3>' + g.list.map(function (q) {
+    var n = notesFor(s), asked = false, about = !n ? "" : '<details class="ck-card ck-about"' + (s.depth === "quick" ? "" : " open") + '><summary>' + (s.depth === "quick" ? "If there's time: worth asking " : "Worth asking ") + esc(first(s)) + '</summary>' + rich(n) + '</details>';
+    var html = sections(s).map(function (g) {
+      var before = !asked && /^(practicalities|close)$/i.test(g.name) ? about : ""; if (before) asked = true;
+      return before + '<h4 class="ck-sec">' + esc(g.name) + '</h4>' + g.list.map(function (q) {
         var a = s.answers[q.id] || {};
-        return '<div class="scr-q' + (a.done ? " done" : "") + '"><label class="scr-ask"><input type="checkbox" data-sc-done="' + q.id + '"' + (a.done ? " checked" : "") + '><span>' + esc(q.q) +
-          (q.must ? ' <em class="scr-must">Must ask</em>' : "") + '</span></label>' + (q.hint ? '<div class="scr-hint">' + esc(q.hint) + '</div>' : "") +
-          '<textarea rows="2" data-sc-note="' + q.id + '" placeholder="Their answer" aria-label="Answer">' + esc(a.note || "") + '</textarea></div>';
-      }).join("") + '</section>';
+        return '<div class="ck-card scr-q' + (a.done ? " done" : "") + '"><label class="scr-ask"><input type="checkbox" data-sc-done="' + q.id + '"' + (a.done ? " checked" : "") + '><span>' + esc(q.q) + (q.must && s.depth !== "quick" ? ' <em class="scr-must">must ask</em>' : "") + '</span></label>' +
+          (q.hint ? '<p class="ck-hint">' + esc(q.hint) + '</p>' : "") + '<textarea rows="2" data-sc-note="' + q.id + '" placeholder="Their answer" aria-label="Answer: ' + esc(q.q) + '">' + esc(a.note || "") + '</textarea></div>';
+      }).join("");
     }).join("");
+    return depthPicker(s) + html + (asked ? "" : about) + '<button type="button" class="btn btn-primary ck-next" data-sc="tab" data-v="after">Finish and add your notes</button>';
   }
 
   function renderSuggestions(s) {
     var keys = Object.keys(s.suggestions);
     if (!keys.length) return "";
     var off = picks[s.id] || {};
-    return '<section class="panel tp-panel scr-sugg"><h3>Suggested from the transcript</h3><p class="tp-note">Check each one against the quote. Only ticked ones are saved.</p>' +
+    return '<section class="ck-card scr-sugg"><h3>Suggested from the transcript</h3><p class="ck-sub">Check each one against the quote. Only ticked ones are saved.</p>' +
       keys.map(function (k) {
         var it = s.suggestions[k], isOut = k.indexOf("outcome.") === 0;
         var label = isOut ? OUT_LABELS[k.slice(8)] : (s.questions.filter(function (q) { return q.id === k; })[0] || {}).q;
@@ -208,27 +244,30 @@ window.RadarScreening = function (ctx) {
       }).join("") + '<div class="panel-actions"><button type="button" class="btn btn-primary" data-sc="apply">Apply ticked</button></div></section>';
   }
 
+  function recap(s) {
+    var o = s.outcome, out = ["Call with " + s.talentName, s.roleTitle], add = function (l, v) { if (v) out.push(l + ": " + v); };
+    out.push(""); ["presence", "english", "recommendation", "usHours", "notice", "salary", "gaps", "samples", "nextStep"].forEach(function (k) { add(OUT_LABELS[k], o[k]); });
+    if (o.summary) out.push("", o.summary);
+    s.questions.forEach(function (q) { var n = ((s.answers[q.id] || {}).note || "").trim(); if (n) out.push("", q.q, "> " + n); });
+    return out.join("\n");
+  }
   function renderAfter(s) {
-    function pick(k) {
-      return '<label class="sc-f"><span>' + OUT_LABELS[k] + '</span><select class="mini" data-sc-f="outcome.' + k + '">' + opt("", "Not set", s.outcome[k] || "") +
-        OPTS[k].map(function (o) { return opt(o, o, s.outcome[k]); }).join("") + '</select></label>';
-    }
-    function text(k, ph) {
-      return '<label class="sc-f"><span>' + OUT_LABELS[k] + '</span><input type="text" data-sc-f="outcome.' + k + '" value="' + esc(s.outcome[k] || "") + '" placeholder="' + (ph || "") + '"></label>';
-    }
-    return '<div class="tp-grid"><div class="tp-col"><section class="panel tp-panel"><h3>Call transcript</h3>' +
-        (s.transcriptWanted ? '<div class="tal-warn">Radar adds the transcript by itself after the call, once Google has it ready. <button type="button" class="btn-link" data-sc="pull">Check now</button></div>' : s.transcriptDeleted ? '<p class="tp-note">The transcript was deleted from Radar.</p>' : "") +
-        area(s.transcriptWanted ? "Or paste it here" : "Google Meet transcript", "transcript", s.transcript, 10) +
-        (s.transcript || s.transcriptWanted ? '<button type="button" class="btn-link" data-sc="forget">' + (s.transcript ? "Delete the transcript" : "Don\'t fetch a transcript for this call") + '</button>' : "") +
-        (s.waitingForClaude ? '<div class="tal-warn">Waiting for Claude. Ask Claude to "read the screening transcripts in Radar", then check the suggestions here.</div>' : "") +
-      '</section>' + renderSuggestions(s) + '</div>' +
-      '<div class="tp-col"><section class="panel tp-panel"><h3>Outcome</h3><div class="sc-grid">' + pick("recommendation") + pick("english") + pick("usHours") +
-        text("notice", "e.g. 2 weeks") + text("salary") + '</div>' +
-        area("Call summary", "outcome.summary", s.outcome.summary, 3) + area("Gaps", "outcome.gaps", s.outcome.gaps, 2) +
-        area("Samples asked for", "outcome.samples", s.outcome.samples, 2) + area("Next step", "outcome.nextStep", s.outcome.nextStep, 1) +
-        '<div class="panel-actions">' + (s.status === "reviewed"
-          ? '<span class="tal-muted">Reviewed' + (s.reviewedBy ? " by " + esc(ctx.whoName(s.reviewedBy) || s.reviewedBy) : "") + '. Saved to the candidate\'s profile.</span><button type="button" class="btn btn-sm" data-sc="reopen">Reopen</button>'
-          : '<button type="button" class="btn btn-primary" data-sc="review">Mark reviewed</button>') + '</div></section></div></div>';
+    var o = s.outcome, more = o.gaps || o.samples || o.nextStep;
+    return renderSuggestions(s) +
+      '<div class="ck-card"><h3>How did they come across?</h3>' + seg("outcome.presence", same(OPTS.presence), o.presence) +
+        '<h3>Their English</h3>' + seg("outcome.english", same(OPTS.english), o.english) +
+        '<h3>Put them forward?</h3>' + seg("outcome.recommendation", [["Put forward", "Yes"], ["Put forward after checks", "Yes, after checks"], ["Second call", "Second call"], ["Not a fit", "No"]], o.recommendation) +
+        area("Overall impression", "outcome.summary", o.summary, 4, "A line or two is enough") + '</div>' +
+      '<div class="ck-card"><h3>US hours</h3>' + seg("outcome.usHours", same(OPTS.usHours), o.usHours) + '<div class="ck-two">' + text("Notice period", "outcome.notice", o.notice, "e.g. 2 weeks") + text("Rate expectation", "outcome.salary", o.salary) + '</div>' +
+        '<details' + (more ? " open" : "") + '><summary>Gaps, samples and next step</summary>' + area("Gaps", "outcome.gaps", o.gaps, 2) + area("Samples asked for", "outcome.samples", o.samples, 2) + area("Next step", "outcome.nextStep", o.nextStep, 2) + '</details></div>' +
+      '<details class="ck-card"' + (s.transcriptWanted || s.transcriptDeleted || (s.transcript && s.status !== "reviewed") ? " open" : "") + '><summary>Call transcript' + (s.transcript ? "" : " (optional)") + '</summary>' +
+        (s.transcriptWanted ? '<p class="ck-sub">Radar adds it by itself after the call, once Google has it ready. <button type="button" class="btn-link" data-sc="pull">Check now</button></p>' : s.transcriptDeleted ? '<p class="ck-sub">The transcript was deleted from Radar.</p>' : "") +
+        (s.waitingForClaude ? '<p class="ck-warn">Waiting for Claude, who reads it on the next weekday morning at about 8:20. Sooner? Ask Claude to "read the screening transcripts in Radar".</p>' : "") +
+        area(s.transcriptWanted ? "Or paste it here" : "Paste it from Google Meet", "transcript", s.transcript, 8) +
+        (s.transcript || s.transcriptWanted ? '<button type="button" class="btn-link" data-sc="forget">' + (s.transcript ? "Delete the transcript" : "Don\'t fetch a transcript for this call") + '</button>' : "") + '</details>' +
+      '<details class="ck-card"><summary>Everything in one summary</summary><pre id="ck-recap">' + esc(recap(s)) + '</pre><button type="button" class="btn btn-sm" data-sc="copy">Copy summary</button></details>' +
+      (s.status === "reviewed" ? '<div class="ck-done"><span>✓ Reviewed' + (s.reviewedBy ? " by " + esc(ctx.whoName(s.reviewedBy) || s.reviewedBy) : "") + '. It\'s on ' + esc(first(s)) + '\'s profile.</span><button type="button" class="btn btn-sm" data-sc="reopen">Reopen</button></div>'
+        : '<button type="button" class="btn btn-primary ck-next" data-sc="review">Save to ' + esc(first(s)) + '\'s profile</button>');
   }
 
   // The open step survives a refresh in the middle of a call.
@@ -240,18 +279,17 @@ window.RadarScreening = function (ctx) {
     // The client's name is only shown while preparing, in case the screen is shared on the call.
     var t = tab[id] || savedTab(id) || (s.status === "done" || s.status === "reviewed" ? "after" : "prep");
     tab[id] = t;
-    return '<div class="tp"><div class="tp-topbar"><button type="button" class="btn-link tp-back" data-sc="list">← All call sheets</button><span class="tal-muted" data-sc-saved role="status">' + (unsaved ? "Saving…" : "") + '</span></div>' +
-      '<section class="panel tp-head"><div class="tp-top"><div class="tp-id"><h2>' + esc(s.talentName) + '</h2><div class="tal-headline">' + esc(s.roleTitle) + (s.company && t === "prep" ? " · " + esc(s.company) : "") + '</div></div>' +
-        '<div class="tal-flags">' + (/^https:\/\/meet\.google\.com\//.test(s.meetLink || "") ? '<a class="btn btn-sm" href="' + esc(s.meetLink) + '" target="_blank" rel="noopener">Join the call</a>' : "") + '<button type="button" class="btn btn-sm" data-sc="candidate" data-id="' + esc(s.talentId) + '">Candidate profile</button><button type="button" class="btn btn-sm btn-ghost" data-sc="remove">Delete sheet</button></div></div>' +
-        '<div class="tp-facts"><label>Who\'s calling <input type="text" data-sc-f="interviewer" value="' + esc(s.interviewer) + '" placeholder="e.g. Brian"></label>' +
-          '<label>Call date <input type="date" data-sc-f="callDate" value="' + esc(s.callDate) + '"' + (s.inCalendar ? ' disabled title="Move the call in Google Calendar"' : "") + '></label>' +
-          '<label>Time <input type="text" data-sc-f="callTime" value="' + esc(s.callTime) + '" placeholder="e.g. 19:00 Spain"' + (s.inCalendar ? ' disabled title="Move the call in Google Calendar"' : "") + '></label>' +
-          '<label>Status <select class="mini" data-sc-f="status" data-sc-status' + (s.status === "reviewed" ? " disabled" : "") + '>' +
-            Object.keys(STATUS).map(function (k) { return k === "reviewed" && s.status !== "reviewed" ? "" : opt(k, STATUS[k], s.status); }).join("") + '</select></label></div></section>' +
-      '<div class="scr-tabs" role="tablist">' + [["prep", "1. Prepare"], ["call", "2. Call"], ["after", "3. After"]].map(function (x) {
-        return '<button type="button" role="tab" class="chip" aria-selected="' + (t === x[0]) + '" aria-pressed="' + (t === x[0]) + '" data-sc="tab" data-v="' + x[0] + '">' + x[1] + '</button>';
-      }).join("") + '</div>' +
-      (t === "prep" ? renderPrep(s) : t === "call" ? renderCall(s) : renderAfter(s)) + '</div>';
+    var det = editing[s.id + "det"];
+    return '<div class="ck"><div class="ck-top"><button type="button" class="btn-link" data-sc="list">← All call sheets</button><span class="ck-sub" data-sc-saved role="status">' + (unsaved ? "Saving…" : "") + '</span></div>' +
+      '<header class="ck-head"><div><h2>' + esc(s.talentName) + '</h2><p>' + esc(s.roleTitle) + (s.company && t === "prep" ? " · " + esc(s.company) : "") + '<br>' + when(s) + (s.interviewer ? " · " + esc(s.interviewer) + " is calling" : "") + ' ' + edit(s, "det", "Change") + '</p></div>' +
+        '<div class="ck-btns">' + (/^https:\/\/meet\.google\.com\//.test(s.meetLink || "") ? '<a class="btn btn-primary" href="' + esc(s.meetLink) + '" target="_blank" rel="noopener">Join the call</a>' : "") +
+          (s.jdId ? '<a class="btn" href="/api/job-descriptions/' + encodeURIComponent(s.jdId) + '/pdf" target="_blank" rel="noopener">Job description</a>' : "") + '<button type="button" class="btn" data-sc="candidate" data-id="' + esc(s.talentId) + '">Their profile</button></div></header>' +
+      (det ? '<div class="ck-card"><div class="ck-two">' + text("Who\'s calling", "interviewer", s.interviewer, "e.g. Brian") + text("Call date", "callDate", s.callDate, "", "date", s.inCalendar) + text("Time", "callTime", s.callTime, "e.g. 19:00 Spain", "", s.inCalendar) +
+        '<label class="ck-f"><span>Status</span><select data-sc-f="status" data-sc-status' + (s.status === "reviewed" ? " disabled" : "") + '>' + Object.keys(STATUS).map(function (k) { return k === "reviewed" && s.status !== "reviewed" ? "" : opt(k, STATUS[k], s.status); }).join("") + '</select></label></div>' +
+        '<button type="button" class="btn-link jd-del" data-sc="remove">Delete this call sheet</button></div>' : "") +
+      '<div class="ck-tabs" role="tablist">' + [["prep", "1. Prepare"], ["call", "2. Call"], ["after", "3. Notes"]].map(function (x) {
+        return '<button type="button" role="tab" aria-selected="' + (t === x[0]) + '" data-sc="tab" data-v="' + x[0] + '">' + x[1] + '</button>';
+      }).join("") + '</div>' + (t === "prep" ? renderPrep(s) : t === "call" ? renderCall(s) : renderAfter(s)) + '</div>';
   }
 
   function renderForm(t) {
@@ -260,6 +298,7 @@ window.RadarScreening = function (ctx) {
     return '<div class="scr-new"><label class="sc-f sc-wide"><span>Role</span><select class="mini" data-sc-new="jdId">' + opt("", "Another role (type it below)", form.jdId) +
         roles.map(function (r) { return opt(r.jdId, r.company + ": " + r.title, form.jdId); }).join("") + '</select></label>' +
       (form.jdId ? "" : '<label class="sc-f sc-wide"><span>Role name</span><input type="text" data-sc-new="roleTitle" value="' + esc(form.roleTitle) + '"></label>') +
+      '<label class="sc-f sc-wide"><span>Kind of call</span><select class="mini" data-sc-new="depth">' + Object.keys(DEPTH).map(function (k) { return opt(k, DEPTH[k][0] + ", " + DEPTH[k][1], form.depth); }).join("") + '</select></label>' +
       '<div class="sc-grid sc-wide"><label class="sc-f"><span>Who\'s calling</span><input type="text" data-sc-new="interviewer" value="' + esc(form.interviewer) + '"></label>' +
       '<label class="sc-f"><span>Call date</span><input type="date" data-sc-new="callDate" value="' + esc(form.callDate) + '"></label>' +
       '<label class="sc-f"><span>Time</span><input type="text" data-sc-new="callTime" value="' + esc(form.callTime) + '"></label></div>' +
@@ -296,9 +335,10 @@ window.RadarScreening = function (ctx) {
       s.answers[id] = Object.assign({}, s.answers[id], change);
       patch.answers = {}; patch.answers[id] = change;
       if (d.scDone) el.closest(".scr-q").classList.toggle("done", el.checked);
-    } else if (d.scQ || d.scMust) {
+    } else if (d.scQ || d.scMust || d.scQuick) {
       s.questions.forEach(function (q) {
         if (q.id === d.scQ) q.q = el.value;
+        if (q.id === d.scQuick) { q.quick = el.checked; el.parentNode.classList.toggle("on", el.checked); }
         if (q.id === d.scMust) { q.must = el.checked; el.parentNode.classList.toggle("on", el.checked); }
       });
       patch.questions = s.questions.filter(function (q) { return q.q.trim(); });
@@ -307,7 +347,7 @@ window.RadarScreening = function (ctx) {
     save(s.id, patch);
   }
   document.addEventListener("input", function (e) { if (e.target.id !== "scr-find") return; find = e.target.value; var el = document.getElementById("scr-people"); if (el) el.innerHTML = people(); });
-  var SEL = "[data-sc-f],[data-sc-note],[data-sc-done],[data-sc-q],[data-sc-must],[data-sc-pick],[data-sc-new]";
+  var SEL = "[data-sc-f],[data-sc-note],[data-sc-done],[data-sc-q],[data-sc-must],[data-sc-quick],[data-sc-pick],[data-sc-new]";
   document.addEventListener("input", function (e) { if (e.target.matches && e.target.matches(SEL) && !/^(checkbox)$/.test(e.target.type) && e.target.tagName !== "SELECT") field(e.target); });
   document.addEventListener("change", function (e) {
     var el = e.target;
@@ -338,8 +378,12 @@ window.RadarScreening = function (ctx) {
     else if (a === "new-cancel") { form = null; adding = false; ctx.render(); }
     else if (a === "new-save") { api("POST", "/api/screenings", form).then(function (n) { form = null; adding = false; data = null; sheets[n.id] = n; go("#talent/screen/" + n.id); }).catch(say); }
     else if (!s) return;
-    else if (a === "tab") { tab[s.id] = b.dataset.v; try { window.sessionStorage.setItem("scr-tab-" + s.id, b.dataset.v); } catch (err) { /* ignore */ } ctx.render(); }
-    else if (a === "q-add") { s.questions.push({ id: "q" + Date.now().toString(36), section: "Role", q: "", hint: "", must: false }); ctx.render(); var all = document.querySelectorAll("[data-sc-q]"); all[all.length - 1].focus(); }
+    else if (a === "tab") { tab[s.id] = b.dataset.v; try { window.sessionStorage.setItem("scr-tab-" + s.id, b.dataset.v); } catch (err) { /* ignore */ } ctx.render(); window.scrollTo(0, 0); }
+    else if (a === "depth") { s.depth = b.dataset.v; save(s.id, { depth: s.depth }, true); ctx.render(); }
+    else if (a === "edit") { var k = s.id + b.dataset.part; editing[k] = !editing[k]; ctx.render(); }
+    else if (a === "choose") { var f = b.dataset.f.split(".")[1], v = s.outcome[f] === b.dataset.v ? "" : b.dataset.v, p = {}; s.outcome[f] = v; p[f] = v; save(s.id, { outcome: p }, true); ctx.render(); }
+    else if (a === "copy") { navigator.clipboard.writeText(recap(s)).then(function () { ctx.toast("Copied."); }, function () { ctx.toast("Couldn't copy. Select the text and copy it by hand."); }); }
+    else if (a === "q-add") { s.questions.push({ id: "q" + Date.now().toString(36), section: "Role", q: "", hint: "", must: false, quick: s.depth === "quick" }); ctx.render(); var all = document.querySelectorAll("[data-sc-q]"); all[all.length - 1].focus(); }
     else if (a === "q-del") { s.questions = s.questions.filter(function (q) { return q.id !== b.dataset.q; }); save(s.id, { questions: s.questions }, true); ctx.render(); }
     else if (a === "apply") { var off = picks[s.id] || {}; act(s, "/apply", { keys: Object.keys(s.suggestions).filter(function (k) { return off[k] !== false; }) }).then(function () { delete picks[s.id]; }); }
     else if (a === "review") { act(s, "/review").then(function (n) { if (n) { ctx.reloadTalent(); ctx.toast("Reviewed. Added to " + n.talentName + "'s profile."); } }); }

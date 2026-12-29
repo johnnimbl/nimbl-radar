@@ -324,6 +324,8 @@ create table if not exists screenings (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- How long a call it is: a quick intro, a screening, or in depth. The sheet shows more questions for each.
+alter table screenings add column if not exists depth text not null default 'quick';
 -- Tags a person added (keep) or took off (not keep) by hand; the rest are worked out (server/tags.js).
 create table if not exists tag_edits (
   kind text not null check (kind in ('talent','lead')),
