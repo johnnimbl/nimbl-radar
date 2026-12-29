@@ -38,7 +38,7 @@
     talent: null,          // their record in Radar's Talent tab, if they are a candidate
     edits: {},             // draft id -> edited text
     lastInserted: null,    // {contactId, text, touch}
-    replyOpen: false, replyText: "", flash: null, busy: false, savingTalent: false,
+    replyOpen: false, replyText: "", answers: [], flash: null, busy: false, savingTalent: false,
     view: "person",        // "person" (the profile or conversation) or "home" (the dashboard)
     otherOpen: false,      // panel open on other LinkedIn pages (feed, search…): closed until you open it
     home: null, homeLoading: false, homeError: "", homeAt: 0,
@@ -236,6 +236,18 @@
     if (sel && !host.contains(document.activeElement)) return sel;
     const w = chatWith(name), msgs = w ? readMessages(w).filter((m) => m.direction === "Inbound") : [];
     return msgs.length ? msgs[msgs.length - 1].text : "";
+  }
+
+  // John's saved answers (How Claude writes for me, in Radar) to what this client wrote. Radar picks them.
+  function answersHtml() {
+    return (S.answers || []).map((o) => '<div class="answer"><strong>Your answer to “' + esc(o.title) + '”</strong><p>' + esc(o.answer) + "</p></div>").join("");
+  }
+  async function findAnswers() {
+    const text = S.replyText, r = text.trim() ? await api("POST", "/answers", { text }) : null;
+    if (!S.replyOpen || S.replyText !== text) return; // edited or closed meanwhile
+    S.answers = (r && r.ok && r.data.items) || [];
+    const el = root.getElementById("rp-answers");
+    if (el) el.innerHTML = answersHtml();
   }
 
   // ---------- writing into LinkedIn's boxes (never sends) ----------
@@ -585,6 +597,7 @@
     h += '<button type="button" class="btn" data-act="reply-open">They replied…</button></div>';
     if (S.replyOpen) {
       h += '<div class="card"><label for="rp-reply">Their reply (edit if needed)<textarea id="rp-reply" data-reply rows="5">' + esc(S.replyText) + "</textarea></label>" +
+        '<div id="rp-answers" aria-live="polite">' + answersHtml() + "</div>" +
         '<div class="row"><button type="button" class="btn btn-primary" data-act="log-reply">Save reply to Radar</button><button type="button" class="btn" data-act="reply-cancel">Cancel</button></div></div>';
     }
     h += '<p class="note">Logging a touch updates the stage and next follow-up in Radar. You always press Send on LinkedIn yourself.</p></div>';
@@ -814,7 +827,7 @@
     }
     if (act === "log-connection") { log("connection"); return; }
     if (act === "log-message") { log("message"); return; }
-    if (act === "reply-open") { S.replyText = lastReplyFromThem(S.contact && S.contact.name); S.replyOpen = true; render(); const t = root.getElementById("rp-reply"); if (t) t.focus(); return; }
+    if (act === "reply-open") { S.replyText = lastReplyFromThem(S.contact && S.contact.name); S.replyOpen = true; S.answers = []; render(); findAnswers(); const t = root.getElementById("rp-reply"); if (t) t.focus(); return; }
     if (act === "reply-cancel") { S.replyOpen = false; render(); return; }
     if (act === "log-reply") {
       const v = (root.getElementById("rp-reply") || {}).value || "";
@@ -857,7 +870,7 @@
     }
   });
 
-  let searchTimer = null;
+  let searchTimer = null, answerTimer = null;
   root.addEventListener("input", (e) => {
     const t = e.target;
     if (t.matches("textarea[data-draft]")) {
@@ -867,6 +880,7 @@
       if (cnt) { cnt.textContent = t.value.length + " / " + CONN_LIMIT; cnt.classList.toggle("over", t.value.length > CONN_LIMIT); }
     } else if (t.matches("textarea[data-reply]")) {
       S.replyText = t.value;
+      clearTimeout(answerTimer); answerTimer = setTimeout(findAnswers, 500);
     } else if (t.matches("textarea[data-log]")) {
       S.logText = t.value;
     } else if (t.matches("textarea[data-note]")) {

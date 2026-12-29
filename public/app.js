@@ -829,6 +829,8 @@
     var timeline = acts.length
       ? '<div class="activity-list">' + acts.map(function (x) { return renderActivity(l, c, x.a); }).join("") + '</div>'
       : '<div class="act-empty">No activity logged yet.</div>';
+    var lastTouch = acts.filter(function (x) { return x.a.type !== "Note"; })[0];
+    var answers = lastTouch && lastTouch.a.direction === "Inbound" && c.stage !== "Not interested" && !c.owner ? answersHtml(lastTouch.a.summary) : "";
     var linkedinOk = /^https?:\/\//.test(c.linkedin || "");
     var fc = firstContact(l);
     var isFirst = fc && fc.id === c.id && (l.contacts || []).length > 0;
@@ -863,7 +865,7 @@
             (linkedinOk ? '<a href="' + escapeHtml(c.linkedin) + '" target="_blank" rel="noopener">LinkedIn ↗</a>' : '') +
             (readOnly || (l.contacts || []).length < 2 || suggested ? "" : '<button type="button" class="btn-link" data-action="toggle-primary" data-id="' + l.id + '" data-cid="' + c.id + '">' + (c.isPrimary ? "Remove first-contact flag" : "Make first contact") + '</button>') +
           '</div>' +
-          contactReplySuggestions(l, c).map(function (r) { return renderReplySuggestion(l, r, false); }).join("") +
+          contactReplySuggestions(l, c).map(function (r) { return renderReplySuggestion(l, r, false); }).join("") + answers +
           (formOpen ? renderActivityForm(l, c) : (readOnly ? "" : '<div class="ct-log-btns"><button class="btn btn-sm" type="button" data-action="open-activity-form" data-id="' + l.id + '" data-cid="' + c.id + '">+ Log activity</button>' +
             ((c.activities || []).some(function (a) { return a.direction !== "Inbound" && a.type !== "Note"; }) ? '<button class="btn btn-sm btn-reply" type="button" data-action="reply-open" data-id="' + l.id + '" data-cid="' + c.id + '">↙ Replied</button>' : '') + '</div>')) +
           (inClientCard ? "" : timeline) +
@@ -2436,7 +2438,7 @@
     var b = backupInfo || {};
     var body;
     if (!b.connected) {
-      body = '<p>Radar can save a full copy of everything (leads, contacts, notes, drafts, playbook, job descriptions and uploaded files) to your Google Drive every week.</p>' +
+      body = '<p>Radar can save a full copy of everything (leads, contacts, notes, drafts, writing rules, job descriptions and uploaded files) to your Google Drive every week.</p>' +
         (b.configured === false ? '<p class="help">Google sign-in isn\'t set up on this server, so Drive can\'t be connected here.</p>'
           : (isOwner ? '<a class="btn btn-primary btn-sm" href="/auth/drive">Connect Google Drive</a>' : '<p class="help">Only the Radar owner can connect Google Drive.</p>')) +
         '<p class="help">Radar can only see the files it creates. Backups go into a “Nimbl Radar backups” folder.</p>';
@@ -2455,6 +2457,9 @@
     return '<div class="bk-panel" role="region" aria-label="Settings">' +
       '<h3 class="bk-h">Backups</h3>' + body +
       '<p class="help"><a href="/api/backup/download">Download a copy to this device</a></p>' +
+      '<h3 class="bk-h">How Claude writes for me</h3>' +
+      '<p>Who to contact first, your example messages and your answers to common objections. Claude reads these for the morning scan and the LinkedIn posts.</p>' +
+      '<div class="jd-actions"><button type="button" class="btn btn-sm" data-action="open-rules">Open</button></div>' +
       renderExtensionSettings() + '</div>';
   }
 
@@ -4082,7 +4087,7 @@
     if (!tpls.length && !ready.length && !tal) return "";
     return '<div class="mv-ctx">' +
       tpls.map(function (t) {
-        return '<details class="mv-tpl"><summary>Playbook: ' + escapeHtml(t.title || t.tag) + '</summary><div class="mv-tpl-body">' + escapeHtml(t.body) + '</div>' +
+        return '<details class="mv-tpl"><summary>Your example: ' + escapeHtml(t.title || t.tag) + '</summary><div class="mv-tpl-body">' + escapeHtml(t.body) + '</div>' +
           (readOnly ? '' : '<button type="button" class="btn-link" data-action="tpl-use" data-did="' + escapeHtml(d.id) + '" data-tid="' + escapeHtml(t.id) + '">Put this in the draft box</button>') + '</details>';
       }).join("") +
       (tal ? '<div class="mv-jds"><span class="cc-lbl">Profile to attach</span> <a href="/api/talent/' + encodeURIComponent(tal.id) + '/profile.pdf" target="_blank" rel="noopener">' + escapeHtml((tal.profile && tal.profile.headline) || tal.headline || "Anonymised profile") + ' (PDF) ↗</a>' + (tal.okToShare ? '' : ' <span class="tal-muted">Not cleared to share yet</span>') + '</div>' : '') +
@@ -4264,7 +4269,7 @@
       if (res.status === 401) { window.location.href = "/auth/login"; return; }
       if (!res.ok) throw new Error("HTTP " + res.status);
     }).catch(function (err) {
-      toast("Couldn't save to the playbook: " + (err && err.message ? err.message : "unknown error") + ". Try again.");
+      toast("Couldn't save that: " + (err && err.message ? err.message : "unknown error") + ". Try again.");
     }).then(function () { pbPending--; });
   }
 
@@ -4293,13 +4298,13 @@
     pbDraft.body = "";
     pbSave(item);
     render();
-    toast("Note saved. Claude can read it when writing your templates.");
+    toast("Rule saved. Claude follows it from now on.");
   }
 
   function pbRemove(id) {
     var item = findPb(id);
     if (!item) return;
-    var label = item.kind === "note" ? "this note" : "“" + (item.title || "this item") + "”";
+    var label = item.kind === "note" ? "this rule" : "“" + (item.title || "this item") + "”";
     if (!window.confirm("Delete " + label + "? This can't be undone.")) return;
     playbook = playbook.filter(function (x) { return x.id !== id; });
     pbDelete(id);
@@ -4374,7 +4379,7 @@
     function f(field) { return 'data-action="pb-edit" data-field="' + field + '" data-pid="' + item.id + '"' + d; }
     var head = '';
     if (item.kind === "note") {
-      head = '<span class="pb-tagpill">' + escapeHtml(item.tag || "Note") + '</span><span class="pb-date">' + escapeHtml(fmtIsoDay(item.createdAt)) + '</span>';
+      head = '<span class="pb-tagpill">' + escapeHtml(item.tag || "Note") + '</span><span class="pb-date">' + escapeHtml(fmtIsoDay(item.createdAt)) + '</span>' + (item.title ? '<strong>' + escapeHtml(item.title) + '</strong>' : '');
     } else {
       head = '<input class="pb-title" type="text" placeholder="' + escapeHtml(opts.titlePlaceholder) + '" value="' + escapeHtml(item.title) + '" ' + f("title") + '>';
       if (item.kind === "template") {
@@ -4391,7 +4396,7 @@
             (readOnly ? "" : '<button type="button" class="btn btn-ghost btn-sm" data-action="pb-delete" data-pid="' + item.id + '" aria-label="Delete">✕</button>') +
           '</span>' +
         '</div>' +
-        '<textarea class="pb-body" rows="' + (item.kind === "note" ? 3 : 4) + '" placeholder="' + escapeHtml(opts.bodyPlaceholder) + '" ' + f("body") + '>' + escapeHtml(item.body) + '</textarea>' +
+        '<textarea class="pb-body" rows="' + Math.min(14, Math.max(3, Math.ceil((item.body || "").length / 110) + (String(item.body || "").match(/\n/g) || []).length)) + '" placeholder="' + escapeHtml(opts.bodyPlaceholder) + '" ' + f("body") + '>' + escapeHtml(item.body) + '</textarea>' +
       '</div>';
   }
 
@@ -4407,28 +4412,29 @@
       : '<span class="help" style="margin:0">Dictation isn\'t available in this browser. Try Chrome, Edge or Safari, or use your keyboard\'s built-in dictation in the box.</span>';
     var form = readOnly ? "" : '' +
       '<div class="pb-form">' +
-        '<textarea id="pb-draft" class="pb-body" rows="4" data-action="pb-draft" placeholder="Type or dictate: what you learned, a concern, something prospects keep saying…">' + escapeHtml(pbDraft.body) + '</textarea>' +
+        '<textarea id="pb-draft" class="pb-body" rows="4" data-action="pb-draft" aria-label="New rule" placeholder="Type or dictate a new rule, or something you learned…">' + escapeHtml(pbDraft.body) + '</textarea>' +
         '<div class="pb-form-row">' + mic +
           '<select class="mini" data-action="pb-tag" aria-label="Note type">' + tagOpts + '</select>' +
-          '<button type="button" class="btn btn-sm btn-primary" data-action="pb-add-note">Save note</button>' +
+          '<button type="button" class="btn btn-sm btn-primary" data-action="pb-add-note">Add rule</button>' +
           (dictation.on ? '<span class="pb-listening">Listening…</span>' : '') +
         '</div>' +
       '</div>';
     return '' +
-      '<div class="crm-section"><h3>Research notes</h3>' +
-        '<p class="help" style="margin:0 0 10px">Anything you have learned or worry about that could shape outreach. Saved notes are stored in Radar, and Claude reads them when you ask it to write templates or tune the plan. Dictation uses your browser\'s speech recognition, which may send the audio to the browser maker (Google, in Chrome).</p>' +
+      '<div class="pb-top"><h2>How Claude writes for me</h2><p class="help">Claude reads this page for the morning scan and the Sunday LinkedIn posts. Change anything here and it follows the new version next time. Changes save by themselves.</p></div>' +
+      '<div class="crm-section"><h3>Rules</h3>' +
+        '<p class="help" style="margin:0 0 10px">Who to contact first, and anything else Claude should always keep in mind.</p>' +
+        '<div class="pb-list">' + (notes.length ? notes.map(function (n) { return renderPbCard(n, { bodyPlaceholder: "Rule" }); }).join("") : '<div class="ag-empty">No rules yet.</div>') + '</div>' +
         form +
-        '<div class="pb-list">' + (notes.length ? notes.map(function (n) { return renderPbCard(n, { bodyPlaceholder: "Note" }); }).join("") : '<div class="ag-empty">No notes yet.</div>') + '</div>' +
       '</div>' +
-      '<div class="crm-section"><h3>Objection cheat sheet</h3>' +
-        '<p class="help" style="margin:0 0 10px">What a prospect might say, and how to answer. Edit anything to match how Nimbl really works.</p>' +
-        '<div class="pb-list">' + (objections.length ? objections.map(function (o) { return renderPbCard(o, { titlePlaceholder: "What they say", bodyPlaceholder: "How to answer" }); }).join("") : '<div class="ag-empty">No objections yet.</div>') + '</div>' +
-        (readOnly ? "" : '<button type="button" class="btn btn-sm" data-action="pb-add" data-kind="objection">+ Add objection</button>') +
+      '<div class="crm-section"><h3>Example messages</h3>' +
+        '<p class="help" style="margin:0 0 10px">Messages that sound like you. Claude copies their style.</p>' +
+        '<div class="pb-list">' + (templates.length ? templates.map(function (t) { return renderPbCard(t, { titlePlaceholder: "Name", bodyPlaceholder: "Message text" }); }).join("") : '<div class="ag-empty">No examples yet.</div>') + '</div>' +
+        (readOnly ? "" : '<button type="button" class="btn btn-sm" data-action="pb-add" data-kind="template">+ Add example</button>') +
       '</div>' +
-      '<div class="crm-section"><h3>Message templates</h3>' +
-        '<p class="help" style="margin:0 0 10px">Ready-to-send messages for each touch. Ask Claude to write a set from your research notes, or write your own. Copy puts the text on your clipboard for LinkedIn.</p>' +
-        '<div class="pb-list">' + (templates.length ? templates.map(function (t) { return renderPbCard(t, { titlePlaceholder: "Template name", bodyPlaceholder: "Message text" }); }).join("") : '<div class="ag-empty">No templates yet. When you are ready, ask Claude to generate them.</div>') + '</div>' +
-        (readOnly ? "" : '<button type="button" class="btn btn-sm" data-action="pb-add" data-kind="template">+ Add template</button>') +
+      '<div class="crm-section"><h3>Answers to objections</h3>' +
+        '<p class="help" style="margin:0 0 10px">When a client says one of these, Radar shows your answer next to their reply. Lines starting with TODO are never shown there.</p>' +
+        '<div class="pb-list">' + (objections.length ? objections.map(function (o) { return renderPbCard(o, { titlePlaceholder: "What they say", bodyPlaceholder: "How to answer" }); }).join("") : '<div class="ag-empty">No answers yet.</div>') + '</div>' +
+        (readOnly ? "" : '<button type="button" class="btn btn-sm" data-action="pb-add" data-kind="objection">+ Add an answer</button>') +
       '</div>';
   }
 
@@ -4790,10 +4796,18 @@
             '<div><label>Date</label><input type="date" data-action="reply-field" data-key="date" value="' + escapeHtml(f.date) + '"></div>' +
           '</div>' +
           '<div><label>What they said (optional)</label><textarea rows="3" data-action="reply-field" data-key="note">' + escapeHtml(f.note) + '</textarea></div></div>' +
+          '<div id="reply-answers" aria-live="polite">' + answersHtml(f.note) + '</div>' +
           '<div class="row-actions"><button type="button" class="btn btn-sm" data-action="reply-cancel">Cancel</button>' +
             '<button type="button" class="btn btn-sm btn-primary" data-action="reply-save"' + (f.outcome ? '' : ' disabled') + '>Save reply</button></div>' +
         '</div>' +
       '</div>';
+  }
+
+  // John's saved answers to what this client said (see objections.js). Nothing shows when none fits.
+  function answersHtml(text) {
+    return window.RadarObjections.match(text, playbook).map(function (o) {
+      return '<div class="ob-ans"><div class="ob-lbl">Your answer to “' + escapeHtml(o.title) + '”</div><div class="ob-body">' + escapeHtml(o.answer) + '</div></div>';
+    }).join("");
   }
 
   function saveReply() {
@@ -4836,7 +4850,7 @@
     return '<div class="rs-item"><div class="rs-text"><span class="rs-tag">Gmail</span> ' +
       (withWho ? '<strong>' + escapeHtml((c && c.name) || r.from) + '</strong> · ' + escapeHtml(l.company) + ' · ' : '') +
       (r.channel === "LinkedIn message" ? 'LinkedIn message' : 'Email') + (r.date ? ' · ' + fmtDate(r.date) : '') +
-      (r.subject ? '<div class="rs-sub">' + escapeHtml(r.subject) + '</div>' : '') + (r.snippet ? '<div class="rs-snip">' + escapeHtml(r.snippet) + '</div>' : '') + '</div>' +
+      (r.subject ? '<div class="rs-sub">' + escapeHtml(r.subject) + '</div>' : '') + (r.snippet ? '<div class="rs-snip">' + escapeHtml(r.snippet) + '</div>' : '') + answersHtml((r.subject || "") + "\n" + (r.snippet || "")) + '</div>' +
       (readOnly || !c ? '' : '<div class="rs-acts"><button type="button" class="btn btn-sm btn-primary" data-action="reply-from-gmail" data-id="' + l.id + '" data-sid="' + escapeHtml(r.id) + '">Log reply</button>' +
         '<button type="button" class="btn-link" data-action="reply-dismiss" data-id="' + l.id + '" data-sid="' + escapeHtml(r.id) + '">Not a reply</button></div>') + '</div>';
   }
@@ -5624,6 +5638,7 @@
     if (action === "add-note") { addNote(id); return; }
     if (action === "add-contact") { addContact(id); return; }
     if (action === "remove-contact") { removeContact(id, cid); return; }
+    if (action === "open-rules") { backupOpen = false; extNewKey = ""; setView("playbook"); render(); window.scrollTo(0, 0); return; }
     if (action === "set-view") { setView(t.getAttribute("data-view")); render(); return; }
     if (action === "pitch-open") { activityForm = null; openPitch(id, t.getAttribute("data-rk")); render(); return; }
     if (action === "reply-open") { openReplyForm(id, cid, null); render(); return; }
@@ -5936,7 +5951,11 @@
       return;
     }
     if (e.target.getAttribute("data-action") === "pb-draft") { pbDraft.body = e.target.value; return; }
-    if (e.target.getAttribute("data-action") === "reply-field" && replyForm) { replyForm[e.target.getAttribute("data-key")] = e.target.value; return; }
+    if (e.target.getAttribute("data-action") === "reply-field" && replyForm) {
+      replyForm[e.target.getAttribute("data-key")] = e.target.value;
+      if (e.target.getAttribute("data-key") === "note") { var ra = document.getElementById("reply-answers"), rh = answersHtml(e.target.value); if (ra && ra.innerHTML !== rh) ra.innerHTML = rh; }
+      return;
+    }
     if (e.target.getAttribute("data-action") === "wr-field" && warmEdit) { warmEdit.f[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "pitch-edit" && pitch) { pitch.edits[e.target.getAttribute("data-key")] = e.target.value; return; }
     if (e.target.getAttribute("data-action") === "af-field" && activityForm) {

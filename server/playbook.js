@@ -1,4 +1,5 @@
-// Playbook items: research notes, objection cheat sheet and message templates.
+// "How Claude writes for me" (Settings; was the Playbook): rules, example messages and answers to objections.
+// The morning scan and the Sunday posts task read this table, so don't drop it.
 // Kept apart from the lead state so editing a note never touches (or races with) lead saves.
 const KINDS = ["note", "objection", "template"];
 

@@ -6,6 +6,7 @@ const { pool } = require("./db");
 const { buildSession } = require("./session");
 const { getState, putState, leadHistory } = require("./state");
 const { emailOf, isOwner, requireOwner, actorPool, testUser } = require("./actor");
+const objections = require("../public/objections");
 const { listPlaybook, upsertPlaybookItem, deletePlaybookItem } = require("./playbook");
 const { listFiles, saveFile, getFile, deleteFile, MAX_FILE_BYTES } = require("./files");
 const { listJds, getJd, createJd, updateJd, deleteJd, snapshotJd } = require("./jds");
@@ -214,6 +215,8 @@ extApi.get("/leads", wrap(async (req) => ({ items: await ext.searchLeads(pool, r
 extApi.post("/contacts", wrap((req) => ext.addContact(as(req), req.body || {})));
 extApi.post("/contacts/:id/checked", wrap((req) => ext.markChecked(as(req), req.params.id)));
 extApi.post("/activities", wrap((req) => ext.logActivity(as(req), req.body || {})));
+// Saved answers that fit what a client just wrote. The message is only looked at, never stored or logged here.
+extApi.post("/answers", wrap(async (req) => ({ items: objections.match(String((req.body || {}).text || ""), await listPlaybook(pool)) })));
 extApi.post("/notes", wrap((req) => ext.addNote(as(req), req.body || {})));
 // Save the LinkedIn profile on screen as a candidate in Talent.
 extApi.post("/talent", async (req, res) => {

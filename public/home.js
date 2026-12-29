@@ -12,14 +12,15 @@ window.RadarHome = function (ctx) {
     { id: "clients", label: "Clients", views: ["crm", "pipeline", "leads", "targets"] },
     { id: "talent", label: "Talent", views: ["talent"] },
     { id: "calls", label: "Calls", views: [] },
-    { id: "toolkit", label: "Toolkit", views: ["results", "playbook", "posts"] }
+    { id: "toolkit", label: "Toolkit", views: ["results", "posts"] }
   ];
-  var PAGES = { crm: "Companies", pipeline: "Follow-ups", leads: "New leads", targets: "This week's targets", results: "Results", playbook: "Playbook", posts: "LinkedIn posts" };
+  var PAGES = { crm: "Companies", pipeline: "Follow-ups", leads: "New leads", targets: "This week's targets", results: "Results", posts: "LinkedIn posts" };
 
   function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
   function count(n, what) { return n > 0 ? ' <span class="tab-count" title="' + esc(what) + '">' + n + '</span>' : ""; }
   function areaOf(view) {
     if (view === "talent" && (ctx.screenings().active() || ctx.calendar().active())) return "calls";
+    if (view === "playbook") return ""; // opened from Settings, so no menu item is lit
     return (AREAS.filter(function (a) { return a.views.indexOf(view) !== -1; })[0] || AREAS[0]).id;
   }
 
@@ -41,7 +42,7 @@ window.RadarHome = function (ctx) {
           '<button type="button" data-action="open-add"><strong>Company</strong><span>A new lead to work on</span></button></div></details>') +
         '<details class="menu"><summary class="user-chip" aria-label="Your menu">' + (u && u.photo ? '<img src="' + esc(u.photo) + '" alt="">' : "") +
           '<span>' + esc(name) + '</span>' + (ok ? "" : '<i class="bk-dot warn" title="Backups need attention"></i>') + '</summary><div class="menu-list">' +
-          '<button type="button" data-action="backup-toggle"><strong>Settings</strong><span>' + (ok ? "Backups and the Chrome extension" : "Backups need attention") + '</span></button>' +
+          '<button type="button" data-action="backup-toggle"><strong>Settings</strong><span>' + (ok ? "Backups, the Chrome extension and how Claude writes" : "Backups need attention") + '</span></button>' +
           '<button type="button" data-action="refresh-scan"><strong>Refresh</strong><span>Last scan for roles: ' + esc(ctx.fmtDate(ctx.lastScanned())) + '</span></button>' +
           '<button type="button" class="theme-switch" role="switch" aria-checked="' + window.RadarTheme.isDark() + '" data-action="theme-toggle"><strong>Dark mode</strong><span class="theme-track" aria-hidden="true"><span class="theme-knob"></span></span></button>' +
           (u ? '<button type="button" data-action="logout"><strong>Log out</strong><span>' + esc(u.email) + '</span></button>' : "") +
@@ -59,6 +60,7 @@ window.RadarHome = function (ctx) {
       return '<button type="button" class="viewtab" ' + (area === a.id ? 'aria-current="page" ' : "") + act + '>' + a.label + (badge[a.id] || "") + '</button>';
     }).join("") + '</nav>';
     var cur = AREAS.filter(function (a) { return a.id === area; })[0];
+    if (!cur) return html;
     if (area === "calls") {
       var onCal = ctx.calendar().active();
       return html + '<nav class="subtabs" aria-label="Calls"><button type="button" class="subtab" ' + (onCal ? 'aria-current="page" ' : "") + 'data-cal="page">Calendar</button>' +
