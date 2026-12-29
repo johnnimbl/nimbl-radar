@@ -3,6 +3,7 @@
 // person chose to save and marking a role as a match or not a match.
 const T = require("./talent");
 const { extOf } = require("./files");
+const { ownText } = require("./nimblcv");
 const RO = require("../public/outreach");
 
 const str = (v, n) => String(v == null ? "" : v).slice(0, n);
@@ -44,6 +45,7 @@ async function journey(pool, id) {
     notes: noted.rows.map((a) => ({ id: a.id, type: a.type, text: a.summary, date: day(a.activity_date), author: a.author || "", pinned: !!a.pinned })),
     files: files.rows.map((f) => ({ id: f.id, name: f.name, kind: f.kind, ext: extOf(f.name), date: day(f.uploaded_at), author: f.uploaded_by || "" })),
     hasProfile: !!(t.profile && (t.profile.headline || t.profile.summary)), fileKinds: T.FILE_KINDS,
+    pdfReady: !!(t.profile && (t.profile.headline || t.profile.summary)) || files.rows.some((f) => /^(LinkedIn PDF|CV)$/.test(f.kind) && extOf(f.name) === "pdf"),
   };
 }
 
@@ -66,6 +68,11 @@ async function setAbout(pool, id, body) {
 async function addFile(pool, id, f) {
   const out = await T.saveTalentFile(pool, { talentId: id, rawName: f.name, kind: f.kind, body: f.body, uploadedBy: f.email });
   if (out.error) throw fail(out.status, out.error);
+  // A CV or LinkedIn PDF says far more than the page did: use its words for matching jobs.
+  if (f.kind === "LinkedIn PDF" || f.kind === "CV") {
+    const r = await require("./textextract").extractText(String(f.name || ""), f.body).catch(() => null);
+    if (r && r.text && r.text.length > 300) await pool.query("update talent set source_text = $2, updated_at = now() where id = $1", [String(id), r.text]);
+  }
   return journey(pool, id);
 }
 
@@ -260,7 +267,7 @@ async function suggestRoles(pool, body) {
   const person = readPerson({
     headline: [t && t.headline, body.headline].filter(Boolean).join(" , "), location: (t && t.location) || str(body.location, 120),
     skills: ((t && t.skills) || []).concat(prof.skills || []), certifications: (t && t.certifications) || [],
-    text: [str(body.profileText, 60000), t && t.source_text, t && t.summary].filter(Boolean).join(" "),
+    text: [ownText(str(body.profileText, 60000)), t && ownText(t.source_text), t && t.summary].filter(Boolean).join(" "),
   });
   const roles = await openRoles(pool);
   return { items: rank(person, roles, stored, new Date().toISOString().slice(0, 10)), known: !!person.practice, checked: roles.length };

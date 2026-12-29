@@ -156,6 +156,7 @@ app.delete("/api/extension-keys/:id", ensureAuthenticated, async (req, res) => {
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to revoke the key." }); }
 });
 const extCandidate = require("./extcandidate");
+const nimblcv = require("./nimblcv");
 const extApi = express.Router();
 extApi.use(ext.keyAuth(pool));
 const as = (req) => actorPool(pool, req.extUser || "");
@@ -182,6 +183,15 @@ extApi.post("/talent/:id/notes", wrap((req) => extCandidate.addNote(as(req), req
 extApi.put("/talent/:id/about", wrap((req) => extCandidate.setAbout(as(req), req.params.id, req.body)));
 extApi.post("/talent/:id/files", express.raw({ type: "application/octet-stream", limit: MAX_FILE_BYTES + 1024 }), wrap((req) =>
   extCandidate.addFile(as(req), req.params.id, { name: req.get("X-File-Name"), kind: String(req.query.kind || ""), body: req.body, email: req.extUser })));
+// Their LinkedIn PDF (or the profile written in Radar) on the Nimbl letterhead. ?v=named adds their name and employers.
+extApi.get("/talent/:id/nimbl.pdf", async (req, res) => {
+  try {
+    const out = await nimblcv.nimblPdf(pool, req.params.id, { named: req.query.v === "named", email: req.extUser || "john@nimbl.ai" });
+    if (!out.pdf) return res.status(out.status).json({ error: out.error });
+    res.set({ "Content-Type": "application/pdf", "Content-Length": String(out.pdf.length), "Cache-Control": "private, no-store", "X-File-Name": encodeURIComponent(out.name) });
+    res.end(out.pdf);
+  } catch (err) { console.error(err); res.status(500).json({ error: "Radar couldn't build that PDF." }); }
+});
 extApi.post("/talent/:id/roles", wrap((req) => extCandidate.markRole(as(req), req.params.id, req.body)));
 extApi.post("/role-suggestions", wrap((req) => extCandidate.suggestRoles(pool, req.body)));
 extApi.get("/me", wrap((req) => ext.me(pool, req.extUser, req.extKeyId, isOwner(req))));
@@ -205,7 +215,7 @@ extApi.post("/talent", async (req, res) => {
     const b = req.body || {};
     const out = await talent.createTalent(as(req), {
       name: b.name, headline: b.headline, location: b.location, linkedin: b.linkedin,
-      sourceText: b.profileText, source: "LinkedIn (Chrome extension)", notes: b.notes,
+      sourceText: nimblcv.ownText(b.profileText), source: "LinkedIn (Chrome extension)", notes: b.notes,
     });
     if (out.error) return res.status(out.status).json({ error: out.error, existingId: out.existingId || "" });
     res.json(await extCandidate.journey(pool, out.talent.id));

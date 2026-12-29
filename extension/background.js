@@ -40,21 +40,27 @@ async function uploadFile(m) {
   } catch (e) { return { ok: false, error: "Can't reach Radar. Try again in a moment." }; }
 }
 
-// Fetch a job description PDF with the Radar key and save it through Chrome's downloads.
-async function downloadJd(id, title) {
+// Fetch a PDF with the Radar key and save it through Chrome's downloads.
+async function downloadPdf(path, title) {
   const s = await settings();
-  if (!s.key) return { ok: false, error: "Add your Radar key in the extension settings." };
+  if (!s.key) return { ok: false, needsKey: true, error: "Sign in to Radar first." };
   let res;
-  try { res = await fetch(s.radarUrl + "/api/ext/job-descriptions/" + encodeURIComponent(id) + "/pdf", { headers: { Authorization: "Bearer " + s.key } }); }
+  try { res = await fetch(s.radarUrl + "/api/ext" + path, { headers: { Authorization: "Bearer " + s.key } }); }
   catch (e) { return { ok: false, error: "Can't reach Radar. Try again in a moment." }; }
-  if (!res.ok) return { ok: false, error: "Radar couldn't build the PDF (" + res.status + ")." };
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    return { ok: false, status: res.status, error: data && data.error != null ? data.error : "Radar couldn't build the PDF (" + res.status + ")." };
+  }
+  if (!title) { try { title = decodeURIComponent(res.headers.get("X-File-Name") || ""); } catch (e) { /* use the fallback */ } }
   const bytes = new Uint8Array(await res.arrayBuffer());
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  const name = ("Nimbl.ai - " + String(title || "Job description")).replace(/[\\/:*?"<>|]+/g, " ").trim() + ".pdf";
-  await chrome.downloads.download({ url: "data:application/pdf;base64," + btoa(bin), filename: name, saveAs: false });
+  const name = (title || "Nimbl.ai - Candidate profile").replace(/[\\/:*?"<>|~%]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120).replace(/[. ]+$/, "") + ".pdf";
+  try { await chrome.downloads.download({ url: "data:application/pdf;base64," + btoa(bin), filename: name, saveAs: false }); }
+  catch (e) { await chrome.downloads.download({ url: "data:application/pdf;base64," + btoa(bin), filename: "Nimbl.ai - Profile.pdf", saveAs: false }); }
   return { ok: true };
 }
+const downloadJd = (id, title) => downloadPdf("/job-descriptions/" + encodeURIComponent(id) + "/pdf", "Nimbl.ai - " + String(title || "Job description"));
 
 // "Sign in with Google": open Radar's connect page; after the person signs in and clicks Connect,
 // the page sends the new key back here (see onMessageExternal below).
@@ -99,6 +105,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg && msg.type === "api") { api(msg.method || "GET", msg.path, msg.body).then(reply); return true; }
   if (msg && msg.type === "settings") { settings().then((s) => reply({ radarUrl: s.radarUrl, hasKey: !!s.key })); return true; }
   if (msg && msg.type === "downloadJd") { downloadJd(msg.id, msg.title).then(reply); return true; }
+  if (msg && msg.type === "nimblPdf") { downloadPdf("/talent/" + encodeURIComponent(msg.id) + "/nimbl.pdf" + (msg.named ? "?v=named" : "")).then(reply); return true; }
   if (msg && msg.type === "uploadFile") { uploadFile(msg).then(reply); return true; }
   if (msg && msg.type === "openOptions") { chrome.runtime.openOptionsPage(); reply({ ok: true }); return false; }
   if (msg && msg.type === "openTab") { chrome.tabs.create({ url: msg.url }); reply({ ok: true }); return false; }

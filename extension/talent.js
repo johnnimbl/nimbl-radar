@@ -50,6 +50,20 @@
     return box("Messages", ctx.logOpen ? "" : '<button type="button" class="link" data-act="log-open">Add by hand</button>', h);
   }
 
+  // The quick Nimbl PDF, at the top of the profile.
+  function pdfButtons(t, ctx) {
+    if (t.pdfReady === undefined) return "";
+    const off = ctx.pdfBusy ? " disabled" : "";
+    return '<div class="pdf-row"><button type="button" class="btn btn-primary" data-act="pdf" title="No name, employers or contact details"' + off + ">" + (ctx.pdfBusy ? "Making the PDF…" : "Nimbl PDF") + '</button><button type="button" class="link" data-act="pdf" data-named="1" title="With their name and employers"' + off + ">With their name</button></div>";
+  }
+  function pdfBox(t, ctx) {
+    if (!ctx.pdfOpen) return "";
+    return '<section class="box" data-drop="pdf"><div class="box-h"><h2>Add their LinkedIn PDF</h2><button type="button" class="link" data-act="pdf-cancel">Cancel</button></div>' +
+      (ctx.pdfNote ? '<p class="note">' + esc(ctx.pdfNote) + "</p>" : "") +
+      '<p class="note">On their LinkedIn profile press <b>More</b>, then <b>Save to PDF</b>. Then drop the file here and Radar turns it into the Nimbl PDF.</p>' +
+      '<div class="row"><button type="button" class="btn btn-primary" data-act="pdf-pick"' + (ctx.uploading || ctx.pdfBusy ? " disabled" : "") + ">" + (ctx.uploading ? "Uploading…" : "Choose the file") + '</button><span class="note">or drop it here</span><input type="file" id="rp-pdf" hidden accept=".pdf"></div></section>';
+  }
+
   // The general note kept on their profile, then dated notes from the timeline.
   function notes(t, ctx) {
     if (!t.notes) return "";
@@ -99,5 +113,5 @@
     return box("Jobs that could suit " + esc(first(ctx.name)), "", h);
   }
 
-  window.RadarTalent = { journey, messages, notes, documents, roles, first };
+  window.RadarTalent = { journey, messages, notes, documents, pdfButtons, pdfBox, roles, first };
 })();

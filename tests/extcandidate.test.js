@@ -60,6 +60,16 @@ test("journey, messages and matches", { skip: !DB && "set TEST_DATABASE_URL" }, 
   assert.deepStrictEqual([j.files[0].name, j.files[0].kind, j.files[0].author], ["cv.pdf", "CV", "kai@nimbl.ai"]);
   await assert.rejects(X.addFile(pool, id, { name: "x.exe", kind: "CV", body: Buffer.from("x") }), { status: 400 });
 
+  const { nimblPdf } = require("../server/nimblcv"), { linkedinPdf } = require("./linkedin-pdf");
+  assert.strictEqual((await nimblPdf(pool, id, {})).status, 422); // the CV above isn't a LinkedIn PDF
+  await X.addFile(pool, id, { name: "Profile.pdf", kind: "LinkedIn PDF", body: await linkedinPdf() });
+  assert.match((await nimblPdf(pool, id, {})).error, /Jane Example's/); // somebody else's PDF is refused
+  j = await X.addFile(pool, id, { name: "Profile (1).pdf", kind: "LinkedIn PDF", body: await linkedinPdf({ name: "Zoë Test" + n }) });
+  assert.strictEqual(j.pdfReady, true);
+  assert.strictEqual((await nimblPdf(pool, id, { named: true })).name, "Nimbl.ai - Zoë Test" + n);
+  assert.ok((await nimblPdf(pool, id, {})).pdf.length > 5000);
+  assert.match((await pool.query("select source_text from talent where id = $1", [id])).rows[0].source_text, /Lead Developer/); // job matching reads the PDF
+
   let s = await X.suggestRoles(pool, { talentId: id });
   const hit = s.items.find((x) => x.leadId === lead);
   assert.ok(hit);

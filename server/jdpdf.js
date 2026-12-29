@@ -11,8 +11,8 @@ const PX = 0.75;
 const W = 794, H = 1123;
 const FONT_DIR = path.join(__dirname, "..", "assets", "fonts");
 const fontBytes = {
-  regular: fs.readFileSync(path.join(FONT_DIR, "manrope-latin-400-normal.woff")),
-  bold: fs.readFileSync(path.join(FONT_DIR, "manrope-latin-800-normal.woff")),
+  regular: fs.readFileSync(path.join(FONT_DIR, "Manrope-400.ttf")),
+  bold: fs.readFileSync(path.join(FONT_DIR, "Manrope-800.ttf")),
 };
 
 function hex(h) {
@@ -27,13 +27,14 @@ const C = {
 // Content box from the design: left 77, width 640, from y 152 down to just above the footer rule.
 const BOX = { x: 77, w: 640, top: 152, bottom: 1000 };
 
-// Characters the latin subset of Manrope can't draw are swapped for close equivalents.
+// Swaps typographic marks for plain ones and drops what the letterhead font can't draw (emoji, other
+// scripts). Letters with accents, including Polish, Czech and Romanian ones, are kept.
 function clean(s) {
-  return String(s == null ? "" : s)
-    .replace(/[‘’‛]/g, "'").replace(/[“”]/g, '"')
-    .replace(/[–—]/g, "-").replace(/…/g, "...").replace(/•/g, "-")
-    .replace(/ /g, " ").replace(/[\t\r]/g, " ")
-    .replace(/[^\x0A\x20-\x7E¡-ÿ€]/g, "");
+  return String(s == null ? "" : s).normalize("NFC")
+    .replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, "-").replace(/\u2026/g, "...").replace(/\u2022/g, "-")
+    .replace(/\u00A0/g, " ").replace(/[\t\r]/g, " ")
+    .replace(/[^\x0A\x20-\x7E\u00A1-\u017F\u0218-\u021B\u20AC]/g, "");
 }
 
 class Writer {
@@ -296,7 +297,9 @@ async function renderProfilePdf(t, opts) {
     regular: await doc.embedFont(fontBytes.regular, { subset: true }),
     bold: await doc.embedFont(fontBytes.bold, { subset: true }),
   };
-  const title = clean(p.headline || t.headline || "Candidate profile");
+  // opts.name: the version with the person's name and employers on it. Otherwise nothing identifies them.
+  const named = clean((opts || {}).name || "").trim();
+  const title = named || clean(p.headline || t.headline || "Candidate profile");
   // A code derived from the record id by hashing, so it can't spell out part of the person's name.
   const ref = "Ref. NR-" + require("crypto").createHash("sha1").update(String(t.id || "")).digest("hex").slice(0, 6).toUpperCase();
   doc.setTitle(title + " - Nimbl.ai");
@@ -306,6 +309,7 @@ async function renderProfilePdf(t, opts) {
   w.newPage();
   w.eyebrow("Candidate profile · " + ref, 10);
   w.heading1(title);
+  if (named && p.headline) w.bullets([], p.headline);
   w.metaRow([
     { label: "Practice", value: t.practice },
     { label: "Seniority", value: [t.seniority, t.yearsExperience ? t.yearsExperience + "+ years" : ""].filter(Boolean).join(", ") },
@@ -323,8 +327,9 @@ async function renderProfilePdf(t, opts) {
     jobs.forEach((e, i) => w.job(e, i === 0));
   }
   w.section("Education", p.education);
-  w.section("Working with Nimbl.ai", "Based in Latin America and working US hours as a normal day, as part of your extended workforce. Full CV and an introduction call on request.");
+  w.section("Working with Nimbl.ai", (/argentina|bolivia|brazil|brasil|chile|colombia|costa rica|dominican|ecuador|el salvador|guatemala|honduras|m[eé]xico|nicaragua|panam|paraguay|per[uú]|uruguay|venezuela/i.test(p.location || "")
+    ? "Based in Latin America and working US hours as a normal day, as part of your extended workforce." : "Works remotely as part of your extended workforce.") + (named ? " Introduction call on request." : " Full CV and an introduction call on request."));
   return Buffer.from(await doc.save());
 }
 
-module.exports = { renderJobDescriptionPdf, renderProfilePdf };
+module.exports = { renderJobDescriptionPdf, renderProfilePdf, clean };
