@@ -2,6 +2,7 @@
 // said, and the open roles in Radar that could suit them. Reads only, except saving messages the
 // person chose to save and marking a role as a match or not a match.
 const T = require("./talent");
+const { extOf } = require("./files");
 const RO = require("../public/outreach");
 
 const str = (v, n) => String(v == null ? "" : v).slice(0, n);
@@ -14,13 +15,17 @@ const flat = (s) => String(s || "").replace(/\s+/g, " ").trim();
 
 // ---------------------------------------------------------------- journey and messages
 
+// Timeline entries that are notes about someone rather than something said with them.
+const NOTES = "('Note','Client feedback')";
 async function journey(pool, id) {
   const t = (await pool.query("select * from talent where id = $1", [String(id)])).rows[0];
   if (!t) return null;
   const slug = T.linkedinSlug(t.linkedin);
-  const [acts, total, calls, cands] = await Promise.all([
-    pool.query("select id, type, direction, summary, activity_date, author from talent_activities where talent_id = $1 order by activity_date desc, created_at desc limit 500", [t.id]),
-    pool.query("select count(*)::int n from talent_activities where talent_id = $1", [t.id]),
+  const [acts, total, noted, files, calls, cands] = await Promise.all([
+    pool.query(`select id, type, direction, summary, activity_date, author from talent_activities where talent_id = $1 and type not in ${NOTES} order by activity_date desc, created_at desc limit 500`, [t.id]),
+    pool.query(`select count(*)::int n from talent_activities where talent_id = $1 and type not in ${NOTES}`, [t.id]),
+    pool.query(`select id, type, summary, activity_date, author, pinned from talent_activities where talent_id = $1 and type in ${NOTES} order by pinned desc, activity_date desc, created_at desc limit 100`, [t.id]),
+    pool.query("select id, name, kind, uploaded_at, uploaded_by from talent_files where talent_id = $1 order by uploaded_at desc", [t.id]),
     pool.query(`select s.id, s.role_title, s.interviewer, s.call_date, s.call_time, s.status, s.outcome->>'recommendation' rec, l.company
                   from screenings s left join leads l on l.id = s.lead_id where s.talent_id = $1 order by s.call_date desc nulls first, s.created_at desc`, [t.id]),
     pool.query(`select c.id, c.stage, c.job_title, c.linkedin, l.id lead_id, l.company from candidates c join leads l on l.id = c.lead_id
@@ -35,7 +40,33 @@ async function journey(pool, id) {
     calls: calls.rows.map((s) => ({ id: s.id, role: s.role_title, company: s.company || "", interviewer: s.interviewer || "", status: s.status, date: day(s.call_date), time: s.call_time || "", recommendation: s.status === "reviewed" ? s.rec || "" : "" })),
     messages: acts.rows.map((a) => ({ id: a.id, type: a.type, direction: a.direction, text: a.summary, date: day(a.activity_date), author: a.author || "" })),
     messageCount: total.rows[0].n,
+    about: t.notes || "",
+    notes: noted.rows.map((a) => ({ id: a.id, type: a.type, text: a.summary, date: day(a.activity_date), author: a.author || "", pinned: !!a.pinned })),
+    files: files.rows.map((f) => ({ id: f.id, name: f.name, kind: f.kind, ext: extOf(f.name), date: day(f.uploaded_at), author: f.uploaded_by || "" })),
+    hasProfile: !!(t.profile && (t.profile.headline || t.profile.summary)), fileKinds: T.FILE_KINDS,
   };
+}
+
+const gone = () => fail(404, "That candidate isn't in Radar any more.");
+// A dated note on their timeline in Radar.
+async function addNote(pool, id, body) {
+  const text = str(body && body.text, 8000).trim();
+  if (!text) throw fail(400, "Write the note first.");
+  if (!(await T.addActivity(pool, id, { type: "Note", summary: text }))) throw gone();
+  return journey(pool, id);
+}
+// The one general note kept on their profile ("Your notes" in Radar). `was` is what the person was
+// looking at: if a colleague changed it since, their version isn't overwritten.
+async function setAbout(pool, id, body) {
+  const r = await pool.query("update talent set notes = $2, updated_at = now() where id = $1 and notes = $3 returning id", [String(id), str(body && body.text, 8000).trim(), str(body && body.was, 8000)]);
+  if (r.rowCount) return journey(pool, id);
+  if (!(await pool.query("select 1 from talent where id = $1", [String(id)])).rowCount) throw gone();
+  throw fail(409, "Someone else changed this note. Copy your text, press refresh, then add it again.");
+}
+async function addFile(pool, id, f) {
+  const out = await T.saveTalentFile(pool, { talentId: id, rawName: f.name, kind: f.kind, body: f.body, uploadedBy: f.email });
+  if (out.error) throw fail(out.status, out.error);
+  return journey(pool, id);
 }
 
 // Someone open in LinkedIn's messages has no public profile address there, only a name. Used only
@@ -313,4 +344,4 @@ async function search(pool, text) {
   return { items: hits.slice(0, 20).map((h) => ({ kind: h.kind, id: h.id || "", leadId: h.leadId || "", name: h.name, sub: h.sub || "", linkedin: h.linkedin || "" })) };
 }
 
-module.exports = { journey, findByName, saveMessages, suggestRoles, markRole, home, search, readPerson, scoreRole, rank };
+module.exports = { journey, addNote, setAbout, addFile, findByName, saveMessages, suggestRoles, markRole, home, search, readPerson, scoreRole, rank };

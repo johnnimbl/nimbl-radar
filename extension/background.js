@@ -27,6 +27,19 @@ async function api(method, path, body) {
   return { ok: true, data, radarUrl: s.radarUrl };
 }
 
+// A document for a candidate. Files can't travel in a message, so the panel sends the bytes as base64.
+async function uploadFile(m) {
+  const s = await settings();
+  if (!s.key) return { ok: false, needsKey: true, error: "Sign in to Radar first." };
+  try {
+    const bytes = Uint8Array.from(atob(m.base64), (c) => c.charCodeAt(0));
+    const res = await fetch(s.radarUrl + "/api/ext/talent/" + encodeURIComponent(m.id) + "/files?kind=" + encodeURIComponent(m.kind || ""), {
+      method: "POST", headers: { Authorization: "Bearer " + s.key, "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(m.name) }, body: bytes });
+    const data = await res.json().catch(() => null);
+    return res.ok ? { ok: true, data } : { ok: false, status: res.status, error: (data && data.error) || "Radar couldn't save that file (" + res.status + ")." };
+  } catch (e) { return { ok: false, error: "Can't reach Radar. Try again in a moment." }; }
+}
+
 // Fetch a job description PDF with the Radar key and save it through Chrome's downloads.
 async function downloadJd(id, title) {
   const s = await settings();
@@ -86,6 +99,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg && msg.type === "api") { api(msg.method || "GET", msg.path, msg.body).then(reply); return true; }
   if (msg && msg.type === "settings") { settings().then((s) => reply({ radarUrl: s.radarUrl, hasKey: !!s.key })); return true; }
   if (msg && msg.type === "downloadJd") { downloadJd(msg.id, msg.title).then(reply); return true; }
+  if (msg && msg.type === "uploadFile") { uploadFile(msg).then(reply); return true; }
   if (msg && msg.type === "openOptions") { chrome.runtime.openOptionsPage(); reply({ ok: true }); return false; }
   if (msg && msg.type === "openTab") { chrome.tabs.create({ url: msg.url }); reply({ ok: true }); return false; }
   return false;

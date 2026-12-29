@@ -21,6 +21,8 @@ It only reads the page you have open and fills in text: you always press Send on
   - *Journey:* their stage, the clients they've been put to, and their calls.
   - *Messages:* what's been said. Open your chat with them on LinkedIn and press **Save messages from this chat**; it only
     saves when you press it, skips what Radar already has, and never reads group chats or somebody else's chat.
+  - *Notes:* add a dated note, or edit the general note on their profile. Everyone in Radar can read them.
+  - *Documents:* open what's saved, or upload a file (up to 10 MB). Delete notes and files in Radar itself.
   - *Jobs that could suit them:* open jobs in Radar compared with their profile, by simple rules. Treat them as ideas to
     check. **Save as a match** puts one on their Radar profile; **Not a match** stops it being suggested for them.
 - **Insert into LinkedIn:** for a connection note, click Connect → Add a note first, then **Insert**.

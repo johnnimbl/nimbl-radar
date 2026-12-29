@@ -50,6 +50,32 @@
     return box("Messages", ctx.logOpen ? "" : '<button type="button" class="link" data-act="log-open">Add by hand</button>', h);
   }
 
+  // The general note kept on their profile, then dated notes from the timeline.
+  function notes(t, ctx) {
+    if (!t.notes) return "";
+    let h = "";
+    if (ctx.noteOpen) h += '<div class="stack"><textarea id="rp-note" data-note rows="3" aria-label="New note" placeholder="Write a note…">' + esc(ctx.noteText) + '</textarea><div class="row"><button type="button" class="btn btn-primary" data-act="note-save"' + (ctx.busy ? " disabled" : "") + '>Save note</button><button type="button" class="btn" data-act="note-cancel">Cancel</button></div></div>';
+    if (ctx.aboutOpen) h += '<div class="stack"><textarea id="rp-about" data-about rows="5" aria-label="General note">' + esc(ctx.aboutText) + '</textarea><div class="row"><button type="button" class="btn btn-primary" data-act="about-save"' + (ctx.busy ? " disabled" : "") + '>Save</button><button type="button" class="btn" data-act="about-cancel">Cancel</button></div></div>';
+    const shown = ctx.allNotes ? t.notes : t.notes.slice(0, 3), items = [];
+    if (t.about && !ctx.aboutOpen) items.push('<li><div class="m-meta"><strong>General note</strong> <button type="button" class="link" data-act="about-open">Edit</button></div><div class="m-text">' + esc(t.about) + "</div></li>");
+    shown.forEach((n) => items.push('<li><div class="m-meta"><strong>' + esc(nice(n.author) || "Nimbl") + "</strong> " + esc(day(n.date)) + (n.type === "Note" ? "" : " · " + esc(n.type)) + (n.pinned ? " · Pinned" : "") + '</div><div class="m-text">' + esc(n.text) + "</div></li>"));
+    if (items.length) h += '<ul class="notes">' + items.join("") + "</ul>";
+    else if (!ctx.noteOpen && !ctx.aboutOpen) h += '<p class="note">No notes yet.</p>';
+    if (t.notes.length > shown.length) h += '<button type="button" class="link" data-act="notes-all">Show ' + (t.notes.length - shown.length) + " more</button>";
+    return box("Notes", ctx.noteOpen ? "" : '<button type="button" class="link" data-act="note-open">Add a note</button>', h);
+  }
+
+  function documents(t, ctx) {
+    if (!t.files) return "";
+    const open = (path) => esc(ctx.radarUrl + path);
+    const line = (ext, name, sub) => '<li><span class="doc-ext">' + esc(ext || "file") + '</span><span class="doc-n">' + name + "<span>" + sub + "</span></span></li>";
+    const rows = [line("pdf", t.hasProfile ? '<a href="' + open("/api/talent/" + encodeURIComponent(t.id) + "/profile.pdf") + '" target="_blank" rel="noopener">Anonymised profile</a>' : "Anonymised profile (not built yet)", t.okToShare ? "Cleared to share" : "Not cleared to share yet")]
+      .concat(t.files.map((f) => line(f.ext, '<a href="' + open("/api/talent-files/" + encodeURIComponent(f.id)) + '" target="_blank" rel="noopener">' + esc(f.name) + "</a>", esc([f.kind, day(f.date), nice(f.author)].filter(Boolean).join(" · ")))));
+    return '<section class="box" data-drop><div class="box-h"><h2>Documents</h2></div><ul class="docs">' + rows.join("") + "</ul>" +
+      '<div class="row"><select id="rp-kind" aria-label="What kind of document?">' + t.fileKinds.map((k) => "<option" + (k === ctx.fileKind ? " selected" : "") + ">" + esc(k) + "</option>").join("") + "</select>" +
+      '<button type="button" class="btn" data-act="file-pick"' + (ctx.uploading ? " disabled" : "") + ">" + (ctx.uploading ? "Uploading…" : "+ Upload") + '</button><span class="note">or drop a file here</span><input type="file" id="rp-file" hidden accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.rtf"></div></section>';
+  }
+
   const fit = (n) => (n >= 75 ? ["Strong", "fit-3"] : n >= 62 ? ["Good", "fit-2"] : ["Maybe", "fit-1"]);
   // ctx.roles: { loading, error, items, known, checked }
   function roles(ctx) {
@@ -73,5 +99,5 @@
     return box("Jobs that could suit " + esc(first(ctx.name)), "", h);
   }
 
-  window.RadarTalent = { journey, messages, roles, first };
+  window.RadarTalent = { journey, messages, notes, documents, roles, first };
 })();

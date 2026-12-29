@@ -46,6 +46,7 @@
     thread: null,          // messages in the open LinkedIn chat with this person, or null
     logOpen: false, logDir: "Outbound", logText: "",
     query: "",             // Home search
+    noteOpen: false, noteText: "", aboutOpen: false, aboutText: "", allNotes: false, fileKind: "", uploading: false,
   };
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -280,6 +281,7 @@
     const pg = S.page;
     S.contact = null; S.talent = null; S.companies = []; S.chosenLead = null; S.searchResults = null; S.search = ""; S.replyOpen = false;
     S.roles = null; S.allRoles = false; S.allMessages = false; S.thread = null; S.logOpen = false; S.logText = ""; S.mode = S.lastMode;
+    S.noteOpen = false; S.noteText = ""; S.aboutOpen = false; S.aboutText = ""; S.allNotes = false; S.fileKind = "";
     S.error = ""; S.needsKey = false; S.flash = null; S.person = null; S.query = "";
     if (!pg) { render(); return; }
     if (pg.type === "other") { S.view = "home"; render(); if (S.otherOpen) loadHome(); return; }
@@ -369,6 +371,30 @@
       S.talent = r.data.talent; S.logOpen = false; S.logText = ""; S.homeAt = 0;
       flash(r.data.saved ? (r.data.saved === 1 ? "Message saved" : r.data.saved + " messages saved") + " in Radar." : "Radar already had " + (list.length === 1 ? "that one." : "those."), true);
     } else flash((r && r.error) || "Couldn't save. Try again.", false);
+  }
+  // Saves something about the open candidate and shows the result. done() runs only if it worked.
+  async function saveTalent(method, what, body, message, done) {
+    if (S.busy || !S.talent) return;
+    const seq = loadSeq;
+    S.busy = true; render();
+    const r = await api(method, "/talent/" + encodeURIComponent(S.talent.id) + what, body);
+    S.busy = false;
+    if (seq !== loadSeq) { render(); return; }
+    if (r && r.ok) { S.talent = r.data; done(); flash(message, true); } else flash((r && r.error) || "Couldn't save. Try again.", false);
+  }
+  async function upload(file) {
+    if (!file || !S.talent || S.uploading) return;
+    if (file.size > 10 * 1024 * 1024) { flash("That file is over the 10 MB limit.", false); return; }
+    const seq = loadSeq, id = S.talent.id, kind = (root.getElementById("rp-kind") || {}).value || "";
+    S.uploading = true; render();
+    let r = null;
+    try {
+      const url = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(file); });
+      r = await chrome.runtime.sendMessage({ type: "uploadFile", id, kind, name: file.name, base64: String(url).split(",")[1] || "" });
+    } catch (e) { r = null; }
+    S.uploading = false;
+    if (seq !== loadSeq) { render(); return; }
+    if (r && r.ok) { S.talent = r.data; flash("Saved in their Documents.", true); } else flash((r && r.error) || "Couldn't upload that file. Try again.", false);
   }
   function onPersonPage() { return !!(S.page && S.page.type !== "other"); }
   // Signed in or out from the settings page or Radar: start fresh.
@@ -482,7 +508,8 @@
   function renderCandidate() {
     const T = window.RadarTalent, t = S.talent, p = S.person, onProfile = S.page.type === "profile";
     const ctx = { radarUrl: S.radarUrl, me: S.me, busy: S.busy, onProfile, unsaved: unsaved(), allMessages: S.allMessages || S.wide, allRoles: S.allRoles || S.wide, roles: S.roles, canMark: !!t,
-      name: (t && t.name) || p.name, logOpen: S.logOpen, logDir: S.logDir, logText: S.logText };
+      name: (t && t.name) || p.name, logOpen: S.logOpen, logDir: S.logDir, logText: S.logText,
+      noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, fileKind: S.fileKind, uploading: S.uploading };
     const who = '<div class="who-h"><div class="row"><span class="name">' + esc(ctx.name || "This person") + '</span><span class="chip ' + (t ? "teal" : "warn") + '">' + (t ? esc(t.stage) : "Not in Talent") + "</span></div>" +
       ((t ? t.headline : "") || p.title ? '<div class="sub">' + esc((t && t.headline) || p.title) + "</div>" : "") + "</div>";
     if (!t) {
@@ -490,8 +517,8 @@
       return who + otherSide() + '<button type="button" class="btn btn-primary btn-full" data-act="add-talent"' + (S.busy ? " disabled" : "") + ">" + (S.savingTalent ? "Adding…" : "+ Add to Talent") + "</button>" +
         '<details class="box"><summary>Check their details first</summary><div class="stack">' + field("name", "Name", p.name) + field("title", "Title", p.title) + field("loc", "Location", p.location) + "</div></details>" + T.roles(ctx);
     }
-    const left = T.journey(t, ctx) + T.messages(t, ctx), right = T.roles(ctx);
-    return who + otherSide() + (S.wide ? '<div class="cols"><div class="stack">' + left + '</div><div class="stack">' + right + "</div></div>" : left + right);
+    const J = T.journey(t, ctx), M = T.messages(t, ctx), N = T.notes(t, ctx), D = T.documents(t, ctx), R = T.roles(ctx);
+    return who + otherSide() + (S.wide ? '<div class="cols"><div class="stack">' + J + M + '</div><div class="stack">' + N + D + R + "</div></div>" : J + N + M + D + R);
   }
 
   function renderContact(c) {
@@ -673,6 +700,17 @@
       return;
     }
     if (act === "mode") { const m = b.getAttribute("data-mode"); if (m !== S.mode) setMode(m); return; }
+    if (act === "note-open" || act === "about-open") {
+      const about = act === "about-open";
+      if (about) { S.aboutOpen = true; S.aboutText = S.talent.about; } else S.noteOpen = true;
+      render(); const el = root.getElementById(about ? "rp-about" : "rp-note"); if (el) el.focus(); return;
+    }
+    if (act === "note-cancel") { S.noteOpen = false; S.noteText = ""; render(); return; }
+    if (act === "about-cancel") { S.aboutOpen = false; render(); return; }
+    if (act === "note-save") { if (!S.noteText.trim()) { flash("Write the note first.", false); return; } saveTalent("POST", "/notes", { text: S.noteText }, "Note saved in Radar.", () => { S.noteOpen = false; S.noteText = ""; }); return; }
+    if (act === "about-save") { saveTalent("PUT", "/about", { text: S.aboutText, was: S.talent.about }, "Note saved in Radar.", () => { S.aboutOpen = false; }); return; }
+    if (act === "notes-all") { S.allNotes = true; render(); return; }
+    if (act === "file-pick") { const f = root.getElementById("rp-file"); if (f) f.click(); return; }
     if (act === "msgs-all") { S.allMessages = true; render(); return; }
     if (act === "roles-all") { S.allRoles = true; render(); return; }
     if (act === "roles-retry") { loadRoles(true); return; }
@@ -794,6 +832,10 @@
       S.replyText = t.value;
     } else if (t.matches("textarea[data-log]")) {
       S.logText = t.value;
+    } else if (t.matches("textarea[data-note]")) {
+      S.noteText = t.value;
+    } else if (t.matches("textarea[data-about]")) {
+      S.aboutText = t.value;
     } else if (t.id === "gs") {
       S.query = t.value;
       clearTimeout(searchTimer);
@@ -808,6 +850,21 @@
       }, 300);
     }
   });
+  root.addEventListener("change", (e) => {
+    if (e.target.id === "rp-kind") S.fileKind = e.target.value;
+    if (e.target.id === "rp-file") upload(e.target.files[0]);
+  });
+  // Dropping a file on Documents uploads it. A near miss anywhere on the panel does nothing, rather
+  // than letting Chrome open the file over the LinkedIn page.
+  ["dragover", "drop"].forEach((ev) => root.addEventListener(ev, (e) => {
+    if (!e.dataTransfer || ![...e.dataTransfer.types].includes("Files")) return;
+    e.preventDefault(); e.stopPropagation();
+    const zone = e.target.closest("[data-drop]");
+    wrap.querySelectorAll("[data-drop]").forEach((z) => z.classList.toggle("over", ev === "dragover" && z === zone));
+    if (ev !== "drop" || !zone) return;
+    if (e.dataTransfer.files.length > 1) flash("One file at a time, please.", false); else upload(e.dataTransfer.files[0]);
+  }));
+  root.addEventListener("dragleave", (e) => { const z = e.target.closest && e.target.closest("[data-drop]"); if (z && !z.contains(e.relatedTarget)) z.classList.remove("over"); });
   async function homeSearch() {
     const q = S.query.trim(), box = () => root.getElementById("gs-list");
     if (q.length < 2) { if (box()) box().hidden = true; return; }

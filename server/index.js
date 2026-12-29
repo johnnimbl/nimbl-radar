@@ -178,6 +178,10 @@ extApi.get("/talent/:id", wrap(async (req) => {
   return t;
 }));
 extApi.post("/talent/:id/messages", wrap((req) => extCandidate.saveMessages(as(req), req.params.id, req.body)));
+extApi.post("/talent/:id/notes", wrap((req) => extCandidate.addNote(as(req), req.params.id, req.body)));
+extApi.put("/talent/:id/about", wrap((req) => extCandidate.setAbout(as(req), req.params.id, req.body)));
+extApi.post("/talent/:id/files", express.raw({ type: "application/octet-stream", limit: MAX_FILE_BYTES + 1024 }), wrap((req) =>
+  extCandidate.addFile(as(req), req.params.id, { name: req.get("X-File-Name"), kind: String(req.query.kind || ""), body: req.body, email: req.extUser })));
 extApi.post("/talent/:id/roles", wrap((req) => extCandidate.markRole(as(req), req.params.id, req.body)));
 extApi.post("/role-suggestions", wrap((req) => extCandidate.suggestRoles(pool, req.body)));
 extApi.get("/me", wrap((req) => ext.me(pool, req.extUser, req.extKeyId, isOwner(req))));

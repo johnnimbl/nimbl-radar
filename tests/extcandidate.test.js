@@ -48,6 +48,18 @@ test("journey, messages and matches", { skip: !DB && "set TEST_DATABASE_URL" }, 
   await assert.rejects(X.saveMessages(pool, id, { messages: [] }), { status: 400 });
   await assert.rejects(X.saveMessages(pool, "nobody", { messages: chat }), { status: 404 });
 
+  let j = await X.addNote(pool, id, { text: " Prefers mornings " });
+  assert.strictEqual(j.notes[0].text, "Prefers mornings");
+  assert.strictEqual(j.messageCount, 5); // notes aren't messages
+  j = await X.setAbout(pool, id, { text: "Likes remote", was: "" });
+  assert.strictEqual(j.about, "Likes remote");
+  await assert.rejects(X.setAbout(pool, id, { text: "Old tab", was: "" }), { status: 409 }); // never over a colleague's edit
+  await assert.rejects(X.addNote(pool, id, { text: "  " }), { status: 400 });
+  await assert.rejects(X.addNote(pool, "nobody", { text: "x" }), { status: 404 });
+  j = await X.addFile(pool, id, { name: "cv.pdf", kind: "CV", body: Buffer.from("%PDF-1.4"), email: "kai@nimbl.ai" });
+  assert.deepStrictEqual([j.files[0].name, j.files[0].kind, j.files[0].author], ["cv.pdf", "CV", "kai@nimbl.ai"]);
+  await assert.rejects(X.addFile(pool, id, { name: "x.exe", kind: "CV", body: Buffer.from("x") }), { status: 400 });
+
   let s = await X.suggestRoles(pool, { talentId: id });
   const hit = s.items.find((x) => x.leadId === lead);
   assert.ok(hit);
