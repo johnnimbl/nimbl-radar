@@ -73,10 +73,33 @@ async function addFile(pool, id, f) {
   await useWords(pool, id, kind, f.name, f.body);
   return Object.assign(await journey(pool, id), { savedAs: kind });
 }
-// "auto": tell a LinkedIn export from an ordinary CV, so nobody has to choose.
+// Works out what a document is, so nobody has to choose. "auto": it was given as a CV or LinkedIn PDF,
+// so it's one of the two. "detect": it could be anything.
+const CV_HEADS = [/^\W*(work |professional |career |employment )?(experience|history)\W*$|^\W*experiencia( laboral| profesional)?\W*$|^\W*do[sś]wiadczenie/im, /^\W*(education|academic background|educaci[oó]n|formaci[oó]n( acad[eé]mica)?|wykszta[lł]cenie)\W*$/im,
+  /^\W*((core|key|technical|professional) )?(skills|competencies)\W*$|^\W*(habilidades|aptitudes|competencias)\W*$/im, /^\W*((professional|career|executive) )?(summary|profile|objective)\W*$|^\W*(perfil|resumen)( profesional)?\W*$/im, /^\W*(certifications?|certificates|certificaciones|languages|idiomas)\W*$/im];
 async function fileKind(kind, name, body) {
-  if (kind !== "auto") return kind;
-  return extOf(String(name || "")) === "pdf" && Buffer.isBuffer(body) && (await parseLinkedinPdf(body)) ? "LinkedIn PDF" : "CV";
+  if (kind !== "auto" && kind !== "detect") return kind;
+  name = String(name || "");
+  const ext = extOf(name), words = name.replace(/\.[a-z0-9]+$/i, "").replace(/[^\p{L}]+/gu, " ");
+  if (ext === "pdf" && Buffer.isBuffer(body) && (await parseLinkedinPdf(body))) return "LinkedIn PDF";
+  if (kind === "auto") return "CV";
+  if (!["pdf", "docx", "doc", "txt", "rtf"].includes(ext)) return "Other";
+  const saysCv = /(^| )(cv|resume|résumé|curriculum|hoja de vida)( |$)/i.test(words), saysNotes = /(^| )(notes?|call|screening|transcript|interview|notas|llamada|entrevista)( |$)/i.test(words);
+  const r = ext === "doc" ? null : await require("./textextract").extractText(name, body).catch(() => null);
+  const text = (r && r.text) || "";
+  const heads = CV_HEADS.filter((re) => re.test(text)).length;
+  const turns = (text.match(/^\s*(\[?\d{1,2}:\d{2}(:\d{2})?\]?\s*)?\p{Lu}[\p{L} .'-]{1,30}:\s+\S/gmu) || []).length; // "John: How's it going?"
+  if (heads >= 2 && !saysNotes) return "CV";
+  if (saysNotes || turns >= 4 || /^\W*((call|screening|interview|meeting) (notes|transcript)|transcript|notes from)/im.test(text.slice(0, 400))) return "Call notes";
+  return saysCv || heads >= 2 ? "CV" : "Other";
+}
+// Corrects the type of a saved document.
+async function setFileKind(pool, fileId, kind) {
+  if (!T.FILE_KINDS.includes(kind)) throw fail(400, "Choose one of the document types.");
+  const f = (await pool.query("update talent_files set kind = $2 where id = $1 returning talent_id, name, data", [String(fileId), kind])).rows[0];
+  if (!f) throw fail(404, "That file isn't in Radar any more.");
+  await useWords(pool, f.talent_id, kind, f.name, f.data);
+  return f.talent_id;
 }
 // A CV or LinkedIn PDF says far more than the LinkedIn page did: use its words for matching jobs.
 async function useWords(pool, id, kind, name, body) {
@@ -360,4 +383,4 @@ async function search(pool, text) {
   return { items: hits.slice(0, 20).map((h) => ({ kind: h.kind, id: h.id || "", leadId: h.leadId || "", name: h.name, sub: h.sub || "", linkedin: h.linkedin || "" })) };
 }
 
-module.exports = { fileKind, useWords, journey, addNote, setAbout, addFile, findByName, saveMessages, suggestRoles, markRole, home, search, readPerson, scoreRole, rank };
+module.exports = { setFileKind, fileKind, useWords, journey, addNote, setAbout, addFile, findByName, saveMessages, suggestRoles, markRole, home, search, readPerson, scoreRole, rank };

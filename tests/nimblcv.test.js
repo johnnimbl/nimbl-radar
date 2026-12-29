@@ -48,3 +48,20 @@ test("only plain timing and levels reach a client", () => {
   assert.strictEqual(N.englishLevel("Fluent (per his LinkedIn); check on a call"), "Fluent");
   assert.strictEqual(N.englishLevel("Native or bilingual (from his CV, not checked)"), "Native or bilingual");
 });
+
+test("works out what a document is", async () => {
+  const { fileKind } = require("../server/extcandidate"), b = (s) => Buffer.from(s);
+  const is = async (name, body, kind) => assert.strictEqual(await fileKind("detect", name, Buffer.isBuffer(body) ? body : b(body)), kind, name);
+  const cv = "Ana Ruiz\nana@x.com\n\nWork Experience\nDeveloper, Acme\n\nEducation\nBSc\n\nSkills\nApex";
+  await is("Profile.pdf", await linkedinPdf(), "LinkedIn PDF");
+  await is("document.txt", cv, "CV");
+  await is("Ana_Ruiz_CV_2026.txt", "Ana Ruiz, developer. Ten years with Salesforce.", "CV");
+  await is("Hoja de vida Ana.txt", "Perfil\nAlgo\nExperiencia laboral\nAcme\nEducación\nX", "CV");
+  await is("Ana call notes.txt", "Good English. Wants 50 an hour. Skills\nEducation\nSkills", "Call notes");
+  await is("meet.txt", "John: How's it going?\nAna: Good thanks\nJohn: Tell me about your role\nAna: I build things\nJohn: Great", "Call notes");
+  await is("contract.txt", "This agreement is made between the parties.", "Other");
+  await is("photo.png", "x", "Other");
+  await is("broken.pdf", "not a pdf", "Other");
+  assert.strictEqual(await fileKind("auto", "whatever.pdf", b("x")), "CV");
+  assert.strictEqual(await fileKind("Call notes", "x.txt", b(cv)), "Call notes"); // older extensions still choose
+});

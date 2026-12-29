@@ -72,6 +72,11 @@ test("journey, messages and matches", { skip: !DB && "set TEST_DATABASE_URL" }, 
   assert.ok((await nimblPdf(pool, id, {})).pdf.length > 5000);
   assert.match((await pool.query("select source_text from talent where id = $1", [id])).rows[0].source_text, /Lead Developer/); // job matching reads the PDF
 
+  assert.strictEqual(await X.setFileKind(pool, j.files[0].id, "Other"), id);
+  assert.strictEqual((await X.journey(pool, id)).files.find((f) => f.id === j.files[0].id).kind, "Other");
+  await assert.rejects(X.setFileKind(pool, j.files[0].id, "Nonsense"), { status: 400 });
+  await assert.rejects(X.setFileKind(pool, "nope", "CV"), { status: 404 });
+
   let s = await X.suggestRoles(pool, { talentId: id });
   const hit = s.items.find((x) => x.leadId === lead);
   assert.ok(hit);

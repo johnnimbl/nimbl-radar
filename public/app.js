@@ -1260,7 +1260,6 @@
   var talentId = null;                // profile open, when set
   var talentFilter = { practice: "", seniority: "" };
   var talentLog = null;               // the "log a touch" form on a profile: { tid, type, direction, date, summary, leadId, nextCheckIn }
-  var talentUploadKind = "CV";
   var talentUploading = {};
   if (pendingTalentHash === "board") talentPage = "board"; else if (pendingTalentHash && !/^screen/.test(pendingTalentHash)) talentId = pendingTalentHash;
   var screenings = window.RadarScreening({ escapeHtml: escapeHtml, fmtDate: fmtDate, whoName: whoName, toast: toast, openTalent: openTalent, reloadTalent: loadTalent,
@@ -1387,7 +1386,7 @@
     var chain = Promise.resolve();
     picked.forEach(function (f) {
       chain = chain.then(function () {
-        return fetch("/api/talent/" + encodeURIComponent(id) + "/files?kind=" + encodeURIComponent(kind || talentUploadKind), {
+        return fetch("/api/talent/" + encodeURIComponent(id) + "/files?kind=" + encodeURIComponent(kind || "detect"), {
           method: "POST", headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(f.name) }, body: f
         }).then(function (res) {
           return res.json().then(function (j) {
@@ -1907,12 +1906,12 @@
       (t.files || []).map(function (f) {
         return '<div class="file-item"><span class="file-ext">' + escapeHtml((f.ext || "file").toUpperCase()) + '</span>' +
           '<a class="file-name" href="/api/talent-files/' + encodeURIComponent(f.id) + '" target="_blank" rel="noopener">' + escapeHtml(f.name) + '</a>' +
-          '<span class="file-meta">' + escapeHtml(f.kind) + ' · ' + fmtSize(f.size) + ' · ' + fmtDate(f.uploadedAt.slice(0, 10)) + '</span>' +
+          '<span class="file-meta">' + (readOnly ? escapeHtml(f.kind) : '<select class="kind-pick" data-action="talent-filekind" data-fid="' + escapeHtml(f.id) + '" aria-label="Type of ' + escapeHtml(f.name) + '">' + ["CV", "LinkedIn PDF", "Call notes", "Other"].map(function (k) { return '<option' + (f.kind === k ? ' selected' : '') + '>' + k + '</option>'; }).join("") + '</select>') + ' · ' + fmtSize(f.size) + ' · ' + fmtDate(f.uploadedAt.slice(0, 10)) + '</span>' +
           (readOnly ? '' : '<button type="button" class="act-del" data-action="talent-file-del" data-fid="' + escapeHtml(f.id) + '" aria-label="Delete ' + escapeHtml(f.name) + '">✕</button>') + '</div>';
       }).join("") +
-      (readOnly ? '' : '<div class="td-up drop-zone" data-drop="docs" data-tid="' + escapeHtml(t.id) + '"><select class="mini" data-action="talent-upkind" aria-label="Document type">' + ["CV", "LinkedIn PDF", "Call notes", "Other"].map(function (k) { return '<option' + (talentUploadKind === k ? ' selected' : '') + '>' + k + '</option>'; }).join("") + '</select>' +
+      (readOnly ? '' : '<div class="td-up drop-zone" data-drop="docs" data-tid="' + escapeHtml(t.id) + '">' +
         '<label class="btn btn-sm file-btn' + (busy ? ' is-busy' : '') + '">' + (busy ? 'Uploading…' : '+ Upload') +
-        '<input type="file" class="file-input" multiple accept="' + FILE_EXTS.map(function (e) { return "." + e; }).join(",") + '" data-action="talent-file" data-tid="' + escapeHtml(t.id) + '"' + (busy ? ' disabled' : '') + '></label><span class="th-sub">or drop files here</span></div>') +
+        '<input type="file" class="file-input" multiple accept="' + FILE_EXTS.map(function (e) { return "." + e; }).join(",") + '" data-action="talent-file" data-tid="' + escapeHtml(t.id) + '"' + (busy ? ' disabled' : '') + '></label><span class="th-sub">or drop files here. Radar works out what they are.</span></div>') +
     '</section>';
   }
 
@@ -2001,7 +2000,7 @@
         var file = a.file;
         talentAdd = null;
         openTalent(t.id);
-        if (file) uploadTalentFiles(t.id, [file], /linkedin|profile/i.test(file.name) ? "LinkedIn PDF" : "CV");
+        if (file) uploadTalentFiles(t.id, [file], "auto");
         toast(t.name + " added to Talent.");
       })
       .catch(function (err) {
@@ -5814,7 +5813,7 @@
     if (action === "tadd-file") { readTalentFile(t.files && t.files[0]); t.value = ""; return; }
     if (action === "talent-screen") { saveScreening(t.getAttribute("data-tid"), t.getAttribute("data-key"), t.value); return; }
     if (action === "talent-filter") { talentFilter[t.getAttribute("data-key")] = t.value; render(); return; }
-    if (action === "talent-upkind") { talentUploadKind = t.value; return; }
+    if (action === "talent-filekind") { talentApi("PUT", "/api/talent-files/" + encodeURIComponent(t.getAttribute("data-fid")), { kind: t.value }); return; }
     if (action === "talent-file") { uploadTalentFiles(t.getAttribute("data-tid"), t.files, t.getAttribute("data-kind") || ""); return; }
     if (action === "tlog-field") { if (talentLog) talentLog[t.getAttribute("data-key")] = t.value; return; }
     if (action === "cn-date") { if (callPaste && isIsoDate(t.value)) callPaste.date = t.value; return; }

@@ -51,7 +51,7 @@
     thread: null,          // messages in the open LinkedIn chat with this person, or null
     logOpen: false, logDir: "Outbound", logText: "",
     query: "",             // Home search
-    noteOpen: false, noteText: "", aboutOpen: false, aboutText: "", allNotes: false, fileKind: "", uploading: false,
+    noteOpen: false, noteText: "", aboutOpen: false, aboutText: "", allNotes: false, uploading: false,
     pdfOpen: false, pdfNamed: false, pdfBusy: false, pdfNote: "", pdfMenu: false, askHidden: {},
   };
 
@@ -290,7 +290,7 @@
     const pg = S.page;
     S.contact = null; S.talent = null; S.companies = []; S.chosenLead = null; S.searchResults = null; S.search = ""; S.replyOpen = false;
     S.roles = null; S.allRoles = false; S.allMessages = false; S.thread = null; S.logOpen = false; S.logText = ""; S.mode = S.lastMode;
-    S.noteOpen = false; S.noteText = ""; S.aboutOpen = false; S.aboutText = ""; S.allNotes = false; S.fileKind = ""; S.pdfOpen = false; S.pdfNote = ""; S.pdfMenu = false;
+    S.noteOpen = false; S.noteText = ""; S.aboutOpen = false; S.aboutText = ""; S.allNotes = false; S.pdfOpen = false; S.pdfNote = ""; S.pdfMenu = false;
     S.error = ""; S.needsKey = false; S.flash = null; S.person = null; S.query = "";
     if (!pg) { render(); return; }
     if (pg.type === "other") { S.view = "home"; render(); if (S.otherOpen) loadHome(); return; }
@@ -411,7 +411,7 @@
     if (!file || !S.talent || S.uploading) return;
     if (forPdf && !/\.pdf$/i.test(file.name)) { flash("That needs to be a PDF.", false); return; }
     if (file.size > 10 * 1024 * 1024) { flash("That file is over the 10 MB limit.", false); return; }
-    const seq = loadSeq, id = S.talent.id, kind = how ? "auto" : (root.getElementById("rp-kind") || {}).value || "";
+    const seq = loadSeq, id = S.talent.id, kind = how ? "auto" : "detect";
     S.uploading = true; render();
     let r = null;
     try {
@@ -420,7 +420,7 @@
     } catch (e) { r = null; }
     S.uploading = false;
     if (seq !== loadSeq) { render(); return; }
-    if (r && r.ok) { S.talent = r.data; if (forPdf) makePdf(S.pdfNamed); else flash(how ? "Saved as their " + r.data.savedAs + "." : "Saved in their Documents.", true); if (/^(CV|LinkedIn PDF)$/.test(r.data.savedAs)) loadRoles(true); } else flash((r && r.error) || "Couldn't upload that file. Try again.", false);
+    if (r && r.ok) { S.talent = r.data; if (forPdf) makePdf(S.pdfNamed); else flash(/^(CV|LinkedIn PDF)$/.test(r.data.savedAs) ? "Saved as their " + r.data.savedAs + "." : "Saved in Documents as " + (r.data.savedAs === "Other" ? "“Other”" : r.data.savedAs.toLowerCase()) + ".", true); if (/^(CV|LinkedIn PDF)$/.test(r.data.savedAs)) loadRoles(true); } else flash((r && r.error) || "Couldn't upload that file. Try again.", false);
   }
   function onPersonPage() { return !!(S.page && S.page.type !== "other"); }
   // Signed in or out from the settings page or Radar: start fresh.
@@ -535,7 +535,7 @@
     const T = window.RadarTalent, t = S.talent, p = S.person, onProfile = S.page.type === "profile";
     const ctx = { radarUrl: S.radarUrl, me: S.me, busy: S.busy, onProfile, unsaved: unsaved(), allMessages: S.allMessages || S.wide, allRoles: S.allRoles || S.wide, roles: S.roles, canMark: !!t,
       name: (t && t.name) || p.name, logOpen: S.logOpen, logDir: S.logDir, logText: S.logText,
-      noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, fileKind: S.fileKind, uploading: S.uploading, pdfOpen: S.pdfOpen, pdfBusy: S.pdfBusy, pdfNote: S.pdfNote, pdfMenu: S.pdfMenu, askHidden: !!(t && S.askHidden[t.id]) };
+      noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, uploading: S.uploading, pdfOpen: S.pdfOpen, pdfBusy: S.pdfBusy, pdfNote: S.pdfNote, pdfMenu: S.pdfMenu, askHidden: !!(t && S.askHidden[t.id]) };
     const who = '<div class="who-h"><div class="row"><span class="name">' + esc(ctx.name || "This person") + '</span><span class="chip ' + (t ? "teal" : "warn") + '">' + (t ? esc(t.stage) : "Not in Talent") + "</span></div>" +
       ((t ? t.headline : "") || p.title ? '<div class="sub">' + esc((t && t.headline) || p.title) + "</div>" : "") + (t ? T.pdfButtons(t, ctx) : "") + "</div>" + (t ? T.pdfBox(t, ctx) : "");
     if (!t) {
@@ -886,7 +886,14 @@
     }
   });
   root.addEventListener("change", (e) => {
-    if (e.target.id === "rp-kind") S.fileKind = e.target.value;
+    if (e.target.matches("select[data-fid]")) {
+      const kind = e.target.value, seq = loadSeq;
+      api("PUT", "/talent-files/" + encodeURIComponent(e.target.getAttribute("data-fid")), { kind }).then((r) => {
+        if (seq !== loadSeq) return;
+        if (r && r.ok) { S.talent = r.data; flash("Changed to " + kind + ".", true); if (/^(CV|LinkedIn PDF)$/.test(kind)) loadRoles(true); }
+        else flash((r && r.error) || "Couldn't change that.", false);
+      });
+    }
   });
   // Dropping a file on Documents uploads it. A near miss anywhere on the panel does nothing, rather
   // than letting Chrome open the file over the LinkedIn page.

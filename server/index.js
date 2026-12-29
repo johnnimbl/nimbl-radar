@@ -184,6 +184,7 @@ extApi.post("/talent/:id/notes", wrap((req) => extCandidate.addNote(as(req), req
 extApi.put("/talent/:id/about", wrap((req) => extCandidate.setAbout(as(req), req.params.id, req.body)));
 extApi.post("/talent/:id/files", express.raw({ type: "application/octet-stream", limit: MAX_FILE_BYTES + 1024 }), wrap((req) =>
   extCandidate.addFile(as(req), req.params.id, { name: decodeName(req.get("X-File-Name")), kind: String(req.query.kind || ""), body: req.body, email: req.extUser })));
+extApi.put("/talent-files/:id", wrap(async (req) => extCandidate.journey(pool, await extCandidate.setFileKind(as(req), req.params.id, (req.body || {}).kind))));
 // Their LinkedIn PDF (or the profile written in Radar) on the Nimbl letterhead. ?v=named adds their name and employers.
 extApi.get("/talent/:id/nimbl.pdf", async (req, res) => {
   try {
@@ -668,6 +669,10 @@ app.get("/api/talent-files/:id", ensureAuthenticated, async (req, res) => {
     });
     res.end(f.data);
   } catch (err) { console.error(err); res.status(500).send("Failed to load the file."); }
+});
+app.put("/api/talent-files/:id", ensureAuthenticated, async (req, res) => {
+  try { res.json(await talent.getTalent(pool, await extCandidate.setFileKind(actorPool(pool, emailOf(req)), req.params.id, (req.body || {}).kind))); }
+  catch (err) { if (!err.status) console.error(err); res.status(err.status || 500).json({ error: err.status ? err.message : "Couldn't change that." }); }
 });
 app.delete("/api/talent-files/:id", ensureAuthenticated, async (req, res) => {
   try {

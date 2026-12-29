@@ -83,15 +83,16 @@
     return box("Notes", ctx.noteOpen ? "" : '<button type="button" class="link" data-act="note-open">Add a note</button>', h);
   }
 
+  // What Radar took the file for, changeable in case it guessed wrong.
+  const kindPicker = (t, f) => '<select class="kind-pick" data-fid="' + esc(f.id) + '" id="rp-k-' + esc(f.id) + '" aria-label="Type of ' + esc(f.name) + '">' + t.fileKinds.map((k) => "<option" + (k === f.kind ? " selected" : "") + ">" + esc(k) + "</option>").join("") + "</select>";
   function documents(t, ctx) {
     if (!t.files) return "";
     const open = (path) => esc(ctx.radarUrl + path);
     const line = (ext, name, sub) => '<li><span class="doc-ext">' + esc(ext || "file") + '</span><span class="doc-n">' + name + "<span>" + sub + "</span></span></li>";
     const rows = [line("pdf", t.hasProfile ? '<a href="' + open("/api/talent/" + encodeURIComponent(t.id) + "/profile.pdf") + '" target="_blank" rel="noopener">Anonymised profile</a>' : "Anonymised profile (not built yet)", t.okToShare ? "Cleared to share" : "Not cleared to share yet")]
-      .concat(t.files.map((f) => line(f.ext, '<a href="' + open("/api/talent-files/" + encodeURIComponent(f.id)) + '" target="_blank" rel="noopener">' + esc(f.name) + "</a>", esc([f.kind, day(f.date), nice(f.author)].filter(Boolean).join(" · ")))));
+      .concat(t.files.map((f) => line(f.ext, '<a href="' + open("/api/talent-files/" + encodeURIComponent(f.id)) + '" target="_blank" rel="noopener">' + esc(f.name) + "</a>", kindPicker(t, f) + esc([day(f.date), nice(f.author)].filter(Boolean).map((x) => " · " + x).join("")))));
     return '<section class="box" data-drop><div class="box-h"><h2>Documents</h2></div><ul class="docs">' + rows.join("") + "</ul>" +
-      '<div class="row"><select id="rp-kind" aria-label="What kind of document?">' + t.fileKinds.map((k) => "<option" + (k === ctx.fileKind ? " selected" : "") + ">" + esc(k) + "</option>").join("") + "</select>" +
-      '<button type="button" class="btn" data-act="file-pick"' + (ctx.uploading ? " disabled" : "") + ">" + (ctx.uploading ? "Uploading…" : "+ Upload") + '</button><span class="note">or drop a file here</span></div></section>';
+      '<div class="row"><button type="button" class="btn" data-act="file-pick"' + (ctx.uploading ? " disabled" : "") + ">" + (ctx.uploading ? "Uploading…" : "+ Upload") + '</button><span class="note">or drop a file here. Radar works out what it is.</span></div></section>';
   }
 
   const fit = (n) => (n >= 75 ? ["Strong", "fit-3"] : n >= 62 ? ["Good", "fit-2"] : ["Maybe", "fit-1"]);

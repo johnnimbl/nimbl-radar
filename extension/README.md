@@ -26,7 +26,8 @@ It only reads the page you have open and fills in text: you always press Send on
     saves when you press it, skips what Radar already has, and never reads group chats or somebody else's chat.
   - *No CV or LinkedIn PDF yet?* Radar suggests adding one. Drop either in; it works out which it is.
   - *Notes:* add a dated note, or edit the general note on their profile. Everyone in Radar can read them.
-  - *Documents:* open what's saved, or upload a file (up to 10 MB). Delete notes and files in Radar itself.
+  - *Documents:* open what's saved, or upload a file (up to 10 MB). Radar works out whether it's a CV, a LinkedIn PDF or call
+    notes; click the type to change it. Delete notes and files in Radar itself.
   - *Jobs that could suit them:* open jobs in Radar compared with their profile, by simple rules. Treat them as ideas to
     check. **Save as a match** puts one on their Radar profile; **Not a match** stops it being suggested for them.
 - **Insert into LinkedIn:** for a connection note, click Connect → Add a note first, then **Insert**.
