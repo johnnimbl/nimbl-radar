@@ -21,7 +21,12 @@
   css2.href = chrome.runtime.getURL("home.css");
   const wrap = document.createElement("div");
   wrap.className = "rp";
-  root.append(css, css2, wrap);
+  // One file picker, kept outside the part that is redrawn: a redraw while someone is choosing a file
+  // would otherwise lose it.
+  const picker = document.createElement("input");
+  picker.type = "file"; picker.id = "rp-picker"; picker.hidden = true;
+  let pickFor = { how: "", id: "" };
+  root.append(css, css2, wrap, picker);
   (document.body || document.documentElement).appendChild(host);
 
   const S = {
@@ -47,7 +52,7 @@
     logOpen: false, logDir: "Outbound", logText: "",
     query: "",             // Home search
     noteOpen: false, noteText: "", aboutOpen: false, aboutText: "", allNotes: false, fileKind: "", uploading: false,
-    pdfOpen: false, pdfNamed: false, pdfBusy: false, pdfNote: "",
+    pdfOpen: false, pdfNamed: false, pdfBusy: false, pdfNote: "", askHidden: {},
   };
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -400,11 +405,13 @@
     else if (r && r.status === 422) { S.pdfOpen = true; S.pdfNote = r.error || ""; render(); }
     else flash((r && r.error) || "Couldn't make the PDF. Try again.", false);
   }
-  async function upload(file, forPdf) {
+  // how: "pdf" = asked for by the Nimbl PDF button, "ask" = from the suggestion, "" = the Documents box
+  async function upload(file, how) {
+    const forPdf = how === "pdf";
     if (!file || !S.talent || S.uploading) return;
     if (forPdf && !/\.pdf$/i.test(file.name)) { flash("That needs to be a PDF.", false); return; }
     if (file.size > 10 * 1024 * 1024) { flash("That file is over the 10 MB limit.", false); return; }
-    const seq = loadSeq, id = S.talent.id, kind = forPdf ? "LinkedIn PDF" : (root.getElementById("rp-kind") || {}).value || "";
+    const seq = loadSeq, id = S.talent.id, kind = how ? "auto" : (root.getElementById("rp-kind") || {}).value || "";
     S.uploading = true; render();
     let r = null;
     try {
@@ -413,7 +420,7 @@
     } catch (e) { r = null; }
     S.uploading = false;
     if (seq !== loadSeq) { render(); return; }
-    if (r && r.ok) { S.talent = r.data; if (forPdf) makePdf(S.pdfNamed); else flash("Saved in their Documents.", true); if (/^(CV|LinkedIn PDF)$/.test(kind)) loadRoles(true); } else flash((r && r.error) || "Couldn't upload that file. Try again.", false);
+    if (r && r.ok) { S.talent = r.data; if (forPdf) makePdf(S.pdfNamed); else flash(how ? "Saved as their " + r.data.savedAs + "." : "Saved in their Documents.", true); if (/^(CV|LinkedIn PDF)$/.test(r.data.savedAs)) loadRoles(true); } else flash((r && r.error) || "Couldn't upload that file. Try again.", false);
   }
   function onPersonPage() { return !!(S.page && S.page.type !== "other"); }
   // Signed in or out from the settings page or Radar: start fresh.
@@ -528,7 +535,7 @@
     const T = window.RadarTalent, t = S.talent, p = S.person, onProfile = S.page.type === "profile";
     const ctx = { radarUrl: S.radarUrl, me: S.me, busy: S.busy, onProfile, unsaved: unsaved(), allMessages: S.allMessages || S.wide, allRoles: S.allRoles || S.wide, roles: S.roles, canMark: !!t,
       name: (t && t.name) || p.name, logOpen: S.logOpen, logDir: S.logDir, logText: S.logText,
-      noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, fileKind: S.fileKind, uploading: S.uploading, pdfOpen: S.pdfOpen, pdfBusy: S.pdfBusy, pdfNote: S.pdfNote };
+      noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, fileKind: S.fileKind, uploading: S.uploading, pdfOpen: S.pdfOpen, pdfBusy: S.pdfBusy, pdfNote: S.pdfNote, askHidden: !!(t && S.askHidden[t.id]) };
     const who = '<div class="who-h"><div class="row"><span class="name">' + esc(ctx.name || "This person") + '</span><span class="chip ' + (t ? "teal" : "warn") + '">' + (t ? esc(t.stage) : "Not in Talent") + "</span></div>" +
       ((t ? t.headline : "") || p.title ? '<div class="sub">' + esc((t && t.headline) || p.title) + "</div>" : "") + (t ? T.pdfButtons(t, ctx) : "") + "</div>" + (t ? T.pdfBox(t, ctx) : "");
     if (!t) {
@@ -731,8 +738,10 @@
     if (act === "notes-all") { S.allNotes = true; render(); return; }
     if (act === "pdf") { makePdf(!!b.getAttribute("data-named")); return; }
     if (act === "pdf-cancel") { S.pdfOpen = false; render(); return; }
-    if (act === "pdf-pick") { const f = root.getElementById("rp-pdf"); if (f) f.click(); return; }
-    if (act === "file-pick") { const f = root.getElementById("rp-file"); if (f) f.click(); return; }
+    if (act === "ask-hide") { S.askHidden[S.talent.id] = true; render(); return; }
+    if (act === "ask-pick") { pick("ask", ".pdf,.docx"); return; }
+    if (act === "pdf-pick") { pick("pdf", ".pdf"); return; }
+    if (act === "file-pick") { pick("", ".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.rtf"); return; }
     if (act === "msgs-all") { S.allMessages = true; render(); return; }
     if (act === "roles-all") { S.allRoles = true; render(); return; }
     if (act === "roles-retry") { loadRoles(true); return; }
@@ -874,8 +883,6 @@
   });
   root.addEventListener("change", (e) => {
     if (e.target.id === "rp-kind") S.fileKind = e.target.value;
-    if (e.target.id === "rp-file") upload(e.target.files[0]);
-    if (e.target.id === "rp-pdf") upload(e.target.files[0], true);
   });
   // Dropping a file on Documents uploads it. A near miss anywhere on the panel does nothing, rather
   // than letting Chrome open the file over the LinkedIn page.
@@ -885,9 +892,16 @@
     const zone = e.target.closest("[data-drop]");
     wrap.querySelectorAll("[data-drop]").forEach((z) => z.classList.toggle("over", ev === "dragover" && z === zone));
     if (ev !== "drop" || !zone) return;
-    if (e.dataTransfer.files.length > 1) flash("One file at a time, please.", false); else upload(e.dataTransfer.files[0], zone.getAttribute("data-drop") === "pdf");
+    if (e.dataTransfer.files.length > 1) flash("One file at a time, please.", false); else upload(e.dataTransfer.files[0], zone.getAttribute("data-drop"));
   }));
   root.addEventListener("dragleave", (e) => { const z = e.target.closest && e.target.closest("[data-drop]"); if (z && !z.contains(e.relatedTarget)) z.classList.remove("over"); });
+  function pick(how, accept) { pickFor = { how, id: S.talent ? S.talent.id : "" }; picker.accept = accept; picker.value = ""; picker.click(); }
+  picker.addEventListener("change", () => {
+    if (!picker.files[0]) return;
+    // Moved to somebody else's profile while choosing: never file it under the wrong person.
+    if (!S.talent || S.talent.id !== pickFor.id) { flash("You've moved to another profile, so the file wasn't saved.", false); return; }
+    upload(picker.files[0], pickFor.how);
+  });
   async function homeSearch() {
     const q = S.query.trim(), box = () => root.getElementById("gs-list");
     if (q.length < 2) { if (box()) box().hidden = true; return; }

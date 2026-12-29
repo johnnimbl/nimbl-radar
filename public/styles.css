@@ -1217,3 +1217,5 @@ summary.user-chip:has(img){padding:5px 14px 5px 5px;}
   .todo-act{grid-column:2;grid-row:1;}
   .home-panel{padding:14px;}
 }
+.cv-ask{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:12px;padding:10px 14px;border:1px dashed var(--edge);border-radius:10px;background:var(--surface-2);font-size:.82rem;line-height:1.45;}
+.cv-ask span{flex:1 1 280px;}

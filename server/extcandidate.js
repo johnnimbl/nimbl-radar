@@ -3,7 +3,7 @@
 // person chose to save and marking a role as a match or not a match.
 const T = require("./talent");
 const { extOf } = require("./files");
-const { ownText } = require("./nimblcv");
+const { ownText, parseLinkedinPdf } = require("./nimblcv");
 const RO = require("../public/outreach");
 
 const str = (v, n) => String(v == null ? "" : v).slice(0, n);
@@ -45,6 +45,7 @@ async function journey(pool, id) {
     notes: noted.rows.map((a) => ({ id: a.id, type: a.type, text: a.summary, date: day(a.activity_date), author: a.author || "", pinned: !!a.pinned })),
     files: files.rows.map((f) => ({ id: f.id, name: f.name, kind: f.kind, ext: extOf(f.name), date: day(f.uploaded_at), author: f.uploaded_by || "" })),
     hasProfile: !!(t.profile && (t.profile.headline || t.profile.summary)), fileKinds: T.FILE_KINDS,
+    needsCv: !files.rows.some((f) => /^(LinkedIn PDF|CV)$/.test(f.kind)),
     pdfReady: !!(t.profile && (t.profile.headline || t.profile.summary)) || files.rows.some((f) => /^(LinkedIn PDF|CV)$/.test(f.kind) && extOf(f.name) === "pdf"),
   };
 }
@@ -66,14 +67,22 @@ async function setAbout(pool, id, body) {
   throw fail(409, "Someone else changed this note. Copy your text, press refresh, then add it again.");
 }
 async function addFile(pool, id, f) {
-  const out = await T.saveTalentFile(pool, { talentId: id, rawName: f.name, kind: f.kind, body: f.body, uploadedBy: f.email });
+  const kind = await fileKind(f.kind, f.name, f.body);
+  const out = await T.saveTalentFile(pool, { talentId: id, rawName: f.name, kind, body: f.body, uploadedBy: f.email });
   if (out.error) throw fail(out.status, out.error);
-  // A CV or LinkedIn PDF says far more than the page did: use its words for matching jobs.
-  if (f.kind === "LinkedIn PDF" || f.kind === "CV") {
-    const r = await require("./textextract").extractText(String(f.name || ""), f.body).catch(() => null);
-    if (r && r.text && r.text.length > 300) await pool.query("update talent set source_text = $2, updated_at = now() where id = $1", [String(id), r.text]);
-  }
-  return journey(pool, id);
+  await useWords(pool, id, kind, f.name, f.body);
+  return Object.assign(await journey(pool, id), { savedAs: kind });
+}
+// "auto": tell a LinkedIn export from an ordinary CV, so nobody has to choose.
+async function fileKind(kind, name, body) {
+  if (kind !== "auto") return kind;
+  return extOf(String(name || "")) === "pdf" && Buffer.isBuffer(body) && (await parseLinkedinPdf(body)) ? "LinkedIn PDF" : "CV";
+}
+// A CV or LinkedIn PDF says far more than the LinkedIn page did: use its words for matching jobs.
+async function useWords(pool, id, kind, name, body) {
+  if (kind !== "LinkedIn PDF" && kind !== "CV") return;
+  const r = await require("./textextract").extractText(String(name || ""), body).catch(() => null);
+  if (r && r.text && r.text.length > 300) await pool.query("update talent set source_text = $2, updated_at = now() where id = $1", [String(id), r.text]);
 }
 
 // Someone open in LinkedIn's messages has no public profile address there, only a name. Used only
@@ -351,4 +360,4 @@ async function search(pool, text) {
   return { items: hits.slice(0, 20).map((h) => ({ kind: h.kind, id: h.id || "", leadId: h.leadId || "", name: h.name, sub: h.sub || "", linkedin: h.linkedin || "" })) };
 }
 
-module.exports = { journey, addNote, setAbout, addFile, findByName, saveMessages, suggestRoles, markRole, home, search, readPerson, scoreRole, rank };
+module.exports = { fileKind, useWords, journey, addNote, setAbout, addFile, findByName, saveMessages, suggestRoles, markRole, home, search, readPerson, scoreRole, rank };

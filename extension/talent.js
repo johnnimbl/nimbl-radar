@@ -57,11 +57,14 @@
     return '<div class="pdf-row"><button type="button" class="btn btn-primary" data-act="pdf" title="No name, employers or contact details"' + off + ">" + (ctx.pdfBusy ? "Making the PDF…" : "Nimbl PDF") + '</button><button type="button" class="link" data-act="pdf" data-named="1" title="With their name and employers"' + off + ">With their name</button></div>";
   }
   function pdfBox(t, ctx) {
-    if (!ctx.pdfOpen) return "";
+    // Nothing to go on yet: suggest it, without getting in the way.
+    if (!ctx.pdfOpen) return !t.needsCv || ctx.askHidden ? "" : '<section class="box ask" data-drop="ask"><div class="box-h"><h2>Add ' + esc(first(t.name)) + '\'s CV or LinkedIn PDF</h2><button type="button" class="link" data-act="ask-hide">Not now</button></div>' +
+      '<p class="note">Radar only has their LinkedIn page. With one of these it can match them to jobs properly. A LinkedIn PDF also gives you the Nimbl PDF: on their profile press <b>More</b>, then <b>Save to PDF</b>.</p>' +
+      '<div class="row"><button type="button" class="btn btn-primary" data-act="ask-pick"' + (ctx.uploading ? " disabled" : "") + ">" + (ctx.uploading ? "Uploading…" : "Choose a file") + '</button><span class="note">or drop it here</span></div></section>';
     return '<section class="box" data-drop="pdf"><div class="box-h"><h2>Add their LinkedIn PDF</h2><button type="button" class="link" data-act="pdf-cancel">Cancel</button></div>' +
       (ctx.pdfNote ? '<p class="note">' + esc(ctx.pdfNote) + "</p>" : "") +
       '<p class="note">On their LinkedIn profile press <b>More</b>, then <b>Save to PDF</b>. Then drop the file here and Radar turns it into the Nimbl PDF.</p>' +
-      '<div class="row"><button type="button" class="btn btn-primary" data-act="pdf-pick"' + (ctx.uploading || ctx.pdfBusy ? " disabled" : "") + ">" + (ctx.uploading ? "Uploading…" : "Choose the file") + '</button><span class="note">or drop it here</span><input type="file" id="rp-pdf" hidden accept=".pdf"></div></section>';
+      '<div class="row"><button type="button" class="btn btn-primary" data-act="pdf-pick"' + (ctx.uploading || ctx.pdfBusy ? " disabled" : "") + ">" + (ctx.uploading ? "Uploading…" : "Choose the file") + '</button><span class="note">or drop it here</span></div></section>';
   }
 
   // The general note kept on their profile, then dated notes from the timeline.
@@ -87,7 +90,7 @@
       .concat(t.files.map((f) => line(f.ext, '<a href="' + open("/api/talent-files/" + encodeURIComponent(f.id)) + '" target="_blank" rel="noopener">' + esc(f.name) + "</a>", esc([f.kind, day(f.date), nice(f.author)].filter(Boolean).join(" · ")))));
     return '<section class="box" data-drop><div class="box-h"><h2>Documents</h2></div><ul class="docs">' + rows.join("") + "</ul>" +
       '<div class="row"><select id="rp-kind" aria-label="What kind of document?">' + t.fileKinds.map((k) => "<option" + (k === ctx.fileKind ? " selected" : "") + ">" + esc(k) + "</option>").join("") + "</select>" +
-      '<button type="button" class="btn" data-act="file-pick"' + (ctx.uploading ? " disabled" : "") + ">" + (ctx.uploading ? "Uploading…" : "+ Upload") + '</button><span class="note">or drop a file here</span><input type="file" id="rp-file" hidden accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.rtf"></div></section>';
+      '<button type="button" class="btn" data-act="file-pick"' + (ctx.uploading ? " disabled" : "") + ">" + (ctx.uploading ? "Uploading…" : "+ Upload") + '</button><span class="note">or drop a file here</span></div></section>';
   }
 
   const fit = (n) => (n >= 75 ? ["Strong", "fit-3"] : n >= 62 ? ["Good", "fit-2"] : ["Maybe", "fit-1"]);

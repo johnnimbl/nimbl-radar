@@ -1916,6 +1916,14 @@
     '</section>';
   }
 
+  // Without a CV or LinkedIn PDF there is little to match on: suggest adding one.
+  function renderCvAsk(t) {
+    if (readOnly || (t.files || []).some(function (f) { return f.kind === "CV" || f.kind === "LinkedIn PDF"; })) return '';
+    var busy = talentUploading[t.id] > 0;
+    return '<div class="cv-ask drop-zone" data-drop="cv" data-tid="' + escapeHtml(t.id) + '"><span><strong>Add ' + escapeHtml(talentFirst(t)) + '\'s CV or LinkedIn PDF.</strong> Radar can then match them to jobs properly. On LinkedIn: More, then Save to PDF.</span>' +
+      '<label class="btn btn-sm btn-primary file-btn' + (busy ? ' is-busy' : '') + '">' + (busy ? 'Uploading…' : 'Choose a file') + '<input type="file" class="file-input" accept=".pdf,.docx" data-action="talent-file" data-kind="auto" data-tid="' + escapeHtml(t.id) + '"' + (busy ? ' disabled' : '') + '></label></div>';
+  }
+
   function renderTalentPins(t) {
     var pinned = (t.activities || []).filter(function (a) { return a.pinned; });
     var adding = pinOpen === "talent:" + t.id;
@@ -2033,6 +2041,7 @@
           '<label>Next check-in <input type="date" value="' + escapeHtml(t.nextCheckIn) + '" data-action="talent-text" data-tid="' + t.id + '" data-key="nextCheckIn"' + d + '>' + checkBadge(c) + '</label>' +
         '</div>' +
         (!t.okToShare ? '<div class="tal-warn">Not cleared to share yet. Tick "OK to share" once ' + escapeHtml(talentFirst(t)) + ' has agreed to be put forward, even anonymously.</div>' : '') +
+        renderCvAsk(t) +
       '</section>' +
       renderTalentPins(t) +
       '<div class="tp-grid">' +
@@ -5806,7 +5815,7 @@
     if (action === "talent-screen") { saveScreening(t.getAttribute("data-tid"), t.getAttribute("data-key"), t.value); return; }
     if (action === "talent-filter") { talentFilter[t.getAttribute("data-key")] = t.value; render(); return; }
     if (action === "talent-upkind") { talentUploadKind = t.value; return; }
-    if (action === "talent-file") { uploadTalentFiles(t.getAttribute("data-tid"), t.files); return; }
+    if (action === "talent-file") { uploadTalentFiles(t.getAttribute("data-tid"), t.files, t.getAttribute("data-kind") || ""); return; }
     if (action === "tlog-field") { if (talentLog) talentLog[t.getAttribute("data-key")] = t.value; return; }
     if (action === "cn-date") { if (callPaste && isIsoDate(t.value)) callPaste.date = t.value; return; }
     if (action === "cn-pick") { if (callPaste) { callPaste.pick[t.getAttribute("data-key")] = t.checked; render(); } return; }
@@ -5983,6 +5992,7 @@
       if (!z || readOnly) return;
       var files = e.dataTransfer.files;
       if (z.getAttribute("data-drop") === "talent-new") { readTalentFile(files[0]); return; }
+      if (z.getAttribute("data-drop") === "cv") { uploadTalentFiles(z.getAttribute("data-tid"), [files[0]], "auto"); return; }
       if (z.getAttribute("data-drop") === "notes") readNotesFile(z.getAttribute("data-tid"), files[0]);
       else uploadTalentFiles(z.getAttribute("data-tid"), files);
       return;

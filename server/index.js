@@ -157,6 +157,7 @@ app.delete("/api/extension-keys/:id", ensureAuthenticated, async (req, res) => {
 });
 const extCandidate = require("./extcandidate");
 const nimblcv = require("./nimblcv");
+const decodeName = (n) => { try { return decodeURIComponent(String(n || "")); } catch (e) { return String(n || ""); } };
 const extApi = express.Router();
 extApi.use(ext.keyAuth(pool));
 const as = (req) => actorPool(pool, req.extUser || "");
@@ -182,7 +183,7 @@ extApi.post("/talent/:id/messages", wrap((req) => extCandidate.saveMessages(as(r
 extApi.post("/talent/:id/notes", wrap((req) => extCandidate.addNote(as(req), req.params.id, req.body)));
 extApi.put("/talent/:id/about", wrap((req) => extCandidate.setAbout(as(req), req.params.id, req.body)));
 extApi.post("/talent/:id/files", express.raw({ type: "application/octet-stream", limit: MAX_FILE_BYTES + 1024 }), wrap((req) =>
-  extCandidate.addFile(as(req), req.params.id, { name: req.get("X-File-Name"), kind: String(req.query.kind || ""), body: req.body, email: req.extUser })));
+  extCandidate.addFile(as(req), req.params.id, { name: decodeName(req.get("X-File-Name")), kind: String(req.query.kind || ""), body: req.body, email: req.extUser })));
 // Their LinkedIn PDF (or the profile written in Radar) on the Nimbl letterhead. ?v=named adds their name and employers.
 extApi.get("/talent/:id/nimbl.pdf", async (req, res) => {
   try {
@@ -612,8 +613,11 @@ app.post(
   express.raw({ type: "application/octet-stream", limit: MAX_FILE_BYTES + 1024 }),
   async (req, res) => {
     try {
-      const out = await talent.saveTalentFile(pool, { talentId: req.params.id, rawName: req.get("X-File-Name"), kind: req.query.kind, body: req.body, uploadedBy: emailOf(req) });
+      const fileName = decodeName(req.get("X-File-Name"));
+      const kind = await extCandidate.fileKind(String(req.query.kind || ""), fileName, req.body);
+      const out = await talent.saveTalentFile(pool, { talentId: req.params.id, rawName: req.get("X-File-Name"), kind, body: req.body, uploadedBy: emailOf(req) });
       if (out.error) return res.status(out.status).json({ error: out.error });
+      await extCandidate.useWords(pool, req.params.id, kind, fileName, req.body);
       res.json(out.talent);
     } catch (err) { console.error(err); res.status(500).json({ error: "Failed to save the file." }); }
   }

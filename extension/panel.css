@@ -152,3 +152,4 @@ select:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .wide .who-h:has(.pdf-row) { display: flex; align-items: center; }
 .wide .pdf-row { flex-direction: row; gap: 12px; }
 .wide .pdf-row { margin: 0 0 0 auto; }
+.box.ask { border-style: dashed; background: var(--surface-2); }

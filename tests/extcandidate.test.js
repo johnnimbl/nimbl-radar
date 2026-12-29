@@ -56,16 +56,18 @@ test("journey, messages and matches", { skip: !DB && "set TEST_DATABASE_URL" }, 
   await assert.rejects(X.setAbout(pool, id, { text: "Old tab", was: "" }), { status: 409 }); // never over a colleague's edit
   await assert.rejects(X.addNote(pool, id, { text: "  " }), { status: 400 });
   await assert.rejects(X.addNote(pool, "nobody", { text: "x" }), { status: 404 });
-  j = await X.addFile(pool, id, { name: "cv.pdf", kind: "CV", body: Buffer.from("%PDF-1.4"), email: "kai@nimbl.ai" });
-  assert.deepStrictEqual([j.files[0].name, j.files[0].kind, j.files[0].author], ["cv.pdf", "CV", "kai@nimbl.ai"]);
+  assert.strictEqual(j.needsCv, true);
+  j = await X.addFile(pool, id, { name: "cv.pdf", kind: "auto", body: Buffer.from("%PDF-1.4"), email: "kai@nimbl.ai" });
+  assert.deepStrictEqual([j.files[0].name, j.files[0].kind, j.files[0].author, j.needsCv], ["cv.pdf", "CV", "kai@nimbl.ai", false]);
   await assert.rejects(X.addFile(pool, id, { name: "x.exe", kind: "CV", body: Buffer.from("x") }), { status: 400 });
 
   const { nimblPdf } = require("../server/nimblcv"), { linkedinPdf } = require("./linkedin-pdf");
   assert.strictEqual((await nimblPdf(pool, id, {})).status, 422); // the CV above isn't a LinkedIn PDF
   await X.addFile(pool, id, { name: "Profile.pdf", kind: "LinkedIn PDF", body: await linkedinPdf() });
   assert.match((await nimblPdf(pool, id, {})).error, /Jane Example's/); // somebody else's PDF is refused
-  j = await X.addFile(pool, id, { name: "Profile (1).pdf", kind: "LinkedIn PDF", body: await linkedinPdf({ name: "Zoë Test" + n }) });
+  j = await X.addFile(pool, id, { name: "Profile (1).pdf", kind: "auto", body: await linkedinPdf({ name: "Zoë Test" + n }) });
   assert.strictEqual(j.pdfReady, true);
+  assert.strictEqual(j.savedAs, "LinkedIn PDF");
   assert.strictEqual((await nimblPdf(pool, id, { named: true })).name, "Nimbl.ai - Zoë Test" + n);
   assert.ok((await nimblPdf(pool, id, {})).pdf.length > 5000);
   assert.match((await pool.query("select source_text from talent where id = $1", [id])).rows[0].source_text, /Lead Developer/); // job matching reads the PDF
