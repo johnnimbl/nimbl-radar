@@ -75,12 +75,12 @@
       .concat(t.noAnswer.map((p) => row("Talent", "Nudge " + esc(p.name), "", "No answer since you wrote " + ago(p.days), open(p))));
     const extra = [];
     if (rows.length > max) extra.push((rows.length - max) + " more after these. " + more("Open the board", ctx, "#talent/board"));
-    if (t.untouched) extra.push(plural(t.untouched, "sourced candidate has", "sourced candidates have") + " no contact logged. " + more("Open the board", ctx, "#talent/board"));
+    if (t.untouched) extra.push(plural(t.untouched, "new candidate has", "new candidates have") + " no contact logged. " + more("Open the board", ctx, "#talent/board"));
     const calls = t.calls.filter((s) => s.status === "prep" || (s.status === "booked" && !due(s))).slice(0, 4)
       .map((s) => '<li><a href="' + radar(ctx, "#talent/screen/" + encodeURIComponent(s.id)) + '"' + NEW_TAB + ">" + esc(s.name) + "</a><span>" + (s.status === "booked" && s.date ? esc(fmtDay(s.date)) + (s.time ? ", " + esc(s.time) : "") : "Not booked yet") + (s.interviewer ? " · " + esc(s.interviewer) : "") + "</span></li>");
     return [todoPanel(rows.slice(0, max), extra),
-      panel("Talent", more("Open board", ctx, "#talent/board"), '<div class="glances">' + tile(t.sourced, "Sourced", ctx, "#talent/board") + tile(t.vetted, "Vetted", ctx, "#talent/board") +
-        tile(t.withClient, "With a client", ctx, "#talent/board") + tile(t.placed, "Placed", ctx, "#talent/board") + "</div>" +
+      panel("Talent", more("Open board", ctx, "#talent/board"), '<div class="glances">' + tile(t.sourced, "New", ctx, "#talent/board") + tile(t.vetted, "Vetted", ctx, "#talent/board") +
+        tile(t.withClient, "In process", ctx, "#hiring") + tile(t.placed, "Placed", ctx, "#hiring") + "</div>" +
         (t.recent.length ? "<h3>Latest added</h3>" + list(t.recent.map((p) => "<li><a " + profileAttrs(ctx, p.linkedin, talentHash(p)) + ">" + esc(p.name) + "</a><span>" + esc(p.sub) + "</span></li>")) : "")) +
       panel("Calls coming up", more("All calls", ctx, "#talent/screenings"), calls.length ? list(calls) : '<p class="note">No calls planned.</p>')];
   }

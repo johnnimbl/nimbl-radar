@@ -338,7 +338,7 @@ async function home(pool, opts = {}) {
                 where a.activity_date > current_date - 30 and a.direction = 'Inbound' and a.type <> 'Note') replied`, [me]),
     q(`select status, count(*)::int n from leads l where in_crm group by status`),
     q(`select status, count(*)::int n from job_descriptions group by status`).catch(() => []),
-    q(`select stage, count(*)::int n from candidates group by stage`),
+    q(`select stage, count(*)::int n from talent_matches where status = 'added' group by stage`),
     q(`select count(*)::int leads, count(*) filter (where in_crm)::int crm from leads`),
     q(`select min(at) at from audit_log`),
   ]);
@@ -368,7 +368,7 @@ async function home(pool, opts = {}) {
       stages: STAGES.map((s) => ({ status: s, count: count(pipe, "status", s) })),
       closed: count(pipe, "status", "Lost") + count(pipe, "status", "Not a Fit"),
       jds: { ready: count(jds, "status", "ready"), waiting: count(jds, "status", "waiting") },
-      candidates: { inProgress: cands.filter((c) => !["Placed", "Not Placed"].includes(c.stage)).reduce((a, c) => a + c.n, 0), placed: count(cands, "stage", "Placed") },
+      candidates: { inProgress: cands.filter((c) => !["Placed", "Not going ahead"].includes(c.stage)).reduce((a, c) => a + c.n, 0), placed: count(cands, "stage", "Placed") },
       totals: totals[0] || { leads: 0, crm: 0 },
     },
   };

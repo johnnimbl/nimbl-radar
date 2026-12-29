@@ -773,13 +773,23 @@
       if (!S.busy) saveMessages([{ direction: S.logDir, text: S.logText.trim(), date: localDay() }]);
       return;
     }
+    if (act === "role-assign") {
+      const x = S.roles.items[+b.getAttribute("data-i")], seq = loadSeq;
+      if (!x || !S.talent) return;
+      b.disabled = true;
+      const r = await api("POST", "/talent/" + encodeURIComponent(S.talent.id) + "/jobs", { matchId: x.matchId, leadId: x.leadId, url: x.url, jobTitle: x.jobTitle, score: x.score, reasons: x.why || x.good.join(", "), gaps: x.gap || x.check.join(". ") });
+      if (seq !== loadSeq) return;
+      if (r && r.ok) { S.talent = r.data; S.homeAt = 0; S.roles.items = S.roles.items.filter((y) => y !== x); flash("On the job at " + x.company + ", as Shortlisted.", true); }
+      else { b.disabled = false; flash((r && r.error) || "Couldn't assign them.", false); }
+      return;
+    }
     if (act === "role-keep" || act === "role-drop") {
       const x = S.roles.items[+b.getAttribute("data-i")], seq = loadSeq, drop = act === "role-drop";
       if (!x || !S.talent) return;
       b.disabled = true;
       const r = await api("POST", "/talent/" + encodeURIComponent(S.talent.id) + "/roles", { how: drop ? "dismissed" : "suggested", matchId: x.matchId, leadId: x.leadId, url: x.url, jobTitle: x.jobTitle, score: x.score, reasons: x.why || x.good.join(", "), gaps: x.gap || x.check.join(". ") });
       if (seq !== loadSeq) return;
-      if (r && r.ok) { if (drop) S.roles.items = S.roles.items.filter((y) => y !== x); else x.saved = true; flash(drop ? "Radar won't suggest that job for them again." : "Saved as a match on their Radar profile.", true); }
+      if (r && r.ok) { if (drop) S.roles.items = S.roles.items.filter((y) => y !== x); else x.saved = true; flash(drop ? "Radar won't suggest that job for them again." : "Saved for later on their Radar profile.", true); }
       else { b.disabled = false; flash((r && r.error) || "Couldn't save that.", false); }
       return;
     }
@@ -903,6 +913,17 @@
   });
   root.addEventListener("change", (e) => {
     if (e.target.matches("[data-tagadd]") && e.target.value) { const tag = e.target.value; e.target.blur(); saveTalent("PUT", "/tags", { tag, on: true }, "Tagged " + tag + ".", () => {}); return; }
+    if (e.target.matches("select[data-jobstage]")) {
+      const el = e.target, stage = el.value, seq = loadSeq, id = el.getAttribute("data-jobstage"), radar = S.radarUrl + "/#talent/" + encodeURIComponent(S.talent.id);
+      el.blur();
+      if (stage === "end") { render(); window.open(radar, "_blank", "noopener"); return; } // needs a date or a reason
+      api("PUT", "/jobs/" + encodeURIComponent(id), { stage }).then((r) => {
+        if (seq !== loadSeq) return;
+        if (r && r.ok) { S.talent = r.data; S.homeAt = 0; flash("Moved to " + stage + ".", true); }
+        else flash((r && r.error) || "Couldn't move them.", false);
+      });
+      return;
+    }
     if (e.target.matches("select[data-fid]")) {
       const kind = e.target.value, seq = loadSeq;
       api("PUT", "/talent-files/" + encodeURIComponent(e.target.getAttribute("data-fid")), { kind }).then((r) => {

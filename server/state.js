@@ -3,7 +3,7 @@
 // "one document" model the original Claude Artifact prototype used, just
 // backed by real Postgres tables instead of an in-page blob — see the
 // schema in db/schema.sql. A save replaces a lead's child rows
-// (notes/contacts/contact activities/documents/candidates) wholesale, but only for
+// (notes/contacts/contact activities/documents) wholesale, but only for
 // leads whose content actually changed: the browser always sends every lead, and
 // rewriting all of them took hundreds of database round trips per save.
 
@@ -13,14 +13,6 @@ const ACTIVITY_DIRECTIONS = ["Outbound", "Inbound"];
 
 function emptyClientInfo() {
   return { address: "", phone: "", taxId: "", currency: "USD", linkedin: "" };
-}
-
-function emptyContractor() {
-  return {
-    firstName: "", middleName: "", lastName: "", gender: "", payMethod: "",
-    jobTitle: "", paymentRefTemplate: "", mainTask: "", companyName: "",
-    companyTaxId: "", companyAddress: "", companyType: "", birthdate: "", startDate: "", endDate: "",
-  };
 }
 
 function dateOrEmpty(d) {
@@ -49,9 +41,6 @@ async function getState(pool) {
   const docsRes = leadIds.length
     ? await pool.query("select * from documents where lead_id = any($1) order by sort_order, id", [leadIds])
     : { rows: [] };
-  const candsRes = leadIds.length
-    ? await pool.query("select * from candidates where lead_id = any($1) order by sort_order, id", [leadIds])
-    : { rows: [] };
   const alertsRes = leadIds.length
     ? await pool.query("select * from role_alerts where lead_id = any($1) and promoted_at is null order by found_at desc, id", [leadIds])
     : { rows: [] };
@@ -67,26 +56,14 @@ async function getState(pool) {
     ? await pool.query("select * from reply_suggestions where lead_id = any($1) and status = 'pending' order by received_at desc nulls last, created_at desc", [leadIds]).catch(() => ({ rows: [] }))
     : { rows: [] };
   const repliesByLead = groupBy(repliesRes.rows, "lead_id");
-  const candIds = candsRes.rows.map((r) => r.id);
-  const candNotesRes = candIds.length
-    ? await pool.query("select * from candidate_notes where candidate_id = any($1) order by sort_order, id", [candIds])
-    : { rows: [] };
-  const candDocsRes = candIds.length
-    ? await pool.query("select * from candidate_documents where candidate_id = any($1) order by sort_order, id", [candIds])
-    : { rows: [] };
-
   const notesByLead = groupBy(notesRes.rows, "lead_id");
   const contactsByLead = groupBy(contactsRes.rows, "lead_id");
   const activitiesByContact = groupBy(activitiesRes.rows, "contact_id");
   const docsByLead = groupBy(docsRes.rows, "lead_id");
-  const candsByLead = groupBy(candsRes.rows, "lead_id");
-  const candNotesByCand = groupBy(candNotesRes.rows, "candidate_id");
-  const candDocsByCand = groupBy(candDocsRes.rows, "candidate_id");
-
   const leads = leadsRes.rows.map((l) => ({
     id: l.id,
-    // Revision: changes whenever the lead or any of its contacts, activities, notes, documents or
-    // candidates change (a trigger keeps leads.updated_at current). A save that was based on an
+    // Revision: changes whenever the lead or any of its contacts, activities, notes or documents
+    // change (a trigger keeps leads.updated_at current). A save that was based on an
     // older revision is refused for that lead, so a stale tab can't wipe out newer work.
     rev: l.updated_at ? l.updated_at.toISOString() : "",
     company: l.company,
@@ -144,13 +121,6 @@ async function getState(pool) {
       })),
     })),
     documents: (docsByLead[l.id] || []).map((d) => ({ id: d.id, name: d.name || "" })),
-    candidates: (candsByLead[l.id] || []).map((c) => ({
-      id: c.id, name: c.name || "", jobTitle: c.job_title || "", linkedin: c.linkedin || "",
-      email: c.email || "", phone: c.phone || "", country: c.country || "", stage: c.stage,
-      contractor: c.contractor || emptyContractor(),
-      notes: (candNotesByCand[c.id] || []).map((n) => ({ date: dateOrEmpty(n.note_date), text: n.text || "" })),
-      documents: (candDocsByCand[c.id] || []).map((d) => ({ id: d.id, name: d.name || "" })),
-    })),
     notes: (notesByLead[l.id] || []).map((n) => ({ date: dateOrEmpty(n.note_date), text: n.text || "", author: n.author || "", pinned: !!n.pinned })),
   }));
 
@@ -223,12 +193,6 @@ function leadFingerprint(l, current) {
       ]),
     ]),
     documents: arr(l.documents).map((d) => [d.id, d.name || ""]),
-    candidates: arr(l.candidates).map((c) => [
-      c.id, c.name || "", c.jobTitle || "", c.linkedin || "", c.email || "", c.phone || "", c.country || "",
-      c.stage || "Identified", c.contractor || emptyContractor(),
-      arr(c.notes).map((n) => [d10(n.date), n.text || ""]),
-      arr(c.documents).map((d) => [d.id, d.name || ""]),
-    ]),
   });
 }
 
@@ -289,12 +253,6 @@ function describeChanges(cur, l) {
     if (n.pinned !== true && pinnedNow[k]) add("note", "Unpinned a note: " + String(n.text || "").slice(0, 120));
   }
 
-  const curCands = {}; for (const c of arr(cur.candidates)) curCands[c.id] = c;
-  for (const c of arr(l.candidates)) {
-    const o = curCands[c.id];
-    if (!o) add("candidate", "Added candidate " + (c.name || ""));
-    else if ((c.stage || "Identified") !== o.stage) add("candidate", "Candidate " + (c.name || o.name) + ": " + o.stage + " → " + (c.stage || "Identified"));
-  }
   const curDocs = new Set(arr(cur.documents).map((d) => d.id));
   for (const d of arr(l.documents)) if (!curDocs.has(d.id)) add("document", "Added document " + (d.name || ""));
   return out;
@@ -462,34 +420,6 @@ async function putState(pool, state, opts = {}) {
         await client.query("insert into documents (id, lead_id, name, sort_order) values ($1,$2,$3,$4)", [
           documents[i].id, l.id, documents[i].name || "", i,
         ]);
-      }
-
-      await client.query("delete from candidates where lead_id = $1", [l.id]);
-      const candidates = Array.isArray(l.candidates) ? l.candidates : [];
-      for (let i = 0; i < candidates.length; i++) {
-        const c = candidates[i];
-        await client.query(
-          `insert into candidates (id, lead_id, name, job_title, linkedin, email, phone, country, stage, contractor, sort_order)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-          [
-            c.id, l.id, c.name || "", c.jobTitle || "", c.linkedin || "", c.email || "", c.phone || "",
-            c.country || "", c.stage || "Identified", JSON.stringify(c.contractor || emptyContractor()), i,
-          ]
-        );
-        const cNotes = Array.isArray(c.notes) ? c.notes : [];
-        for (let j = 0; j < cNotes.length; j++) {
-          await client.query(
-            "insert into candidate_notes (candidate_id, note_date, text, sort_order) values ($1,$2,$3,$4)",
-            [c.id, dateOrNull(cNotes[j].date), cNotes[j].text || "", j]
-          );
-        }
-        const cDocs = Array.isArray(c.documents) ? c.documents : [];
-        for (let j = 0; j < cDocs.length; j++) {
-          await client.query(
-            "insert into candidate_documents (id, candidate_id, name, sort_order) values ($1,$2,$3,$4)",
-            [cDocs[j].id, c.id, cDocs[j].name || "", j]
-          );
-        }
       }
 
       for (const e of audit) {

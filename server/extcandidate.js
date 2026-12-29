@@ -5,6 +5,7 @@ const T = require("./talent");
 const { extOf } = require("./files");
 const { ownText, parseLinkedinPdf } = require("./nimblcv");
 const RO = require("../public/outreach");
+const JS = require("../public/jobstages");
 
 const str = (v, n) => String(v == null ? "" : v).slice(0, n);
 // The database hands dates back as local midnight, so read the local day, whatever the server's time zone.
@@ -23,7 +24,6 @@ const NOTES = "('Note','Client feedback')";
 async function journey(pool, id) {
   const t = (await pool.query("select * from talent where id = $1", [String(id)])).rows[0];
   if (!t) return null;
-  const slug = T.linkedinSlug(t.linkedin);
   const [acts, total, noted, files, calls, cands] = await Promise.all([
     pool.query(`select id, type, direction, summary, activity_date, author from talent_activities where talent_id = $1 and type not in ${NOTES} order by activity_date desc, created_at desc limit 500`, [t.id]),
     pool.query(`select count(*)::int n from talent_activities where talent_id = $1 and type not in ${NOTES}`, [t.id]),
@@ -31,18 +31,16 @@ async function journey(pool, id) {
     pool.query("select id, name, kind, uploaded_at, uploaded_by from talent_files where talent_id = $1 order by uploaded_at desc", [t.id]),
     pool.query(`select s.id, s.role_title, s.interviewer, s.call_date, s.call_time, s.status, s.outcome->>'recommendation' rec, l.company
                   from screenings s left join leads l on l.id = s.lead_id where s.talent_id = $1 order by s.call_date desc nulls first, s.created_at desc`, [t.id]),
-    pool.query(`select c.id, c.stage, c.job_title, c.linkedin, l.id lead_id, l.company from candidates c join leads l on l.id = c.lead_id
-                 where c.id in (select candidate_id from talent_matches where talent_id = $1 and candidate_id <> '') or c.linkedin <> ''`, [t.id]),
+    pool.query(`select m.id, m.stage, m.stage_at, m.job_title, l.id lead_id, l.company from talent_matches m join leads l on l.id = m.lead_id
+                 where m.talent_id = $1 and m.status = 'added' order by m.stage = 'Not going ahead', m.stage_at desc`, [t.id]),
   ]);
   const seen = tagging.read(t), tags = tagging.withEdits(seen.tags, (await tagging.edits(pool, "talent", t.id))[t.id]);
   const spoken = (await pool.query(tagging.CALLS + " where talent_id = $1 order by call_date desc nulls last, updated_at desc", [t.id])).rows;
-  const linked = new Set((await pool.query("select candidate_id from talent_matches where talent_id = $1 and candidate_id <> ''", [t.id])).rows.map((r) => r.candidate_id));
   return {
     tags, allTags: TAGS, glance: tagging.glance(t, tags, seen.certs, acts.rows, spoken),
-    id: t.id, name: t.name, headline: t.headline, stage: T.STAGES.includes(t.stage) ? t.stage : "Sourced", stages: T.STAGES.filter((s) => s !== "Parked"),
+    id: t.id, name: t.name, headline: t.headline, stage: T.stageName(t.stage), stages: T.STAGES.filter((s) => s !== "Not available"), jobStages: JS.STAGES,
     okToShare: !!t.ok_to_share, addedOn: day(t.created_at), addedBy: t.added_by || "", lastContacted: day(t.last_contacted), nextCheckIn: day(t.next_check_in),
-    applications: cands.rows.filter((c) => linked.has(c.id) || (slug && T.linkedinSlug(c.linkedin) === slug))
-      .map((c) => ({ id: c.id, leadId: c.lead_id, company: c.company, role: c.job_title || "", stage: c.stage || "" })),
+    applications: cands.rows.map((c) => ({ id: c.id, leadId: c.lead_id, company: c.company, role: RO.cleanTitle(c.job_title || "") || c.job_title, stage: c.stage, since: day(c.stage_at) })),
     calls: calls.rows.map((s) => ({ id: s.id, role: s.role_title, company: s.company || "", interviewer: s.interviewer || "", status: s.status, date: day(s.call_date), time: s.call_time || "", recommendation: s.status === "reviewed" ? s.rec || "" : "" })),
     messages: acts.rows.map((a) => ({ id: a.id, type: a.type, direction: a.direction, text: a.summary, date: day(a.activity_date), author: a.author || "" })),
     messageCount: total.rows[0].n,
@@ -131,7 +129,7 @@ async function saveMessages(pool, id, body) {
   })).filter((m) => m.text);
   if (!list.length) throw fail(400, "There are no messages to save.");
   const c = await pool.connect();
-  let saved = 0;
+  let saved = 0, sent = "";
   try {
     await c.query("BEGIN");
     if (!(await c.query("select 1 from talent where id = $1 for update", [String(id)])).rowCount) throw fail(404, "That candidate isn't in Radar any more.");
@@ -147,10 +145,12 @@ async function saveMessages(pool, id, body) {
         values ($1, 'LinkedIn message', $2, $3, $4, '', now() + $5 * interval '1 millisecond')`, [String(id), m.direction, m.text, m.date, saved]);
       saved++;
       if (m.date > last) last = m.date;
+      if (m.direction === "Outbound" && m.date > sent) sent = m.date;
     }
     if (last) await c.query("update talent set last_contacted = greatest(coalesce(last_contacted, $2::date), $2::date), updated_at = now() where id = $1", [String(id), last]);
     await c.query("COMMIT");
   } catch (err) { await c.query("ROLLBACK").catch(() => {}); throw err; } finally { c.release(); }
+  if (sent) await require("./hiring").advance(pool, id, "Contacted", { date: sent });
   return { saved, talent: await journey(pool, id) };
 }
 
@@ -300,6 +300,7 @@ async function suggestRoles(pool, body) {
     if (!t) throw fail(404, "That candidate isn't in Radar any more.");
     stored = (await pool.query("select id, lead_id, job_title, job_url, score, reasons, gaps, status from talent_matches where talent_id = $1", [t.id])).rows;
   }
+  if (t && t.stage === "Placed") return { items: [], known: true, checked: 0, placed: true }; // working: nothing to suggest
   const prof = (t && t.profile) || {};
   const person = readPerson({
     headline: [t && t.headline, body.headline].filter(Boolean).join(" , "), location: (t && t.location) || str(body.location, 120),
@@ -321,7 +322,7 @@ async function markRole(pool, id, b) {
   const dup = (await pool.query("select id, job_title from talent_matches where talent_id = $1 and lead_id = $2 and job_url = $3", [String(id), String(b.leadId), url])).rows[0];
   if (dup && !url && RO.roleKey(dup.job_title) !== RO.roleKey(b.jobTitle)) throw fail(409, "This job has no link, so Radar can't tell it apart from another one there. Save it from Radar instead.");
   await pool.query(`insert into talent_matches (talent_id, lead_id, job_title, job_url, score, reasons, gaps, source, status) values ($1,$2,$3,$4,$5,$6,$7,'extension',$8)
-    on conflict (talent_id, lead_id, job_url) do update set status = excluded.status, updated_at = now()`,
+    on conflict (talent_id, lead_id, job_url) do update set status = excluded.status, updated_at = now() where talent_matches.status <> 'added'`,
     [String(id), String(b.leadId), str(b.jobTitle, 300), url, Math.max(0, Math.min(100, parseInt(b.score, 10) || 0)), str(b.reasons, 600), str(b.gaps, 600), how]);
   return { ok: true };
 }
@@ -343,7 +344,7 @@ async function home(pool) {
     // same rule as the Talent page: a check-in date that has come, or too long since the last contact
     q(`select * from (select t.id, t.name, t.linkedin, t.stage, t.next_check_in, t.last_contacted, case when t.next_check_in is not null then current_date - t.next_check_in
               when t.last_contacted is null then 0 else (current_date - t.last_contacted) - d.n end as days
-         from talent t join (values ('Vetted',30),('Hotlist',14),('Put forward',7),('Interviewing',7),('Placed',30)) d(stage, n) on d.stage = t.stage) x
+         from talent t join (values ('Vetted',30),('Hotlist',14),('In process',7),('Placed',30)) d(stage, n) on d.stage = t.stage) x
         where days >= 0 order by days desc`),
     q("select count(*)::int n from talent where stage = 'Sourced' and last_contacted is null"),
     q(`select count(*) filter (where is_new and not in_crm)::int "newLeads", count(*) filter (where status in ('Contacted','Replied','Meeting Booked','Proposal Sent'))::int outreach,
@@ -353,11 +354,11 @@ async function home(pool) {
         join contacts c on c.id = r.contact_id where r.status = 'pending' order by r.received_at desc nulls last`),
   ]);
   const n = (...s) => stages.filter((x) => s.includes(x.stage)).reduce((a, x) => a + x.n, 0);
-  const who = (r) => ({ id: r.id, name: r.name, linkedin: r.linkedin || "", stage: r.stage || "" });
+  const who = (r) => ({ id: r.id, name: r.name, linkedin: r.linkedin || "", stage: r.stage ? T.stageName(r.stage) : "" });
   const checked = new Set(checks.map((c) => c.id));
   return {
     talent: {
-      sourced: n("Sourced"), vetted: n("Vetted", "Hotlist"), withClient: n("Put forward", "Interviewing"), placed: n("Placed"), untouched: untouched[0].n,
+      sourced: n("Sourced"), vetted: n("Vetted", "Hotlist"), withClient: n("In process"), placed: n("Placed"), untouched: untouched[0].n,
       recent: recent.map((r) => Object.assign(who(r), { sub: r.location || r.headline })),
       toAnswer: talk.filter((x) => x.direction === "Inbound").map((x) => Object.assign(who(x), { date: day(x.activity_date), days: +x.days })),
       noAnswer: talk.filter((x) => x.direction !== "Inbound" && x.stage === "Sourced" && +x.days >= 5 && !checked.has(x.id) && !x.next_check_in).map((x) => Object.assign(who(x), { date: day(x.activity_date), days: +x.days })),

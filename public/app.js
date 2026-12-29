@@ -37,13 +37,12 @@
   var QUIET_DAYS = 7;            // days without a reply before the app suggests a second person at the company
   var DAILY_NEW_OUTREACH = 10;   // suggested cap for new LinkedIn connection requests per day
   var BOARD_STAGES = ["Not contacted", "Connection sent", "Request pending", "Connected", "Message sent", "Replied", "Meeting booked", "No response", "Not interested"];
-  var CANDIDATE_STAGES = ["Identified", "Call booked", "Screen Approved", "Presented", "Interviewing", "Pre-Approved", "Placed", "Not Placed"];
   var PAGE_SIZE_STEP = 8;
 
   var state = { lastScanned: "", roleTypes: [], leads: [] };
   var filters = { roleType: "All", priority: "All", status: "All", q: "" };
   var expandedId = null;
-  var VIEWS = ["home", "leads", "targets", "pipeline", "crm", "talent", "posts", "results", "playbook"];
+  var VIEWS = ["home", "leads", "targets", "pipeline", "crm", "talent", "posts", "results", "playbook", "hiring"];
   var crmLeadId = null;               // the prospect whose full client card is open (CRM tab), if any
   var clientQuery = "";               // CRM list search box
   var inClientCard = false;           // true while the full-page client card is being built (contact cards drop their own timeline)
@@ -367,19 +366,6 @@
       if (a.type !== "Note" && a.date && a.date > best) best = a.date;
     });
     return best;
-  }
-
-  function findCandidate(l, cid) {
-    if (!l || !l.candidates) return null;
-    for (var i = 0; i < l.candidates.length; i++) if (l.candidates[i].id === cid) return l.candidates[i];
-    return null;
-  }
-
-  function candidateFunnelCounts(l) {
-    var counts = {};
-    CANDIDATE_STAGES.forEach(function (s) { counts[s] = 0; });
-    (l.candidates || []).forEach(function (c) { if (counts.hasOwnProperty(c.stage)) counts[c.stage]++; });
-    return counts;
   }
 
   /* ---- outreach sequence ---- */
@@ -1193,27 +1179,6 @@
     return d ? { lead: l, draft: d, contact: findContact(l, d.contactId) } : null;
   }
 
-  // Puts the person into that company's candidate pipeline and marks the match as added.
-  function addMatchToPipeline(tid, mid) {
-    var t = findTalent(tid);
-    var m = t && t.matches.filter(function (x) { return x.id === mid; })[0];
-    var l = m && findLead(m.leadId);
-    if (!l) { toast("That company isn't loaded. Refresh and try again."); return; }
-    var cid = "cd" + Date.now().toString(36);
-    l.candidates = l.candidates || [];
-    l.candidates.push({
-      id: cid, name: t.name || t.headline, jobTitle: m.jobTitle || l.jobTitle || "", linkedin: t.linkedin || "", email: t.email || "",
-      phone: t.phone || "", country: t.location || "", stage: "Identified",
-      notes: [{ date: todayStr(), text: "From Talent (match " + m.score + "/100): " + (m.reasons || "") + (m.gaps ? " Gaps: " + m.gaps : "") }],
-      contractor: { firstName: "", middleName: "", lastName: "", gender: "", payMethod: "", jobTitle: "", paymentRefTemplate: "", mainTask: "", companyName: "", companyTaxId: "", companyAddress: "", companyType: "", birthdate: "", startDate: "", endDate: "" },
-      documents: []
-    });
-    persist();
-    m.status = "added"; m.candidateId = cid;
-    talentApi("POST", "/api/talent-matches/" + encodeURIComponent(mid) + "/added", { candidateId: cid });
-    toast("Added to " + (l.company || "the company") + "'s candidate pipeline.");
-  }
-
   function scoreClass(n) { return n >= 80 ? "tm-hi" : n >= 60 ? "tm-mid" : "tm-lo"; }
 
   function renderMatchRow(t, m) {
@@ -1223,9 +1188,8 @@
     var open = !!draftOpen[key];
     var chip = m.source === "market" ? '<span class="tm-src tm-new">New on the market</span>' : (m.inCrm ? '<span class="tm-src">In your CRM</span>' : '<span class="tm-src">In Radar</span>');
     var dead = DEAD_STATUSES.indexOf(m.leadStatus) !== -1;
-    var acts = readOnly ? "" : (m.status === "added" ? '<span class="tm-done">✓ In pipeline</span>' :
-      m.status === "dismissed" ? '<button type="button" class="btn-link" data-action="match-set" data-tid="' + t.id + '" data-mid="' + m.id + '" data-how="suggested">Restore</button>' :
-      '<button type="button" class="btn btn-sm btn-primary" data-action="match-add" data-tid="' + t.id + '" data-mid="' + m.id + '">Add to pipeline</button>' +
+    var acts = readOnly ? "" : (m.status === "dismissed" ? '<button type="button" class="btn-link" data-action="match-set" data-tid="' + t.id + '" data-mid="' + m.id + '" data-how="suggested">Restore</button>' :
+      '<button type="button" class="btn btn-sm btn-primary" data-hi="take" data-id="' + escapeHtml(m.id) + '">Assign to this job</button>' +
       '<button type="button" class="btn-link" data-action="match-set" data-tid="' + t.id + '" data-mid="' + m.id + '" data-how="dismissed">Not a match</button>');
     return '<div class="tm-row' + (m.status === "dismissed" ? ' tm-dismissed' : '') + '" data-match="' + escapeHtml(m.id) + '">' +
       '<div class="tm-score ' + scoreClass(m.score) + '" title="Match score out of 100">' + m.score + '</div>' +
@@ -1244,13 +1208,13 @@
 
   // ---- Talent: home dashboard, stage board and a profile page per person ----
 
-  var TALENT_STAGES = ["Sourced", "Vetted", "Hotlist", "Put forward", "Interviewing", "Placed", "Parked"];
+  var TALENT_STAGES = ["New", "Vetted", "Hotlist", "In process", "Placed", "Not available"];
   var TALENT_STAGE_HINT = {
-    "Sourced": "Found, not screened yet", "Vetted": "Screened on a call", "Hotlist": "Ready, kept warm",
-    "Put forward": "Profile sent to a client", "Interviewing": "In a client process", "Placed": "Working with a client", "Parked": "Not available for now"
+    "New": "Found, not screened yet", "Vetted": "Screened on a call", "Hotlist": "Ready, kept warm",
+    "In process": "Being considered for a job", "Placed": "Working with a client", "Not available": "Not looking for now"
   };
   // How often to check in with someone at each stage when no date is set.
-  var TALENT_CHECK_DAYS = { "Vetted": 30, "Hotlist": 14, "Put forward": 7, "Interviewing": 7, "Placed": 30 };
+  var TALENT_CHECK_DAYS = { "Vetted": 30, "Hotlist": 14, "In process": 7, "Placed": 30 };
   var TALENT_ACT_TYPES = ["Call", "LinkedIn message", "Email", "WhatsApp", "Note", "Put forward", "Client feedback"];
   var SCREEN_OPTS = {
     english: ["Basic", "Conversational", "Professional", "Fluent / C1+"],
@@ -1271,6 +1235,12 @@
   var find = window.RadarFind({ escapeHtml: escapeHtml, fmtDate: fmtDate, toast: toast, talentApi: talentApi, stagePill: stagePill, talent: function () { return talent; }, readOnly: function () { return readOnly; },
     render: function () { if (find && find.active()) view = "talent"; render(); } });
 
+  // People on jobs: the Hiring page, and the Jobs parts of profiles and companies (hiring.js).
+  var hiring = window.RadarHiring({ escapeHtml: escapeHtml, fmtDate: fmtDate, toast: toast, whoName: whoName, talentApi: talentApi, today: todayStr,
+    talent: function () { return talent; }, leads: function () { return state.leads; }, calls: function () { return screenings.items(); }, readOnly: function () { return readOnly; },
+    fold: function (s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/gi, "l").toLowerCase(); },
+    closeRole: function (leadId, key) { setRoleClosed(leadId, key, true); }, render: function () { render(); } });
+
   // The Calendar page (calendar.js).
   var calendar = window.RadarCalendar({ escapeHtml: escapeHtml, toast: toast, user: function () { return currentUser; }, talent: function () { return talent; },
     fold: function (s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/gi, "l").toLowerCase(); },
@@ -1283,7 +1253,7 @@
     escapeHtml: escapeHtml, fmtDate: fmtDate, today: todayStr,
     readOnly: function () { return readOnly; }, user: function () { return currentUser; }, backupHealthy: backupHealthy,
     lastScanned: function () { return state.lastScanned; }, leads: function () { return state.leads; }, talent: function () { return talent; },
-    screenings: function () { return screenings; }, calendar: function () { return calendar; },
+    hiring: function () { return hiring; }, screenings: function () { return screenings; }, calendar: function () { return calendar; },
     freshLeads: function () { return prospectLeads().filter(function (l) { return l.isNew; }); },
     daysLate: function (iso) { return isIsoDate(iso) ? -diffDays(iso, todayStr()) : 0; },
     moves: function () { var q = crmQuery; crmQuery = ""; try { return nextMoves(crmContacts()).moves; } finally { crmQuery = q; } },
@@ -1295,7 +1265,7 @@
     },
     counts: function () {
       var live = state.leads.filter(function (l) { return DEAD_STATUSES.indexOf(l.status) === -1; });
-      return { overdue: overdueCount(), newRoles: newRolesCount(), crmAlerts: crmAlertCount(), talent: talentDueCount(), replies: replyInboxCount(), posts: postsDueCount(),
+      return { overdue: overdueCount(), newRoles: newRolesCount(), crmAlerts: crmAlertCount(), talent: talentDueCount(), hiring: hiring.waiting().length, replies: replyInboxCount(), posts: postsDueCount(),
         outreach: live.filter(function (l) { return ACTIVE_STATUSES.indexOf(l.status) !== -1; }).length,
         talking: live.filter(function (l) { return l.status !== "Won" && (l.contacts || []).some(function (c) { return c.stage === "Replied" || c.stage === "Meeting booked"; }); }).length,
         won: live.filter(function (l) { return l.status === "Won"; }).length };
@@ -1360,8 +1330,15 @@
   function setTalentStage(id, stage) {
     var t = findTalent(id);
     if (!t || t.stage === stage || TALENT_STAGES.indexOf(stage) === -1) { render(); return; }
+    // These two come from their jobs, so moving someone there means saying which job.
+    if (stage === "In process" || stage === "Placed") {
+      if (t.matches.some(function (m) { return m.status === "added"; })) { openTalent(id); toast("Move " + talentFirst(t) + " under Jobs, and this changes by itself."); }
+      else hiring.pick({ tid: id });
+      return;
+    }
+    if (t.stage === "In process" || t.stage === "Placed") { render(); toast(talentFirst(t) + " is on a job. Change it under Jobs on their profile first."); return; }
     t.stage = stage;
-    if (stage !== "Sourced" && stage !== "Parked") t.vetted = true;
+    if (stage !== "New" && stage !== "Not available") t.vetted = true;
     talentApi("PUT", "/api/talent/" + encodeURIComponent(id), { stage: stage });
     toast((t.name || "Candidate") + " moved to " + stage + ".");
   }
@@ -1371,10 +1348,8 @@
     var t = f && findTalent(f.tid);
     if (!t) return;
     if (!f.summary.trim()) { toast("Write what happened first."); return; }
-    var bumpStage = f.type === "Put forward" && talentStageIdx(t.stage) < talentStageIdx("Put forward");
     talentLog = null;
-    talentApi("POST", "/api/talent/" + encodeURIComponent(t.id) + "/activities", { type: f.type, direction: f.direction, date: f.date, summary: f.summary, leadId: f.leadId, nextCheckIn: f.nextCheckIn })
-      .then(function (res) { if (res && bumpStage) setTalentStage(t.id, "Put forward"); });
+    talentApi("POST", "/api/talent/" + encodeURIComponent(t.id) + "/activities", { type: f.type, direction: f.direction, date: f.date, summary: f.summary, leadId: f.leadId, nextCheckIn: f.nextCheckIn });
   }
 
   function saveScreening(id, key, value) {
@@ -1495,7 +1470,7 @@
   function renderTalentHome(items) {
     var funnel = '<div class="tf-funnel">' + TALENT_STAGES.map(function (s) {
       var n = items.filter(function (t) { return t.stage === s; }).length;
-      return '<button type="button" class="tf-cell' + (s === "Parked" ? ' tf-parked' : '') + (n ? '' : ' tf-zero') + '" data-action="talent-page" data-page="board" title="' + escapeHtml(TALENT_STAGE_HINT[s]) + '">' +
+      return '<button type="button" class="tf-cell' + (s === "Not available" ? ' tf-parked' : '') + (n ? '' : ' tf-zero') + '" data-action="talent-page" data-page="board" title="' + escapeHtml(TALENT_STAGE_HINT[s]) + '">' +
         '<span class="tf-lbl">' + s + '</span><span class="tf-num mono">' + n + '</span><span class="tf-hint">' + escapeHtml(TALENT_STAGE_HINT[s]) + '</span></button>';
     }).join("") + '</div>';
 
@@ -1525,7 +1500,7 @@
 
     var best = [];
     items.forEach(function (t) {
-      if (t.stage === "Placed" || t.stage === "Parked") return;
+      if (t.stage === "Placed" || t.stage === "Not available") return;
       t.matches.forEach(function (m) { if (m.status === "suggested" && DEAD_STATUSES.indexOf(m.leadStatus) === -1) best.push({ t: t, m: m }); });
     });
     best.sort(function (a, b) { return b.m.score - a.m.score; });
@@ -1626,23 +1601,10 @@
   }
 
   function renderTalentMatches(t) {
-    var subs = t.matches.filter(function (m) { return m.status === "added"; });
+    if (t.stage === "Placed") return ""; // working: nothing to suggest
     var open = t.matches.filter(function (m) { return m.status === "suggested"; });
     var gone = t.matches.filter(function (m) { return m.status === "dismissed"; });
-    var subsHtml = subs.map(function (m) {
-      var l = findLead(m.leadId);
-      var cd = l && m.candidateId ? (l.candidates || []).filter(function (c) { return c.id === m.candidateId; })[0] : null;
-      var notes = cd && cd.notes && cd.notes.length ? cd.notes[cd.notes.length - 1] : null;
-      return '<div class="tp-sub">' +
-        '<span class="tm-score ' + scoreClass(m.score) + '">' + m.score + '</span>' +
-        '<div class="th-main"><button type="button" class="tm-co" data-action="goto-lead" data-id="' + escapeHtml(m.leadId) + '">' + escapeHtml(m.company) + '</button> · ' + escapeHtml(m.jobTitle || "") +
-          (notes ? '<div class="th-sub th-clip">Latest: ' + escapeHtml(notes.text) + '</div>' : '') + '</div>' +
-        '<span class="ts-pill ts-client">' + escapeHtml(cd ? cd.stage : "Removed from pipeline") + '</span>' +
-      '</div>';
-    }).join("");
-    return '<section class="panel tp-panel"><h3>Matches and submissions</h3>' +
-      (subs.length ? '<div class="cc-lbl">In client pipelines · ' + subs.length + '</div>' + subsHtml : '') +
-      '<div class="cc-lbl tp-gap">Open matches · ' + open.length + '</div>' +
+    return '<section class="panel tp-panel"><h3>Suggested jobs <span class="mono th-count">' + open.length + '</span></h3>' +
       (open.length ? open.map(function (m) { return renderMatchRow(t, m); }).join("") : '<div class="act-empty">No open matches. Ask Claude to look again when new roles come in.</div>') +
       (gone.length ? '<button type="button" class="btn-link" data-action="talent-gone" data-tid="' + t.id + '">' + (talentOpen[t.id] ? 'Hide' : 'Show') + ' ' + gone.length + ' marked not a match</button>' +
         (talentOpen[t.id] ? gone.map(function (m) { return renderMatchRow(t, m); }).join("") : '') : '') +
@@ -1820,7 +1782,7 @@
             (p.was ? ' <span class="th-sub">(' + (p.was === "adds to what's there" ? p.was : 'was ' + escapeHtml(p.was)) + ')</span>' : '') +
             (p.from && p.from !== p.shown.replace(/\s+/g, " ") ? '<span class="cn-from">“' + escapeHtml(p.from) + '”</span>' : '') + '</span></label>';
       }).join("") + '</div>' : '<p class="th-sub">Radar couldn\'t pick out any fields. The notes still go on the timeline; fill the fields below by hand, or paste the notes into Claude for a full read.</p>') +
-      (t.stage === "Sourced" ? '<label class="cn-item"><input type="checkbox" data-action="cn-vet"' + (c.vet ? ' checked' : '') + '><span class="cn-main">Move ' + escapeHtml(talentFirst(t)) + ' to <strong>Vetted</strong></span></label>' : '') +
+      (t.stage === "New" ? '<label class="cn-item"><input type="checkbox" data-action="cn-vet"' + (c.vet ? ' checked' : '') + '><span class="cn-main">Move ' + escapeHtml(talentFirst(t)) + ' to <strong>Vetted</strong></span></label>' : '') +
       (c.file ? '<label class="cn-item"><input type="checkbox" data-action="cn-keep"' + (c.keepFile ? ' checked' : '') + '><span class="cn-main">Keep <strong>' + escapeHtml(c.file.name) + '</strong> in Documents</span></label>' : '') +
       '<p class="th-sub">Your full notes are saved on the timeline as a call on ' + fmtDate(c.date) + '.</p>' +
       '<div class="tl-row tl-end"><button type="button" class="btn-link" data-action="cn-back">← Edit the notes</button>' +
@@ -1877,7 +1839,7 @@
     s.callDate = c.date;
     body.screening = s;
     var stage = t.stage;
-    if (t.stage === "Sourced" && c.vet) { body.stage = "Vetted"; stage = "Vetted"; }
+    if (t.stage === "New" && c.vet) { body.stage = "Vetted"; stage = "Vetted"; }
     if (!next) next = addDays(c.date > todayStr() ? c.date : todayStr(), TALENT_CHECK_DAYS[stage] || 14);
     var text = c.text.trim();
     var keep = c.file && c.keepFile ? c.file : null;
@@ -2042,7 +2004,7 @@
               '<span class="tal-muted">Added ' + fmtDate(t.createdAt) + (whoName(t.addedBy) ? ' by ' + escapeHtml(whoName(t.addedBy)) : '') + '</span></div>' +
           '</div>' +
           '<div class="tal-flags">' +
-            '<label class="tp-stage"><span>Stage</span><select class="mini" data-action="talent-stage" data-tid="' + t.id + '"' + d + '>' + TALENT_STAGES.map(function (s) { return '<option' + (t.stage === s ? ' selected' : '') + '>' + s + '</option>'; }).join("") + '</select></label>' +
+            '<label class="tp-stage"><span>Status</span><select class="mini" data-action="talent-stage" data-tid="' + t.id + '"' + d + '>' + TALENT_STAGES.map(function (s) { return '<option' + (t.stage === s ? ' selected' : '') + '>' + s + '</option>'; }).join("") + '</select></label>' +
             '<label class="tal-check' + (t.vetted ? ' on' : '') + '"><input type="checkbox" data-action="talent-bool" data-tid="' + t.id + '" data-key="vetted"' + (t.vetted ? ' checked' : '') + d + '> Vetted</label>' +
             '<label class="tal-check' + (t.okToShare ? ' on' : '') + '"><input type="checkbox" data-action="talent-bool" data-tid="' + t.id + '" data-key="okToShare"' + (t.okToShare ? ' checked' : '') + d + '> OK to share</label>' +
           '</div>' +
@@ -2059,7 +2021,7 @@
       '</section>' +
       renderTalentPins(t) +
       '<div class="tp-grid">' +
-        '<div class="tp-col">' + renderTalentTimeline(t) + renderTalentMatches(t) + '</div>' +
+        '<div class="tp-col">' + hiring.jobs(t) + renderTalentTimeline(t) + renderTalentMatches(t) + '</div>' +
         '<div class="tp-col">' + screenings.profilePanel(t) + renderScreening(t) + renderTalentPrivacy(t) + renderTalentDocs(t) +
           '<section class="panel tp-panel"><h3>Skills and certifications</h3>' +
             (t.skills.length || t.certifications.length ? '<div class="tal-skills">' + t.skills.map(function (s) { return '<span class="tal-skill">' + escapeHtml(s) + '</span>'; }).join("") +
@@ -2557,111 +2519,6 @@
       (readOnly ? "" : '<div class="add-note"><input type="text" id="doc-input-' + l.id + '" placeholder="Document name, e.g. SOW pertains to client" style="flex:1;border:1px solid var(--edge);background:var(--paper);color:var(--ink);border-radius:8px;padding:6px 9px;font-size:.8rem;font-family:inherit;"><button class="btn btn-sm" type="button" data-action="add-document" data-id="' + l.id + '">Add</button></div>');
   }
 
-  function renderContractorPanel(l, c) {
-    var d = readOnly ? " disabled" : "";
-    var k = c.contractor;
-    var docsHtml = (c.documents || []).length ? c.documents.map(function (doc) {
-      return '<div class="doc-item"><span>' + escapeHtml(doc.name) + '</span>' + (readOnly ? "" : '<button type="button" data-action="remove-candidate-document" data-id="' + l.id + '" data-cid="' + c.id + '" data-did="' + doc.id + '" aria-label="Remove document">✕</button>') + '</div>';
-    }).join("") : '<p style="color:var(--ink-soft);margin:4px 0">No documents logged yet.</p>';
-    function f(field) { return 'data-action="edit-candidate-field" data-field="' + field + '" data-id="' + l.id + '" data-cid="' + c.id + '"' + d; }
-    function opts(list, current) {
-      return list.map(function (v) { return '<option value="' + v + '"' + (current === v ? " selected" : "") + '>' + (v || "—") + '</option>'; }).join("");
-    }
-    return '' +
-      '<div class="contractor-panel">' +
-        '<h5>Contractor onboarding</h5>' +
-        '<div class="field-row">' +
-          '<div><label>First name</label><input type="text" value="' + escapeHtml(k.firstName) + '" ' + f("contractor.firstName") + '></div>' +
-          '<div><label>Middle name</label><input type="text" value="' + escapeHtml(k.middleName) + '" ' + f("contractor.middleName") + '></div>' +
-        '</div>' +
-        '<div class="field-row">' +
-          '<div><label>Last name</label><input type="text" value="' + escapeHtml(k.lastName) + '" ' + f("contractor.lastName") + '></div>' +
-          '<div><label>Gender</label><select ' + f("contractor.gender") + '>' + opts(["", "Male", "Female", "Other", "Prefer not to say"], k.gender) + '</select></div>' +
-        '</div>' +
-        '<div class="field-row">' +
-          '<div><label>Pay method</label><select ' + f("contractor.payMethod") + '>' + opts(["", "Revolut", "Wise", "Bank transfer", "PayPal", "Payoneer"], k.payMethod) + '</select></div>' +
-          '<div><label>Job title</label><input type="text" value="' + escapeHtml(k.jobTitle) + '" ' + f("contractor.jobTitle") + '></div>' +
-        '</div>' +
-        '<div class="field-row">' +
-          '<div class="full" style="grid-column:1/-1"><label>Payment reference template</label><input type="text" placeholder="Leave empty for default" value="' + escapeHtml(k.paymentRefTemplate) + '" ' + f("contractor.paymentRefTemplate") + '></div>' +
-        '</div>' +
-        '<div class="field-row">' +
-          '<div class="full" style="grid-column:1/-1"><label>Main task</label><input type="text" value="' + escapeHtml(k.mainTask) + '" ' + f("contractor.mainTask") + '></div>' +
-        '</div>' +
-        '<div class="field-row">' +
-          '<div><label>Company name</label><input type="text" value="' + escapeHtml(k.companyName) + '" ' + f("contractor.companyName") + '></div>' +
-          '<div><label>Company Tax ID</label><input type="text" value="' + escapeHtml(k.companyTaxId) + '" ' + f("contractor.companyTaxId") + '></div>' +
-        '</div>' +
-        '<div class="field-row">' +
-          '<div><label>Company address</label><input type="text" value="' + escapeHtml(k.companyAddress) + '" ' + f("contractor.companyAddress") + '></div>' +
-          '<div><label>Company type</label><select ' + f("contractor.companyType") + '>' + opts(["", "Self employed", "LLC", "Corporation", "Freelancer"], k.companyType) + '</select></div>' +
-        '</div>' +
-        '<div class="field-row">' +
-          '<div><label>Birthdate</label><input type="date" value="' + escapeHtml(k.birthdate) + '" ' + f("contractor.birthdate") + '></div>' +
-          '<div><label>Start date</label><input type="date" value="' + escapeHtml(k.startDate) + '" ' + f("contractor.startDate") + '></div>' +
-        '</div>' +
-        '<div class="field-row">' +
-          '<div><label>Contract end date</label><input type="date" value="' + escapeHtml(k.endDate || "") + '" ' + f("contractor.endDate") + '></div>' +
-          '<div></div>' +
-        '</div>' +
-        '<h5>Contractor documents</h5>' +
-        '<div>' + docsHtml + '</div>' +
-        (readOnly ? "" : '<div class="add-note"><input type="text" id="cdoc-input-' + l.id + '-' + c.id + '" placeholder="Document name, e.g. SOW pertains to contractor" style="flex:1;border:1px solid var(--edge);background:var(--surface);color:var(--ink);border-radius:8px;padding:6px 9px;font-size:.8rem;font-family:inherit;"><button class="btn btn-sm" type="button" data-action="add-candidate-document" data-id="' + l.id + '" data-cid="' + c.id + '">Add</button></div>') +
-      '</div>';
-  }
-
-  function renderCandidateCard(l, c) {
-    var d = readOnly ? " disabled" : "";
-    var isPlaced = c.stage === "Placed";
-    var notesHtml = (c.notes || []).slice().reverse().map(function (n) {
-      return '<div class="note"><div class="d">' + fmtDate(n.date) + '</div>' + escapeHtml(n.text) + '</div>';
-    }).join("") || '<div class="note" style="color:var(--ink-soft)">No messages logged yet.</div>';
-    return '' +
-      '<div class="candidate-card">' +
-        '<div class="contact-head">' +
-          '<div class="avatar">' + escapeHtml(initialsOf(c.name)) + '</div>' +
-          '<div class="ct-name-wrap"><input class="ct-name-input" type="text" value="' + escapeHtml(c.name) + '" placeholder="Candidate name" data-action="edit-candidate-field" data-field="name" data-id="' + l.id + '" data-cid="' + c.id + '"' + d + '></div>' +
-          '<select class="mini" data-action="set-candidate-stage" data-id="' + l.id + '" data-cid="' + c.id + '"' + d + '>' +
-            CANDIDATE_STAGES.map(function (s) { return '<option value="' + s + '"' + (c.stage === s ? " selected" : "") + '>' + s + '</option>'; }).join("") +
-          '</select>' +
-          (readOnly ? "" : '<button class="btn btn-ghost btn-sm" type="button" data-action="remove-candidate" data-id="' + l.id + '" data-cid="' + c.id + '" aria-label="Remove candidate">✕</button>') +
-        '</div>' +
-        '<div class="field-row">' +
-          '<div><label>Role / title</label><input type="text" value="' + escapeHtml(c.jobTitle) + '" data-action="edit-candidate-field" data-field="jobTitle" data-id="' + l.id + '" data-cid="' + c.id + '"' + d + '></div>' +
-          '<div><label>LinkedIn</label><input type="text" placeholder="https://linkedin.com/in/…" value="' + escapeHtml(c.linkedin) + '" data-action="edit-candidate-field" data-field="linkedin" data-id="' + l.id + '" data-cid="' + c.id + '"' + d + '></div>' +
-        '</div>' +
-        '<div class="field-row">' +
-          '<div><label>Email</label><input type="email" value="' + escapeHtml(c.email) + '" data-action="edit-candidate-field" data-field="email" data-id="' + l.id + '" data-cid="' + c.id + '"' + d + '></div>' +
-          '<div><label>Phone</label><input type="text" value="' + escapeHtml(c.phone) + '" data-action="edit-candidate-field" data-field="phone" data-id="' + l.id + '" data-cid="' + c.id + '"' + d + '></div>' +
-        '</div>' +
-        '<div class="field-row">' +
-          '<div><label>Country</label><input type="text" value="' + escapeHtml(c.country) + '" data-action="edit-candidate-field" data-field="country" data-id="' + l.id + '" data-cid="' + c.id + '"' + d + '></div>' +
-          '<div style="display:flex;align-items:flex-end">' + (c.linkedin ? '<a class="btn btn-sm" href="' + escapeHtml(c.linkedin) + '" target="_blank" rel="noopener">Open LinkedIn ↗</a>' : '') + '</div>' +
-        '</div>' +
-        '<h5>Messages &amp; notes</h5>' +
-        '<div class="notes-list" style="max-height:120px">' + notesHtml + '</div>' +
-        (readOnly ? "" : '<div class="add-note"><textarea id="cnote-input-' + l.id + '-' + c.id + '" placeholder="Log a message, call, or reminder…"></textarea><button class="btn btn-sm btn-primary" type="button" data-action="add-candidate-note" data-id="' + l.id + '" data-cid="' + c.id + '">Add</button></div>') +
-        (isPlaced ? renderContractorPanel(l, c) : "") +
-      '</div>';
-  }
-
-  function renderCandidatesPanel(l) {
-    var counts = candidateFunnelCounts(l);
-    var strip = '<div class="funnel-strip">' + CANDIDATE_STAGES.map(function (s) {
-      var n = counts[s];
-      var cls = s === "Placed" && n > 0 ? " funnel-good" : (s === "Not Placed" && n > 0 ? " funnel-bad" : "");
-      return '<div class="funnel-cell' + cls + '"><div class="funnel-lbl">' + s + '</div><div class="funnel-num mono">' + n + '</div></div>';
-    }).join("") + '</div>';
-    var cards = (l.candidates || []).length ? l.candidates.map(function (c) { return renderCandidateCard(l, c); }).join("") : '<p style="color:var(--ink-soft)">No candidates in the pipeline for this role yet.</p>';
-    return '' +
-      '<div class="candidate-pipeline">' +
-        '<h4>Candidate pipeline</h4>' +
-        strip +
-        cards +
-        (readOnly ? "" : '<button class="btn btn-sm" type="button" data-action="add-candidate" data-id="' + l.id + '">+ Add candidate</button>') +
-      '</div>';
-  }
-
   function renderDetail(l) {
     var primary = l.contacts && l.contacts.length ? l.contacts[0] : null;
     var mailto = primary && primary.email ? '<a href="mailto:' + escapeHtml(primary.email) + '">Email ' + escapeHtml(primary.name || l.company) + ' ↗</a>' : "";
@@ -2710,7 +2567,7 @@
         '</div>' +
       '</div>';
 
-    return grid + (isWon ? renderCandidatesPanel(l) : "");
+    return grid + (l.inCrm || hiring.people(l).length ? hiring.onCompany(l) : "");
   }
 
   function renderRow(l) {
@@ -2972,7 +2829,7 @@
           badge: '<span class="due-badge ' + dueClass(od) + '">' + dueLabel(od) + '</span>', logLabel: "Log" });
       }
       placedCandidates(l).forEach(function (c) {
-        var end = (c.contractor || {}).endDate;
+        var end = c.endDate;
         if (!isIsoDate(end)) return;
         var left = diffDays(end, today);
         if (left > 30 || left < -14) return;
@@ -3877,9 +3734,9 @@
 
   // How far a company has come. Most milestones tick themselves from what Radar already knows;
   // "Need confirmed" (and any milestone you want to mark early) is ticked by hand.
-  function candidatesAtLeast(l, stage) {
-    var min = CANDIDATE_STAGES.indexOf(stage);
-    return (l.candidates || []).some(function (c) { return CANDIDATE_STAGES.indexOf(c.stage) >= min; });
+  function reached(l, stage) {
+    var J = window.RadarJobStages;
+    return hiring.people(l).some(function (c) { return J.idx(c.reached) >= J.idx(stage); });
   }
   // Who has been confirmed as the person who decides (clientInfo.decisionMaker = { cid, date }),
   // if they're still on file. A title alone never confirms it: it's asked in conversation.
@@ -3900,12 +3757,12 @@
     { k: "need", label: "Need confirmed", how: "", auto: null },
     { k: "call", label: "Intro call held", how: "a meeting or call is logged",
       auto: function (l) { return (l.contacts || []).some(function (c) { return c.stage === "Meeting booked" || (c.activities || []).some(function (a) { return a.type === "Meeting" || a.type === "Call"; }); }); } },
-    { k: "profiles", label: "Profiles shared", how: "a candidate reached Presented",
-      auto: function (l) { return candidatesAtLeast(l, "Presented"); } },
-    { k: "interview", label: "Interviewing", how: "a candidate reached Interviewing",
-      auto: function (l) { return (l.candidates || []).some(function (c) { return ["Interviewing", "Pre-Approved", "Placed"].indexOf(c.stage) !== -1; }); } },
+    { k: "profiles", label: "Profiles shared", how: "a candidate's profile was sent",
+      auto: function (l) { return reached(l, "Sent to client"); } },
+    { k: "interview", label: "Interviewing", how: "a candidate reached the client interview",
+      auto: function (l) { return reached(l, "Client interview"); } },
     { k: "placed", label: "First placement", how: "a candidate is Placed",
-      auto: function (l) { return (l.candidates || []).some(function (c) { return c.stage === "Placed"; }); } }
+      auto: function (l) { return placedCandidates(l).length > 0; } }
   ];
   function milestoneDone(l, m) {
     var manual = l.clientInfo && l.clientInfo.milestones && l.clientInfo.milestones[m.k];
@@ -3976,7 +3833,7 @@
     return d < 0 ? null : Math.floor(d / 30.4);
   }
 
-  function placedCandidates(l) { return (l.candidates || []).filter(function (c) { return c.stage === "Placed"; }); }
+  function placedCandidates(l) { return hiring.people(l).filter(function (c) { return c.stage === "Placed"; }); }
 
   function openRoleCount(l) {
     var n = (l.jobTitle || l.jobUrl) && !l.jobClosedAt ? 1 : 0;
@@ -3986,25 +3843,24 @@
   function renderAccountPanel(l) {
     var d = readOnly ? " disabled" : "";
     var placed = placedCandidates(l);
-    var inProcess = (l.candidates || []).filter(function (c) { return c.stage !== "Placed" && c.stage !== "Not Placed"; });
+    var inProcess = hiring.people(l).filter(function (c) { return window.RadarJobStages.live(c.stage); });
     var main = firstContact(l);
     var ci = l.clientInfo || {};
     var last = leadLastActivity(l);
     var today = todayStr();
     var due = isIsoDate(ci.nextCheckIn) && ci.nextCheckIn <= today;
     var placedHtml = placed.length ? placed.map(function (c) {
-      var k = c.contractor || {};
-      var start = k.startDate || "";
+      var start = c.startDate || "";
       var mo = monthsSince(start);
-      var end = k.endDate || "";
+      var end = c.endDate || "";
       var endDays = isIsoDate(end) ? diffDays(end, today) : null;
       return '<div class="acc-row">' +
-        '<div class="acc-who"><strong>' + escapeHtml(c.name || "(no name)") + '</strong>' + ((k.jobTitle || c.jobTitle) ? ' · ' + escapeHtml(k.jobTitle || c.jobTitle) : '') + '</div>' +
+        '<div class="acc-who"><strong>' + escapeHtml(c.name || "(no name)") + '</strong>' + (c.jobTitle ? ' · ' + escapeHtml(c.jobTitle) : '') + '</div>' +
         '<div class="acc-meta">' + (start ? 'Started ' + fmtDate(start) + (mo !== null ? ' · ' + (mo === 0 ? 'under a month' : mo + (mo === 1 ? ' month' : ' months')) : '') : 'Start date not set') +
           (endDays !== null ? ' · <span class="' + (endDays <= 30 ? 'acc-warn' : '') + '">Contract ends ' + fmtDate(end) + (endDays >= 0 ? ' (' + endDays + 'd)' : ' (ended)') + '</span>' : '') + '</div>' +
-        (readOnly ? '' : '<label class="acc-end">Contract end <input type="date" value="' + escapeHtml(end) + '" data-action="edit-candidate-field" data-field="contractor.endDate" data-id="' + l.id + '" data-cid="' + c.id + '"></label>') +
+        (readOnly ? '' : '<label class="acc-end">Started <input type="date" value="' + escapeHtml(start) + '" data-hi-start="' + escapeHtml(c.id) + '"></label><label class="acc-end">Contract end <input type="date" value="' + escapeHtml(end) + '" data-hi-end="' + escapeHtml(c.id) + '"></label>') +
       '</div>';
-    }).join("") : '<p class="acc-empty">Nobody placed yet. Add your placement under Candidate pipeline below and set them to Placed.</p>';
+    }).join("") : '<p class="acc-empty">Nobody placed yet. Move someone to Placed under Candidates by job below.</p>';
     return '<section class="cc-sec acc"><h3>Client account</h3>' +
       '<div class="acc-stats">' +
         '<div><span class="mono">' + placed.length + '</span> placed</div>' +
@@ -4183,6 +4039,7 @@
         renderMilestones(l) +
         '<div class="cc-next"><div class="cc-lbl">Next step</div><div class="ns-row">' + nextHtml + '</div></div>' +
         (isWon ? renderAccountPanel(l) : '') +
+        hiring.onCompany(l) +
         '<div class="cc-grid">' +
           '<div class="cc-main">' +
             '<section class="cc-sec"><h3>People &amp; outreach plan</h3>' + people + '</section>' +
@@ -4194,7 +4051,6 @@
             '<section class="cc-sec"><h3>Documents</h3>' + renderDocumentsPanel(l).replace('<h4>Documents</h4>', '') + '</section>' +
           '</aside>' +
         '</div>' +
-        (isWon ? '<section class="cc-sec cc-wide">' + renderCandidatesPanel(l) + '</section>' : '') +
       '</div>';
   }
 
@@ -4923,7 +4779,7 @@
       (readOnly ? '<div class="readonly-note">This view is read-only — open the artifact in claude.ai as its owner to edit statuses, notes, and contacts.</div>' : '') +
       renderBackupPanel() +
       home.nav(view) +
-      (view === "home" ? home.render() : view === "targets" ? renderTargets() : view === "results" ? renderResults() : view === "pipeline" ? renderCrm() : view === "crm" ? renderClients() : view === "talent" ? renderTalent() : view === "posts" ? renderPosts() : view === "playbook" ? renderPlaybook() : (
+      (view === "home" ? home.render() : view === "targets" ? renderTargets() : view === "results" ? renderResults() : view === "pipeline" ? renderCrm() : view === "crm" ? renderClients() : view === "talent" ? renderTalent() : view === "posts" ? renderPosts() : view === "playbook" ? renderPlaybook() : view === "hiring" ? hiring.render() : (
       renderNewBanner() +
       renderStats() +
       renderFollowUps() +
@@ -4936,7 +4792,7 @@
       )) +
       ((view === "pipeline" || view === "crm" || (activityForm && !(view === "leads" && expandedId === activityForm.leadId))) ? renderCrmModal() : "") +
       (pitch ? renderPitchModal() : "") +
-      (replyForm ? renderReplyModal() : "");
+      (replyForm ? renderReplyModal() : "") + hiring.modal();
     document.getElementById("app").innerHTML = html;
   }
 
@@ -5264,56 +5120,6 @@
     var l = findLead(id);
     if (!l) return;
     l.documents = l.documents.filter(function (doc) { return doc.id !== did; });
-    persist();
-  }
-
-  function addCandidate(id) {
-    var l = findLead(id);
-    if (!l) return;
-    l.candidates.push({
-      id: "cd" + Date.now().toString(36), name: "", jobTitle: l.jobTitle || "", linkedin: "", email: "", phone: "", country: "", stage: "Identified",
-      notes: [],
-      contractor: { firstName: "", middleName: "", lastName: "", gender: "", payMethod: "", jobTitle: "", paymentRefTemplate: "", mainTask: "", companyName: "", companyTaxId: "", companyAddress: "", companyType: "", birthdate: "", startDate: "", endDate: "" },
-      documents: []
-    });
-    persist();
-  }
-
-  function removeCandidate(id, cid) {
-    var l = findLead(id);
-    if (!l) return;
-    l.candidates = l.candidates.filter(function (c) { return c.id !== cid; });
-    persist();
-  }
-
-  function addCandidateNote(id, cid) {
-    var l = findLead(id);
-    var c = findCandidate(l, cid);
-    if (!c) return;
-    var el = document.getElementById("cnote-input-" + id + "-" + cid);
-    var text = el.value.trim();
-    if (!text) return;
-    if (!c.notes) c.notes = [];
-    c.notes.push({ date: new Date().toISOString().slice(0, 10), text: text });
-    persist();
-  }
-
-  function addCandidateDocument(id, cid) {
-    var l = findLead(id);
-    var c = findCandidate(l, cid);
-    if (!c) return;
-    var el = document.getElementById("cdoc-input-" + id + "-" + cid);
-    var name = el.value.trim();
-    if (!name) return;
-    c.documents.push({ id: "cd" + Date.now().toString(36), name: name });
-    persist();
-  }
-
-  function removeCandidateDocument(id, cid, did) {
-    var l = findLead(id);
-    var c = findCandidate(l, cid);
-    if (!c) return;
-    c.documents = c.documents.filter(function (doc) { return doc.id !== did; });
     persist();
   }
 
@@ -5660,7 +5466,6 @@
     if (action === "pitch-log") { pitchLog(t.getAttribute("data-key")); render(); return; }
     if (action === "crm-log") { openActivityForm(id, cid); render(); return; }
     if (action === "ms-toggle") { toggleMilestone(id, t.getAttribute("data-key")); return; }
-    if (action === "match-add") { addMatchToPipeline(t.getAttribute("data-tid"), t.getAttribute("data-mid")); return; }
     if (action === "match-set") {
       var mt = findTalent(t.getAttribute("data-tid"));
       (mt ? mt.matches : []).forEach(function (x) { if (x.id === t.getAttribute("data-mid")) x.status = t.getAttribute("data-how"); });
@@ -5777,11 +5582,6 @@
     if (action === "save-client-info") { saveClientInfo(id); return; }
     if (action === "add-document") { addDocument(id); return; }
     if (action === "remove-document") { removeDocument(id, t.getAttribute("data-did")); return; }
-    if (action === "add-candidate") { addCandidate(id); return; }
-    if (action === "remove-candidate") { removeCandidate(id, cid); return; }
-    if (action === "add-candidate-note") { addCandidateNote(id, cid); return; }
-    if (action === "add-candidate-document") { addCandidateDocument(id, cid); return; }
-    if (action === "remove-candidate-document") { removeCandidateDocument(id, cid, t.getAttribute("data-did")); return; }
     if (action === "add-role") { addRoleType(); return; }
     if (action === "remove-role") { removeRoleType(t.getAttribute("data-role")); return; }
     if (action === "refresh-scan") { refreshData(false); return; }
@@ -5890,18 +5690,6 @@
         else if (ef === "owner") { persist(); }
         else { persist({ noRender: true }); }
       }
-      return;
-    }
-    if (action === "edit-candidate-field") {
-      var l2 = findLead(id);
-      var c2 = findCandidate(l2, cid);
-      if (c2) { setDeep(c2, t.getAttribute("data-field"), t.value.trim()); persist({ noRender: true }); }
-      return;
-    }
-    if (action === "set-candidate-stage") {
-      var l3 = findLead(id);
-      var c3 = findCandidate(l3, cid);
-      if (c3) { c3.stage = t.value; persist(); }
       return;
     }
   });
@@ -6035,7 +5823,8 @@
     var parts = (e.dataTransfer.getData("text/plain") || "").split("|");
     if (parts.length !== 2) { render(); return; }
     if (parts[0] === "talent") { if (col.getAttribute("data-board") === "talent") setTalentStage(parts[1], col.getAttribute("data-stage")); else render(); return; }
-    if (col.getAttribute("data-board") === "talent") { render(); return; }
+    if (parts[0] === "hire") { if (col.getAttribute("data-board") === "hiring") hiring.move(parts[1], col.getAttribute("data-stage")); else render(); return; }
+    if (col.getAttribute("data-board")) { render(); return; }
     setContactStage(parts[0], parts[1], col.getAttribute("data-stage"));
   });
 

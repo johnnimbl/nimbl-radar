@@ -7,12 +7,22 @@
   const first = (n) => String(n || "").trim().split(/\s+/)[0] || "them";
   const box = (title, right, body) => '<section class="box"><div class="box-h"><h2>' + title + "</h2>" + (right || "") + "</div>" + body + "</section>";
 
+  // The jobs they're on. Moving them here moves them in Radar too; the last two need a date or a reason, so those open Radar.
+  function jobs(t, ctx) {
+    if (!t.jobStages) return t.applications.length ? '<ul class="plain-list">' + t.applications.map((a) => '<li><span class="lead"><strong>' + esc(a.company) + "</strong>" + (a.role ? ", " + esc(a.role) : "") + "</span><span>" + esc(a.stage) + "</span></li>").join("") + "</ul>" : "";
+    if (!t.applications.length) return '<p class="note">Not on any job yet.</p>';
+    return '<ul class="on-jobs">' + t.applications.map((a) => {
+      const end = a.stage === "Placed" || a.stage === "Not going ahead";
+      return '<li><div><strong>' + esc(a.role || "Job") + '</strong><span><a class="quiet" href="' + esc(ctx.radarUrl + "/#crm/" + encodeURIComponent(a.leadId)) + '" target="_blank" rel="noopener">' + esc(a.company) + "</a>" + (a.since ? " · since " + esc(day(a.since)) : "") + "</span></div>" +
+        (end ? '<span class="chip' + (a.stage === "Placed" ? " good" : "") + '">' + esc(a.stage) + "</span>" : '<select id="rp-j-' + esc(a.id) + '" data-jobstage="' + esc(a.id) + '" aria-label="Where they are with ' + esc(a.company) + '">' + t.jobStages.filter((s) => s !== "Placed" && s !== "Not going ahead").map((s) => "<option" + (s === a.stage ? " selected" : "") + ">" + esc(s) + "</option>").join("") + '<option value="end">Placed or not going ahead…</option></select>') + "</li>";
+    }).join("") + "</ul>";
+  }
+
   function journey(t, ctx) {
     const at = t.stages.indexOf(t.stage), parked = at === -1;
-    const bar = '<div class="steps" role="img" aria-label="' + esc(parked ? "Parked" : "Step " + (at + 1) + " of " + t.stages.length + ": " + t.stage) + '">' +
+    const bar = '<div class="steps" role="img" aria-label="' + esc(parked ? t.stage : "Step " + (at + 1) + " of " + t.stages.length + ": " + t.stage) + '">' +
       t.stages.map((s, i) => "<i" + (i <= at ? ' class="on"' : "") + "></i>").join("") + "</div>";
     const items = [];
-    t.applications.forEach((a) => items.push(["<strong>" + esc(a.company) + "</strong>" + (a.role ? ", " + esc(a.role) : ""), a.stage]));
     t.calls.forEach((c) => {
       const what = { prep: "Call being prepared", booked: "Call booked" + (c.date ? " for " + day(c.date) + (c.time ? ", " + esc(c.time) : "") : ""), done: "Call done, waiting for review", reviewed: "Call reviewed" + (c.recommendation ? ": " + esc(c.recommendation) : "") }[c.status] || "Call";
       items.push(['<a href="' + esc(ctx.radarUrl + "/#talent/screen/" + encodeURIComponent(c.id)) + '" target="_blank" rel="noopener">' + what + "</a>", [c.role, c.interviewer].filter(Boolean).join(" · ")]);
@@ -21,7 +31,7 @@
     items.push(["Last contact", t.lastContacted ? day(t.lastContacted) : "None logged"]);
     items.push(["Added to Talent", day(t.addedOn) + (t.addedBy ? " by " + nice(t.addedBy) : "")]);
     return box("Journey", '<a class="box-link" href="' + esc(ctx.radarUrl + "/#talent/" + encodeURIComponent(t.id)) + '" target="_blank" rel="noopener">Open in Radar</a>',
-      '<div class="step-t"><strong>' + esc(t.stage) + "</strong><span>" + (parked ? "Not being put forward" : at + 1 < t.stages.length ? "Next: " + esc(t.stages[at + 1]) : "") + "</span></div>" + bar +
+      '<div class="step-t"><strong>' + esc(t.stage) + "</strong><span>" + (parked ? "Not being put forward" : at + 1 < t.stages.length ? "Next: " + esc(t.stages[at + 1]) : "") + "</span></div>" + bar + jobs(t, ctx) +
       '<ul class="plain-list">' + items.map((x) => "<li><span class=\"lead\">" + x[0] + "</span><span>" + (x[1] ? esc(x[1]) : "") + "</span></li>").join("") + "</ul>" +
       '<div class="row"><a class="btn" href="' + esc(ctx.radarUrl + "/#talent/calendar/" + encodeURIComponent(t.id)) + '" target="_blank" rel="noopener">Book a call</a></div>');
   }
@@ -115,6 +125,7 @@
     let h = "";
     if (r.loading) h = '<p class="note">Looking through the open jobs in Radar…</p>';
     else if (r.error) h = '<p class="note">' + esc(r.error) + '</p><div class="row"><button type="button" class="btn" data-act="roles-retry">Try again</button></div>';
+    else if (r.placed) return "";
     else if (!r.items.length) h = '<p class="note">' + (r.known ? "None of the " + r.checked + " open jobs in Radar looks like a fit right now." : "There isn't enough on this profile to compare with your open jobs.") + "</p>";
     else {
       const shown = ctx.allRoles ? r.items : r.items.slice(0, 3);
@@ -123,7 +134,7 @@
         return '<li><div class="job-h"><span class="kind ' + f[1] + '">' + f[0] + '</span><div class="job-t">' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.title) + "</a>" : "<strong>" + esc(x.title) + "</strong>") +
           '<span><a class="quiet" href="' + esc(ctx.radarUrl + "/#lead/" + encodeURIComponent(x.leadId)) + '" target="_blank" rel="noopener">' + esc(x.company) + "</a>" + (x.posted ? " · posted " + esc(day(x.posted)) : "") + "</span></div></div>" +
           (x.why || x.good.length ? '<p class="job-n"><b>Fits:</b> ' + esc(x.why || x.good.join(", ")) + "</p>" : "") + (check ? '<p class="job-n"><b>Check:</b> ' + esc(check) + "</p>" : "") +
-          (ctx.canMark ? '<div class="row">' + (x.saved ? '<span class="note">✓ Saved as a match</span>' : '<button type="button" class="btn" data-act="role-keep" data-i="' + i + '">Save as a match</button>') + '<button type="button" class="link" data-act="role-drop" data-i="' + i + '">Not a match</button></div>' : "") + "</li>";
+          (ctx.canMark ? '<div class="row">' + '<button type="button" class="btn" data-act="role-assign" data-i="' + i + '">Assign to this job</button>' + (x.saved ? '<span class="note">✓ Saved for later</span>' : '<button type="button" class="link" data-act="role-keep" data-i="' + i + '">Save for later</button>') + '<button type="button" class="link" data-act="role-drop" data-i="' + i + '">Not a match</button></div>' : "") + "</li>";
       }).join("") + "</ul>";
       if (r.items.length > shown.length) h += '<button type="button" class="link" data-act="roles-all">Show ' + (r.items.length - shown.length) + " more</button>";
     }

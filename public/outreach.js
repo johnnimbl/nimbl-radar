@@ -75,7 +75,7 @@
 
   // Cleared = John has said this person may be put forward. Nobody else is ever pitched.
   function isCleared(t) {
-    return !!(t && t.okToShare === true && ["Placed", "Not available"].indexOf(t.status) === -1 && ["Placed", "Parked"].indexOf(t.stage) === -1);
+    return !!(t && t.okToShare === true && ["Placed", "Not available"].indexOf(t.status) === -1 && ["Placed", "Not available"].indexOf(t.stage) === -1);
   }
 
   // How well one person fits one open role, 0-100, with the reasons in plain words.

@@ -7,7 +7,12 @@ const tagging = require("./tags");
 
 const STATUSES = ["Available", "Interviewing", "Placed", "Not available"];
 // Where a person sits with Nimbl. Hotlist = vetted, ready and kept warm for the next good role.
-const STAGES = ["Sourced", "Vetted", "Hotlist", "Put forward", "Interviewing", "Placed", "Parked"];
+// In process and Placed come from their jobs (server/hiring.js); the rest are John's to set.
+const STAGES = ["New", "Vetted", "Hotlist", "In process", "Placed", "Not available"];
+// The database, and the scheduled tasks that read it, keep the older names for two of them.
+const STORED = { "New": "Sourced", "Not available": "Parked" };
+const stageName = (s) => (s === "Sourced" ? "New" : s === "Parked" ? "Not available" : STAGES.includes(s) ? s : "New");
+const JS = require("../public/jobstages");
 const MATCH_STATUSES = ["suggested", "added", "dismissed"];
 const ACTIVITY_TYPES = ["Call", "LinkedIn message", "Email", "WhatsApp", "Note", "Put forward", "Client feedback"];
 const FILE_KINDS = ["CV", "LinkedIn PDF", "Call notes", "Other"];
@@ -65,7 +70,11 @@ function matchJson(m) {
   return {
     id: m.id, leadId: m.lead_id, company: m.company || "", leadStatus: m.lead_status || "", inCrm: !!m.in_crm,
     jobTitle: m.job_title, jobUrl: m.job_url, score: m.score, reasons: m.reasons, gaps: m.gaps,
-    source: m.source, status: m.status, candidateId: m.candidate_id || "", createdAt: m.created_at.toISOString().slice(0, 10),
+    source: m.source, status: m.status, createdAt: m.created_at.toISOString().slice(0, 10),
+    stage: m.stage || "", stageAt: m.stage_at ? m.stage_at.toISOString() : "", startDate: dateStr(m.start_date), endDate: dateStr(m.end_date), reason: m.reason || "",
+    // The furthest they got, so a profile that was sent still counts after a no.
+    reached: (m.log || []).map((x) => x.to).concat(m.stage || "").filter((s) => s !== JS.OUT).sort((a, b) => JS.idx(b) - JS.idx(a))[0] || "",
+    log: m.log || [],
   };
 }
 
@@ -78,7 +87,7 @@ function toJson(r, matches, acts, fl, calls, edit) {
     yearsExperience: r.years_experience == null ? null : Number(r.years_experience),
     skills: r.skills || [], certifications: r.certifications || [], english: r.english, rate: r.rate,
     availability: r.availability, vetted: !!r.vetted, okToShare: !!r.ok_to_share, status: r.status,
-    stage: STAGES.includes(r.stage) ? r.stage : "Sourced", lastContacted: dateStr(r.last_contacted), nextCheckIn: dateStr(r.next_check_in),
+    stage: stageName(r.stage), baseStage: stageName(r.base_stage), lastContacted: dateStr(r.last_contacted), nextCheckIn: dateStr(r.next_check_in),
     informedOn: dateStr(r.informed_on), informedHow: r.informed_how || "", keepUntil: dateStr(r.keep_until),
     screening: cleanScreening(r.screening), hasSourceText: !!(r.source_text && r.source_text.length), activities: (acts || []).map(activityJson), files: (fl || []).map(fileJson),
     summary: r.summary, profile: cleanProfile(r.profile), notes: r.notes, source: r.source, addedBy: r.added_by || "",
@@ -87,7 +96,9 @@ function toJson(r, matches, acts, fl, calls, edit) {
   };
 }
 
-const MATCH_SQL = `select m.*, l.company, l.status lead_status, l.in_crm from talent_matches m join leads l on l.id = m.lead_id`;
+const MATCH_SQL = `select m.*, l.company, l.status lead_status, l.in_crm,
+  (select coalesce(json_agg(json_build_object('at', g.at, 'by', g.author, 'from', g.from_stage, 'to', g.to_stage, 'auto', g.auto, 'text', g.text) order by g.at desc, g.id desc), '[]'::json) from match_log g where g.match_id = m.id) log
+  from talent_matches m join leads l on l.id = m.lead_id`;
 const ACT_SQL = "select * from talent_activities";
 const FILE_SQL = "select id, talent_id, name, kind, size, uploaded_by, uploaded_at from talent_files";
 
@@ -124,10 +135,12 @@ async function updateTalent(pool, id, body) {
   if ("vetted" in body) add("vetted", body.vetted === true);
   if ("okToShare" in body) add("ok_to_share", body.okToShare === true);
   if ("status" in body && STATUSES.includes(body.status)) add("status", body.status);
-  if ("stage" in body && STAGES.includes(body.stage)) {
-    add("stage", body.stage);
-    // Vetted and beyond means John has screened them (Parked keeps whatever it was).
-    if (body.stage !== "Sourced" && body.stage !== "Parked" && !("vetted" in body)) add("vetted", true);
+  const stage = STORED[body.stage] || body.stage;
+  if (["Sourced", "Vetted", "Hotlist", "Parked"].includes(stage)) {
+    // Both: with a job under way, stage stays what the job says and this is what they go back to after.
+    add("base_stage", stage); add("stage", stage);
+    // Vetted and beyond means John has screened them (Not available keeps whatever it was).
+    if (stage !== "Sourced" && stage !== "Parked" && !("vetted" in body)) add("vetted", true);
   }
   if ("nextCheckIn" in body) add("next_check_in", isoDate(body.nextCheckIn));
   if ("lastContacted" in body) add("last_contacted", isoDate(body.lastContacted));
@@ -160,7 +173,7 @@ async function eraseTalent(pool, id) {
       await c.query("ROLLBACK");
       return { status: 409, error: "This person has been placed, so contract and payment records may need to be kept by law. Check that first, then change their stage to delete them." };
     }
-    const leadIds = [...new Set(rows.map((r) => r.lead_id))];
+    const leadIds = [...new Set(rows.map((r) => r.lead_id).concat((await c.query("select lead_id from talent_matches where talent_id = $1", [id])).rows.map((r) => r.lead_id)))];
     await c.query("delete from agent_drafts where kind = 'talent' and meta->>'talentId' = $1", [id]);
     await c.query("delete from candidates where id = any($1)", [rows.map((r) => r.id)]);
     for (const name of new Set(rows.map((r) => r.name).concat(t.name))) {
@@ -181,6 +194,11 @@ async function eraseTalent(pool, id) {
 // how: "suggested" | "added" | "dismissed"; candidateId is the pipeline row made when added.
 async function setMatch(pool, id, how, candidateId) {
   if (!MATCH_STATUSES.includes(how)) throw Object.assign(new Error("Unknown match status."), { status: 400 });
+  const cur = (await pool.query("select talent_id, status from talent_matches where id = $1", [String(id)])).rows[0];
+  if (!cur) return null;
+  if (how === "added") return require("./hiring").assign(pool, cur.talent_id, { matchId: id });
+  // A stale page must not quietly take someone off a job they're on.
+  if (cur.status === "added") throw Object.assign(new Error("They're already on that job. Refresh the page."), { status: 409 });
   const r = await pool.query(
     "update talent_matches set status = $2, candidate_id = case when $3 <> '' then $3 else candidate_id end, updated_at = now() where id = $1 returning talent_id",
     [String(id), how, str(candidateId, 80)]);
@@ -207,6 +225,9 @@ async function addActivity(pool, id, body) {
   if (type !== "Note" && type !== "Client feedback") {
     await pool.query("update talent set last_contacted = greatest(coalesce(last_contacted, $2::date), $2::date), updated_at = now() where id = $1", [String(id), date]);
   }
+  const about = { leadId: str(body.leadId, 80), date };
+  if (type === "Put forward") await require("./hiring").advance(pool, id, "Sent to client", about);
+  else if (direction === "Outbound" && type !== "Note" && type !== "Client feedback") await require("./hiring").advance(pool, id, "Contacted", about);
   if ("nextCheckIn" in body) await pool.query("update talent set next_check_in = $2, updated_at = now() where id = $1", [String(id), isoDate(body.nextCheckIn)]);
   return getTalent(pool, id);
 }
@@ -288,5 +309,5 @@ async function deleteTalentFile(pool, fileId) {
 
 module.exports = {
   listTalent, getTalent, updateTalent, setMatch, cleanProfile, addActivity, deleteActivity, pinActivity, createTalent, findByLinkedin, linkedinSlug,
-  saveTalentFile, getTalentFile, deleteTalentFile, eraseTalent, INFORMED_HOW, STATUSES, STAGES, ACTIVITY_TYPES, FILE_KINDS,
+  saveTalentFile, getTalentFile, deleteTalentFile, eraseTalent, INFORMED_HOW, STATUSES, STAGES, stageName, ACTIVITY_TYPES, FILE_KINDS,
 };

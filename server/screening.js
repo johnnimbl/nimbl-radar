@@ -3,6 +3,7 @@
 // writes suggested answers into `suggestions`; nothing counts until a person applies it here.
 // The table is in server/audit_schema.sql with the other Talent tables.
 const crypto = require("crypto");
+const hiring = require("./hiring");
 
 const STATUSES = ["prep", "booked", "done", "reviewed"];
 const OUTCOME = {
@@ -130,6 +131,7 @@ async function create(pool, body, email) {
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
     [id, String(body.talentId), jd ? jd.lead_id : "", jd ? jd.id : "", title, str(body.interviewer, 80).trim(), date, str(body.callTime, 20),
       date ? "booked" : "prep", JSON.stringify(cleanBrief(base.brief)), JSON.stringify(cleanQuestions(base.questions)), str(email, 200)]);
+  if (date) await hiring.advance(pool, body.talentId, "Screening call", { leadId: jd ? jd.lead_id : "", title });
   return get(pool, id);
 }
 
@@ -168,7 +170,9 @@ async function update(pool, id, body) {
   });
   if (answers.length) sets.push("answers = " + expr);
   if (sets.length) await pool.query(`update screenings set ${sets.join(", ")}, updated_at = now() where id = $1`, vals);
-  return get(pool, id);
+  const now = await get(pool, id);
+  if (now.callDate && now.callDate !== (cur.call_date ? dateStr(cur.call_date) : "")) await hiring.advance(pool, now.talentId, "Screening call", { leadId: now.leadId, title: now.roleTitle });
+  return now;
 }
 
 // Copies the chosen suggestions into the sheet and drops all the rest that were offered with them.
@@ -202,6 +206,7 @@ async function review(pool, id, email) {
   const lines = ["Screening call: " + s.roleTitle, "Recommendation: " + s.outcome.recommendation];
   [["summary", "Summary"], ["english", "English"], ["usHours", "US hours"], ["notice", "Notice period"], ["salary", "Salary expectation"], ["gaps", "Gaps"], ["samples", "Samples asked for"], ["nextStep", "Next step"]].forEach(([k, label]) => { if (s.outcome[k]) lines.push(label + ": " + s.outcome[k]); });
   await pool.query("insert into talent_activities (talent_id, type, direction, summary, activity_date, lead_id) values ($1,'Call','Outbound',$2,$3,$4)", [s.talentId, lines.join("\n"), date, s.leadId]);
+  if (s.outcome.recommendation === "Put forward") await hiring.advance(pool, s.talentId, "Approved", { leadId: s.leadId, title: s.roleTitle });
   return get(pool, id);
 }
 async function reopen(pool, id) {

@@ -6,11 +6,12 @@ window.RadarHome = function (ctx) {
   var STALE_DAYS = 14;   // follow-ups later than this are counted on one line, not listed
   var MAX_TODO = 8;
 
-  // Five areas. Each holds the pages people already know, so every old link keeps working.
+  // Six areas. Each holds the pages people already know, so every old link keeps working.
   var AREAS = [
     { id: "home", label: "Home", views: ["home"] },
     { id: "clients", label: "Clients", views: ["crm", "pipeline", "leads", "targets"] },
     { id: "talent", label: "Talent", views: ["talent"] },
+    { id: "hiring", label: "Hiring", views: ["hiring"] },
     { id: "calls", label: "Calls", views: [] },
     { id: "toolkit", label: "Toolkit", views: ["results", "posts"] }
   ];
@@ -53,7 +54,7 @@ window.RadarHome = function (ctx) {
   /* ---------------- main menu ---------------- */
   function renderNav(view) {
     var area = areaOf(view), c = ctx.counts();
-    var badge = { clients: count(c.overdue, plural(c.overdue, "overdue follow-up", "overdue follow-ups")), talent: count(c.talent, plural(c.talent, "candidate to check in with", "candidates to check in with")),
+    var badge = { clients: count(c.overdue, plural(c.overdue, "overdue follow-up", "overdue follow-ups")), talent: count(c.talent, plural(c.talent, "candidate to check in with", "candidates to check in with")), hiring: count(c.hiring, plural(c.hiring, "person has", "people have") + " waited too long"),
       toolkit: count(c.replies + c.posts, "Replies to confirm and posts to publish") };
     var html = '<nav class="viewtabs" aria-label="Main menu">' + AREAS.map(function (a) {
       var act = a.id === "calls" ? 'data-cal="open"' : 'data-action="set-view" data-view="' + a.views[0] + '"';
@@ -102,6 +103,10 @@ window.RadarHome = function (ctx) {
       out.push({ s: (m.kind === "reply" ? 250 : 0) + m.score, h: row(m.kind === "reply" ? "Reply" : "Client", m.badge, esc(m.action), esc(m.lead.company),
         log + btn("Open", 'data-action="goto-lead" data-id="' + esc(m.lead.id) + '"')) });
     });
+    ctx.hiring().waiting().forEach(function (x) {
+      out.push({ s: 180, h: row("Hiring", '<span class="hi-late">' + esc(ctx.hiring().standing(x).text) + '</span>', esc(x.t.name || "(no name)") + ' at ' + esc(x.m.company), esc(x.m.stage),
+        btn("Open", 'data-action="set-view" data-view="hiring"')) });
+    });
     ctx.checkIns().forEach(function (x) {
       out.push({ s: 95 - x.c.sort, h: row("Talent", "", "Check in with " + esc(x.t.name || "(no name)"), esc(x.c.label) + " · " + esc(x.t.stage),
         ro ? "" : btn("Log contact", 'data-action="talent-log" data-tid="' + esc(x.t.id) + '"')) });
@@ -120,11 +125,11 @@ window.RadarHome = function (ctx) {
     var c = ctx.counts(), t = todo(), u = ctx.user(), people = ctx.talent(), hour = new Date().getHours();
     var fn = u && u.name ? String(u.name).trim().split(/\s+/)[0] : "", first = fn ? ", " + esc(fn.charAt(0).toUpperCase() + fn.slice(1)) : "";
     var stage = function (list) { return people.filter(function (p) { return list.indexOf(p.stage) !== -1; }).length; };
-    var untouched = people.filter(function (p) { return p.stage === "Sourced" && !p.lastContacted; }).length;
+    var untouched = people.filter(function (p) { return p.stage === "New" && !p.lastContacted; }).length;
     var shown = t.list.slice(0, MAX_TODO);
     var extra = [];
     if (t.list.length > shown.length) extra.push('<li>' + (t.list.length - shown.length) + ' more after these. ' + link("See client follow-ups", 'data-action="set-view" data-view="pipeline"') + '</li>');
-    if (untouched) extra.push('<li>' + plural(untouched, "sourced candidate has", "sourced candidates have") + ' no contact logged. ' + link("Open the board", 'data-action="talent-page" data-page="board"') + '</li>');
+    if (untouched) extra.push('<li>' + plural(untouched, "new candidate has", "new candidates have") + ' no contact logged. ' + link("Open the board", 'data-action="talent-page" data-page="board"') + '</li>');
     if (t.stale) extra.push('<li>' + plural(t.stale, "client follow-up is", "client follow-ups are") + ' more than two weeks late. ' + link("Go through them", 'data-action="set-view" data-view="pipeline"') + '</li>');
 
     var calls = ctx.screenings().items().filter(function (s) { return s.status === "prep" || (s.status === "booked" && (!s.callDate || s.callDate > ctx.today())); })
@@ -142,8 +147,8 @@ window.RadarHome = function (ctx) {
           tile(c.newRoles, "New leads", 'data-action="set-view" data-view="leads"', true) + tile(c.outreach, "In outreach", 'data-action="set-view" data-view="pipeline"') +
           tile(c.talking, "Talking to us", 'data-action="set-view" data-view="pipeline"') + tile(c.won, "Clients won", 'data-action="set-view" data-view="crm"') + '</div>') +
         panel("Talent", link("Open board", 'data-action="talent-page" data-page="board"'), '<div class="glances">' +
-          tile(stage(["Sourced"]), "Sourced", 'data-action="talent-page" data-page="board"') + tile(stage(["Vetted", "Hotlist"]), "Vetted", 'data-action="talent-page" data-page="board"') +
-          tile(stage(["Put forward", "Interviewing"]), "With a client", 'data-action="talent-page" data-page="board"') + tile(stage(["Placed"]), "Placed", 'data-action="talent-page" data-page="board"') + '</div>' +
+          tile(stage(["New"]), "New", 'data-action="talent-page" data-page="board"') + tile(stage(["Vetted", "Hotlist"]), "Vetted", 'data-action="talent-page" data-page="board"') +
+          tile(stage(["In process"]), "In process", 'data-action="set-view" data-view="hiring"') + tile(stage(["Placed"]), "Placed", 'data-action="set-view" data-view="hiring"') + '</div>' +
           (recent.length ? '<h3>Latest added</h3><ul class="home-list">' + recent.map(function (p) {
             return '<li>' + link(esc(p.name || "(no name)"), 'data-action="talent-open" data-tid="' + esc(p.id) + '"') + '<span>' + esc([p.seniority, p.location].filter(Boolean).join(" · ")) + '</span></li>'; }).join("") + '</ul>' : "")) +
         panel("Calls coming up", link("All calls", 'data-sc="list"'), calls.length ? '<ul class="home-list">' + calls.slice(0, 4).map(function (s) {

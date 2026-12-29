@@ -160,6 +160,7 @@ app.delete("/api/extension-keys/:id", ensureAuthenticated, async (req, res) => {
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to revoke the key." }); }
 });
 const extCandidate = require("./extcandidate");
+const hiring = require("./hiring");
 const nimblcv = require("./nimblcv");
 const decodeName = (n) => { try { return decodeURIComponent(String(n || "")); } catch (e) { return String(n || ""); } };
 const extApi = express.Router();
@@ -199,6 +200,8 @@ extApi.get("/talent/:id/nimbl.pdf", async (req, res) => {
     res.end(out.pdf);
   } catch (err) { console.error(err); res.status(500).json({ error: "Radar couldn't build that PDF." }); }
 });
+extApi.post("/talent/:id/jobs", wrap(async (req) => { const b = req.body || {}; await hiring.assign(as(req), req.params.id, b.matchId ? { matchId: b.matchId } : { leadId: b.leadId, url: b.url, jobTitle: b.jobTitle, score: b.score, reasons: b.reasons, gaps: b.gaps }); return extCandidate.journey(pool, req.params.id); }));
+extApi.put("/jobs/:id", wrap(async (req) => extCandidate.journey(pool, (await hiring.change(as(req), req.params.id, { stage: (req.body || {}).stage })).id)));
 extApi.post("/talent/:id/roles", wrap((req) => extCandidate.markRole(as(req), req.params.id, req.body)));
 extApi.post("/role-suggestions", wrap((req) => extCandidate.suggestRoles(pool, req.body)));
 extApi.get("/me", wrap((req) => ext.me(pool, req.extUser, req.extKeyId, isOwner(req))));
@@ -610,6 +613,11 @@ app.post("/api/talent-matches/:id/:how(suggested|added|dismissed)", ensureAuthen
     res.json(t);
   } catch (err) { console.error(err); res.status(err.status || 500).json({ error: err.status ? err.message : "Failed to update the match." }); }
 });
+// People on jobs (server/hiring.js). Each answers with the person as they now stand.
+app.post("/api/talent/:id/jobs", ensureAuthenticated, tagged((req, db) => hiring.assign(db, req.params.id, req.body)));
+app.put("/api/jobs/:id", ensureAuthenticated, tagged((req, db) => hiring.change(db, req.params.id, req.body)));
+app.post("/api/jobs/:id/notes", ensureAuthenticated, tagged((req, db) => hiring.note(db, req.params.id, req.body)));
+app.delete("/api/jobs/:id", ensureAuthenticated, tagged((req, db) => hiring.unassign(db, req.params.id)));
 app.post("/api/talent/:id/activities", ensureAuthenticated, async (req, res) => {
   try {
     const t = await talent.addActivity(actorPool(pool, emailOf(req)), req.params.id, req.body || {});

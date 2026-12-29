@@ -353,3 +353,78 @@ alter table talent add column if not exists informed_on date;
 alter table talent add column if not exists informed_how text not null default '';
 alter table talent add column if not exists keep_until date;
 alter table talent alter column keep_until set default ((current_date + interval '12 months')::date);
+
+-- One record per person per job (server/hiring.js). talent_matches with status 'added' is that record: its
+-- stage is where they are with that job, and the company page, the profile, Hiring and the extension all read it.
+-- The older `candidates` table is only kept for history; nothing writes to it any more.
+alter table talent_matches add column if not exists stage text not null default '';
+alter table talent_matches add column if not exists stage_at timestamptz;
+alter table talent_matches add column if not exists start_date date;
+alter table talent_matches add column if not exists end_date date;
+alter table talent_matches add column if not exists reason text not null default '';
+create table if not exists match_log (
+  id bigserial primary key,
+  match_id text not null references talent_matches(id) on delete cascade,
+  at timestamptz not null default now(),
+  author text not null default '',
+  from_stage text not null default '',
+  to_stage text not null default '',
+  auto boolean not null default false,
+  text text not null default ''
+);
+create index if not exists match_log_match_idx on match_log(match_id, at desc);
+alter table match_log enable row level security;
+alter table match_log alter column author set default radar_actor();
+
+-- Whoever writes a match (the app, the morning scan, Claude), its stage always agrees with its status.
+create or replace function match_stage() returns trigger language plpgsql set search_path = public as $$
+begin
+  if new.status <> 'added' then new.stage := '';
+  elsif new.stage = '' then new.stage := 'Shortlisted'; end if;
+  if tg_op = 'INSERT' then new.stage_at := coalesce(new.stage_at, now());
+  elsif new.stage is distinct from old.stage and new.stage_at is not distinct from old.stage_at then new.stage_at := now(); end if;
+  return new;
+end $$;
+
+-- People already in a company's pipeline move over once, with their stage and their own notes.
+update talent_matches m set stage_at = m.updated_at, stage = case c.stage when 'Identified' then 'Shortlisted' when 'Call booked' then 'Screening call'
+    when 'Screen Approved' then 'Approved' when 'Presented' then 'Sent to client' when 'Interviewing' then 'Client interview' when 'Pre-Approved' then 'Offer'
+    when 'Placed' then 'Placed' when 'Not Placed' then 'Not going ahead' else 'Shortlisted' end,
+    start_date = case when c.contractor->>'startDate' ~ '^\d{4}-\d{2}-\d{2}$' then (c.contractor->>'startDate')::date end,
+    end_date = case when c.contractor->>'endDate' ~ '^\d{4}-\d{2}-\d{2}$' then (c.contractor->>'endDate')::date end
+  from candidates c where c.id = m.candidate_id and m.status = 'added' and m.stage = '';
+insert into match_log (match_id, at, author, text)
+  select m.id, coalesce(n.note_date::timestamptz, now()), '', n.text from talent_matches m join candidate_notes n on n.candidate_id = m.candidate_id
+   where m.status = 'added' and n.text <> '' and n.text not like 'From Talent (match %' and not exists (select 1 from match_log x where x.match_id = m.id);
+update talent_matches set stage = 'Shortlisted', stage_at = updated_at where status = 'added' and stage = '';
+drop trigger if exists match_stage on talent_matches;
+create trigger match_stage before insert or update on talent_matches for each row execute function match_stage();
+
+-- Where a person stands: what John chose (base_stage), unless a job says more. Stored names stay Sourced and
+-- Parked; the app shows them as New and Not available (server/talent.js).
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'talent' and column_name = 'base_stage') then
+    alter table talent add column base_stage text not null default 'Sourced';
+    update talent set base_stage = case when stage in ('Sourced','Vetted','Hotlist','Parked') then stage else 'Vetted' end;
+  end if;
+end $$;
+create or replace function talent_stage() returns trigger language plpgsql set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then new.base_stage := case when new.stage in ('Sourced','Vetted','Hotlist','Parked') then new.stage else 'Vetted' end;
+  elsif new.stage is distinct from old.stage and new.stage in ('Sourced','Vetted','Hotlist','Parked') then new.base_stage := new.stage; end if;
+  new.stage := case when exists (select 1 from talent_matches where talent_id = new.id and status = 'added' and stage = 'Placed') then 'Placed'
+    when exists (select 1 from talent_matches where talent_id = new.id and status = 'added' and stage not in ('', 'Shortlisted', 'Placed', 'Not going ahead')) then 'In process'
+    else new.base_stage end;
+  return new;
+end $$;
+drop trigger if exists talent_stage on talent;
+create trigger talent_stage before insert or update on talent for each row execute function talent_stage();
+create or replace function match_person() returns trigger language plpgsql set search_path = public as $$
+begin
+  if tg_op <> 'INSERT' then update talent set base_stage = base_stage where id = old.talent_id; end if;
+  if tg_op <> 'DELETE' then update talent set base_stage = base_stage where id = new.talent_id; end if;
+  return null;
+end $$;
+drop trigger if exists match_person on talent_matches;
+create trigger match_person after insert or update or delete on talent_matches for each row execute function match_person();
+update talent set base_stage = base_stage where stage not in ('Sourced','Vetted','Hotlist','Parked','In process','Placed');

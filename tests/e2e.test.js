@@ -103,7 +103,7 @@ test("notes, won-by, stickies, candidates and the extension API", { skip: !DB &&
     assert.deepStrictEqual(f.certifications, ["Salesforce Certified Administrator"]);
     const made = await call("POST", "/api/talent", Object.assign({}, f, { sourceText: read.data.text }));
     assert.strictEqual(made.status, 200, JSON.stringify(made.data));
-    assert.strictEqual(made.data.stage, "Sourced");
+    assert.strictEqual(made.data.stage, "New");
     assert.strictEqual(made.data.hasSourceText, true);
     talentId = made.data.id;
     const again = await call("POST", "/api/talent", f);
@@ -123,19 +123,20 @@ test("notes, won-by, stickies, candidates and the extension API", { skip: !DB &&
     const li = "https://www.linkedin.com/in/sam-ext/";
     const made = await call("POST", "/api/ext/talent", { name: "Sam Ext", headline: "Trainer", location: "Lima, Peru", linkedin: li, profileText: "Sam Ext\nTrainer" }, auth);
     assert.strictEqual(made.status, 200, JSON.stringify(made.data));
-    assert.strictEqual(made.data.stage, "Sourced");
+    assert.strictEqual(made.data.stage, "New");
     const look = await call("GET", "/api/ext/lookup?linkedin=" + encodeURIComponent(li) + "&name=Sam%20Ext", null, auth);
     assert.strictEqual(look.data.talent.id, made.data.id);
     assert.strictEqual((await call("POST", "/api/ext/talent", { name: "Sam Ext", linkedin: li }, auth)).status, 409);
   });
   await t.test("an older tab can't bring back a deleted candidate", async () => {
     const made = (await call("POST", "/api/talent", { name: "Gone " + id })).data;
-    await save((l) => { l.candidates.push({ id: id + "-gone", name: "Gone " + id, stage: "Identified", notes: [], documents: [] }); });
+    await save((l) => { l.candidates = [{ id: id + "-gone", name: "Gone " + id, stage: "Identified", notes: [], documents: [] }]; }); // as a page from before Hiring would
     await pool.query("insert into talent_matches (id, talent_id, lead_id, status, candidate_id) values ($1,$2,$3,'added',$4)", [id + "-gm", made.id, id, id + "-gone"]);
     const old = await state();
     assert.strictEqual((await call("DELETE", "/api/talent/" + made.id)).status, 200);
     old.leads.find((l) => l.id === id).priority = "Low";
     await call("PUT", "/api/state", old);
-    assert.ok(!(await lead()).candidates.some((c) => c.id === id + "-gone"));
+    assert.strictEqual((await pool.query("select 1 from candidates where id = $1", [id + "-gone"])).rowCount, 0);
+    assert.strictEqual((await pool.query("select 1 from talent_matches where id = $1", [id + "-gm"])).rowCount, 0);
   });
 });
