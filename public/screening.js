@@ -14,7 +14,7 @@ window.RadarScreening = function (ctx) {
     english: ["Basic", "Conversational", "Professional", "Fluent / C1+"],
     usHours: ["Yes, full overlap", "Partial overlap", "No"]
   };
-  var OUT_LABELS = { presence: "How they came across", recommendation: "Recommendation", english: "English", usHours: "US hours", notice: "Notice period", salary: "Salary expectation",
+  var OUT_LABELS = { presence: "How they came across", recommendation: "Recommendation", english: "English", usHours: "US hours", notice: "Notice period", salary: "Rate",
     travel: "Travel and visa", gaps: "Gaps", samples: "Samples asked for", nextStep: "Next step", summary: "Call summary" };
   var data = null, loading = false, loadedAt = 0;     // { items, roles }
   var sheets = {};                      // id -> full sheet
@@ -254,11 +254,12 @@ window.RadarScreening = function (ctx) {
   function renderAfter(s) {
     var o = s.outcome, more = o.gaps || o.samples || o.nextStep;
     return renderSuggestions(s) +
-      '<div class="ck-card"><h3>How did they come across?</h3>' + seg("outcome.presence", same(OPTS.presence), o.presence) +
+      '<div class="ck-card"><div class="ck-two ck-money">' + text("Rate they\'re asking for", "outcome.salary", o.salary, "e.g. $45 an hour") + text("Notice period", "outcome.notice", o.notice, "e.g. 2 weeks") + '</div>' +
+        (s.about.rate && s.about.rate !== o.salary ? '<p class="ck-sub">Their profile says ' + esc(s.about.rate) + '.</p>' : "") + '<h3>How did they come across?</h3>' + seg("outcome.presence", same(OPTS.presence), o.presence) +
         '<h3>Their English</h3>' + seg("outcome.english", same(OPTS.english), o.english) +
         '<h3>Put them forward?</h3>' + seg("outcome.recommendation", [["Put forward", "Yes"], ["Put forward after checks", "Yes, after checks"], ["Second call", "Second call"], ["Not a fit", "No"]], o.recommendation) +
         area("Overall impression", "outcome.summary", o.summary, 4, "A line or two is enough") + '</div>' +
-      '<div class="ck-card"><h3>US hours</h3>' + seg("outcome.usHours", same(OPTS.usHours), o.usHours) + '<div class="ck-two">' + text("Notice period", "outcome.notice", o.notice, "e.g. 2 weeks") + text("Rate expectation", "outcome.salary", o.salary) + '</div>' +
+      '<div class="ck-card"><h3>US hours</h3>' + seg("outcome.usHours", same(OPTS.usHours), o.usHours) +
         '<details' + (more ? " open" : "") + '><summary>Gaps, samples and next step</summary>' + area("Gaps", "outcome.gaps", o.gaps, 2) + area("Samples asked for", "outcome.samples", o.samples, 2) + area("Next step", "outcome.nextStep", o.nextStep, 2) + '</details></div>' +
       '<details class="ck-card"' + (s.transcriptWanted || s.transcriptDeleted || (s.transcript && s.status !== "reviewed") ? " open" : "") + '><summary>Call transcript' + (s.transcript ? "" : " (optional)") + '</summary>' +
         (s.transcriptWanted ? '<p class="ck-sub">Radar adds it by itself after the call, once Google has it ready. <button type="button" class="btn-link" data-sc="pull">Check now</button></p>' : s.transcriptDeleted ? '<p class="ck-sub">The transcript was deleted from Radar.</p>' : "") +

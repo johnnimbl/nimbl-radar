@@ -98,7 +98,7 @@ function starter(jd) {
   };
 }
 
-const SELECT = `select s.*, t.name talent_name, t.headline talent_headline, t.location talent_location, t.linkedin talent_linkedin, t.summary talent_summary, l.company from screenings s
+const SELECT = `select s.*, t.name talent_name, t.headline talent_headline, t.location talent_location, t.linkedin talent_linkedin, t.summary talent_summary, t.rate talent_rate, l.company from screenings s
   join talent t on t.id = s.talent_id left join leads l on l.id = s.lead_id`;
 
 function toJson(r, full) {
@@ -115,7 +115,7 @@ function toJson(r, full) {
     reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at ? r.reviewed_at.toISOString() : "", updatedAt: r.updated_at.toISOString(),
   };
   if (full) Object.assign(out, { brief: cleanBrief(r.brief), questions, answers: obj(r.answers), prepNotes: r.prep_notes, transcript: r.transcript, suggestions,
-    about: { headline: r.talent_headline || "", location: r.talent_location || "", linkedin: r.talent_linkedin || "", summary: r.talent_summary || "" } });
+    about: { headline: r.talent_headline || "", location: r.talent_location || "", linkedin: r.talent_linkedin || "", summary: r.talent_summary || "", rate: r.talent_rate || "" } });
   return out;
 }
 
@@ -224,8 +224,10 @@ async function review(pool, id, email) {
   const facts = { callDate: date };
   ["english", "usHours", "notice"].forEach((k) => { if (s.outcome[k]) facts[k] = s.outcome[k]; });
   await pool.query("update talent set screening = screening || $2::jsonb, last_contacted = greatest(coalesce(last_contacted, $3::date), $3::date), updated_at = now() where id = $1", [s.talentId, JSON.stringify(facts), date]);
+  // Fills an empty rate on their profile. One that's already there is John's to change.
+  if (s.outcome.salary) await pool.query("update talent set rate = $2, updated_at = now() where id = $1 and coalesce(trim(rate), '') = ''", [s.talentId, s.outcome.salary]);
   const lines = ["Screening call: " + s.roleTitle, "Recommendation: " + s.outcome.recommendation];
-  [["summary", "Summary"], ["presence", "How they came across"], ["english", "English"], ["usHours", "US hours"], ["notice", "Notice period"], ["salary", "Salary expectation"], ["gaps", "Gaps"], ["samples", "Samples asked for"], ["nextStep", "Next step"]].forEach(([k, label]) => { if (s.outcome[k]) lines.push(label + ": " + s.outcome[k]); });
+  [["summary", "Summary"], ["presence", "How they came across"], ["english", "English"], ["usHours", "US hours"], ["notice", "Notice period"], ["salary", "Rate"], ["gaps", "Gaps"], ["samples", "Samples asked for"], ["nextStep", "Next step"]].forEach(([k, label]) => { if (s.outcome[k]) lines.push(label + ": " + s.outcome[k]); });
   await pool.query("insert into talent_activities (talent_id, type, direction, summary, activity_date, lead_id) values ($1,'Call','Outbound',$2,$3,$4)", [s.talentId, lines.join("\n"), date, s.leadId]);
   if (s.outcome.recommendation === "Put forward") await hiring.advance(pool, s.talentId, "Approved", { leadId: s.leadId, title: s.roleTitle });
   return get(pool, id);
