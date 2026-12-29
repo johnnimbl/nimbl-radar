@@ -45,6 +45,7 @@
   var VIEWS = ["home", "leads", "targets", "pipeline", "crm", "talent", "posts", "results", "playbook", "hiring"];
   var crmLeadId = null;               // the prospect whose full client card is open (CRM tab), if any
   var clientQuery = "";               // CRM list search box
+  var salesOpen = {};                 // won clients whose sales details are unfolded
   var inClientCard = false;           // true while the full-page client card is being built (contact cards drop their own timeline)
   var files = [];                     // metadata of uploaded files (the bytes stay on the server)
   var jds = [];                       // job descriptions (Nimbl letterhead PDFs)
@@ -808,6 +809,7 @@
     }).join("");
     var formOpen = view === "leads" && activityForm && activityForm.leadId === l.id && activityForm.cid === c.id;
     var detailsOpen = !inClientCard || !!ctOpen[c.id] || !c.name;
+    var client = inClientCard && l.status === "Won"; // someone we work with: the outreach parts fold into their details
     var acts = (c.activities || []).map(function (a, i) { return { a: a, i: i }; }).sort(function (x, y) {
       var dc = (y.a.date || "").localeCompare(x.a.date || "");
       return dc !== 0 ? dc : y.i - x.i;
@@ -821,9 +823,12 @@
     var fc = firstContact(l);
     var isFirst = fc && fc.id === c.id && (l.contacts || []).length > 0;
     var suggested = !c.isPrimary && isFirst && (l.contacts || []).length > 1;
-    var firstBadge = c.isPrimary ? '<span class="first-badge">★ First contact</span>' : (suggested ?
+    var firstBadge = client ? (c.isPrimary ? '<span class="first-badge">★ Main contact</span>' : '') : c.isPrimary ? '<span class="first-badge">★ First contact</span>' : (suggested ?
       '<span class="first-suggest-wrap"><span class="first-badge first-suggest" title="Best fit by job title">★ Suggested first</span>' +
       (readOnly ? "" : '<button type="button" class="first-confirm" data-action="toggle-primary" data-id="' + l.id + '" data-cid="' + c.id + '" title="Keep ' + escapeHtml(c.name || "this person") + ' as the first contact">Confirm</button>') + '</span>' : "");
+    var stageSelect = '<select class="mini ct-stage" data-action="set-contact-stage" data-id="' + l.id + '" data-cid="' + c.id + '" aria-label="Outreach stage"' + d + '>' +
+        CONTACT_STAGES.map(function (s) { return '<option value="' + s + '"' + (stage === s ? " selected" : "") + '>' + s + '</option>'; }).join("") +
+      '</select>';
     return '' +
       '<div class="contact-card' + (c.isPrimary ? ' is-primary' : '') + '" data-contact="' + escapeHtml(c.id) + '">' +
         '<div class="contact-head">' +
@@ -831,25 +836,23 @@
           '<div class="ct-name-wrap"><input class="ct-name-input" type="text" value="' + escapeHtml(c.name) + '" placeholder="Contact name" data-action="edit-contact" data-field="name" data-id="' + l.id + '" data-cid="' + c.id + '"' + d + '></div>' +
           firstBadge +
           (c.owner ? '<span class="owner-badge" title="' + escapeHtml(c.owner) + ' looks after this relationship">' + escapeHtml(c.owner) + '\'s contact</span>' : '') +
-          '<select class="mini ct-stage" data-action="set-contact-stage" data-id="' + l.id + '" data-cid="' + c.id + '" aria-label="Outreach stage"' + d + '>' +
-            CONTACT_STAGES.map(function (s) { return '<option value="' + s + '"' + (stage === s ? " selected" : "") + '>' + s + '</option>'; }).join("") +
-          '</select>' +
+          (client ? '' : stageSelect) +
           (readOnly ? "" : '<button class="btn btn-ghost btn-sm" type="button" data-action="remove-contact" data-id="' + l.id + '" data-cid="' + c.id + '" aria-label="Remove contact">✕</button>') +
         '</div>' +
         renderContactSticky(l, c) +
         renderAgentFoundNote(l, c) +
-        (c.name ? renderDeciderRow(l, c) : "") +
+        (c.name && !client ? renderDeciderRow(l, c) : "") +
         renderEmailFinder(l, c) +
         '<div class="ct-crm">' +
           (c.owner ? '<div class="owner-note">' + escapeHtml(c.owner) + ' looks after ' + escapeHtml((c.name || "this person").split(" ")[0]) +
-            ', so Radar doesn\'t suggest messages or follow-ups for them. Check with ' + escapeHtml(c.owner) + ' before reaching out.</div>' : renderSequenceBlock(l, c)) +
+            ', so Radar doesn\'t suggest messages or follow-ups for them. Check with ' + escapeHtml(c.owner) + ' before reaching out.</div>' : client ? '' : renderSequenceBlock(l, c)) +
           '<div class="ct-meta">' +
             '<span>Last contacted: <strong>' + (c.lastContacted ? fmtDate(c.lastContacted) : "never") + '</strong></span>' +
             (whoName(c.addedBy) ? '<span>Added by ' + escapeHtml(whoName(c.addedBy)) + '</span>' : '') +
             '<label>Next follow-up <input type="date" value="' + escapeHtml(c.nextFollowUp || "") + '" data-action="set-followup" data-id="' + l.id + '" data-cid="' + c.id + '"' + d + '></label>' +
             dueBadgeFor(c) +
             (linkedinOk ? '<a href="' + escapeHtml(c.linkedin) + '" target="_blank" rel="noopener">LinkedIn ↗</a>' : '') +
-            (readOnly || (l.contacts || []).length < 2 || suggested ? "" : '<button type="button" class="btn-link" data-action="toggle-primary" data-id="' + l.id + '" data-cid="' + c.id + '">' + (c.isPrimary ? "Remove first-contact flag" : "Make first contact") + '</button>') +
+            (readOnly || (l.contacts || []).length < 2 || (suggested && !client) ? "" : '<button type="button" class="btn-link" data-action="toggle-primary" data-id="' + l.id + '" data-cid="' + c.id + '">' + (client ? (c.isPrimary ? "Not the main contact" : "Make main contact") : c.isPrimary ? "Remove first-contact flag" : "Make first contact") + '</button>') +
           '</div>' +
           contactReplySuggestions(l, c).map(function (r) { return renderReplySuggestion(l, r, false); }).join("") + answers +
           (formOpen ? renderActivityForm(l, c) : (readOnly ? "" : '<div class="ct-log-btns"><button class="btn btn-sm" type="button" data-action="open-activity-form" data-id="' + l.id + '" data-cid="' + c.id + '">+ Log activity</button>' +
@@ -871,7 +874,8 @@
           '<div><label>Location</label><input type="text" value="' + escapeHtml(c.location || "") + '" placeholder="e.g. Atlanta, GA" data-action="edit-contact" data-field="location" data-id="' + l.id + '" data-cid="' + c.id + '"' + d + '></div>' +
           '<div><label>Whose contact</label><input type="text" value="' + escapeHtml(c.owner || "") + '" placeholder="Leave empty if it\'s yours, or e.g. Brian" data-action="edit-contact" data-field="owner" data-id="' + l.id + '" data-cid="' + c.id + '"' + d + '></div>' +
         '</div>' +
-        '<div class="role-pills">' + rolesPills + '</div>'
+        '<div class="role-pills">' + rolesPills + '</div>' +
+        (client ? '<div class="ct-old"><div class="cc-lbl">From when they were a prospect</div>' + stageSelect + (c.owner ? '' : renderSequenceBlock(l, c)) + (c.name ? renderDeciderRow(l, c) : '') + '</div>' : '')
         ) : "") +
       '</div>';
   }
@@ -2484,7 +2488,7 @@
   function renderContactsPanel(l) {
     var body = l.contacts.length ? l.contacts.map(function (c) { return renderContactCard(l, c); }).join("") : '<p style="color:var(--ink-soft);margin:4px 0">No contacts yet.</p>';
     var fcN = firstContact(l);
-    var hint = (l.contacts.length > 1 && fcN)
+    var hint = (l.contacts.length > 1 && fcN && !(inClientCard && l.status === "Won"))
       ? '<p class="help" style="margin:0 0 8px">Reach out to <strong>' + escapeHtml(fcN.name || "(unnamed contact)") + '</strong> first' + (fcN.isPrimary ? "." : " (best fit by job title). Use “Make first contact” on a card to choose someone else.") + ' If they go quiet for ' + QUIET_DAYS + ' days, the Pipeline tab suggests the next person.</p>'
       : '';
     return '<h4>Contacts</h4>' + (l.contacts.length ? coverageHtml(l) : '') + hint + body + (readOnly ? "" : '<button class="btn btn-sm" type="button" data-action="add-contact" data-id="' + l.id + '">+ Add contact</button>');
@@ -2739,7 +2743,8 @@
       var l = i.lead, c = i.contact, stage = i.stage;
       if (c.owner) return; // someone else's relationship: no follow-ups suggested
       var who = c.name || "(unnamed contact)";
-      var nt = nextTouch(c);
+      var won = l.status === "Won"; // a client: follow-ups still count, the outreach plan doesn't
+      var nt = won ? null : nextTouch(c);
       // 1. A reply waiting for an answer
       if (stage === "Replied") {
         var lin = lastDir(c, "Inbound"), lout = lastDir(c, "Outbound");
@@ -2747,7 +2752,7 @@
           add({ key: "reply-" + c.id, kind: "reply", lead: l, contact: c, owner: "you", score: 100 + prioBoost(l),
             action: "Answer " + who + "'s reply",
             why: "They replied" + (lin ? " " + agoText(lin) : "") + ". Replies go cold fast, so answer while the conversation is warm." +
-              (confirmedDecider(l) ? "" : " Use it to qualify: \"" + QUALIFY_QUESTIONS[0] + "\""),
+              (won || confirmedDecider(l) ? "" : " Use it to qualify: \"" + QUALIFY_QUESTIONS[0] + "\""),
             badge: '<span class="due-badge due-overdue">Replied</span>', logLabel: "Log reply" });
           return;
         }
@@ -3860,7 +3865,7 @@
           (endDays !== null ? ' · <span class="' + (endDays <= 30 ? 'acc-warn' : '') + '">Contract ends ' + fmtDate(end) + (endDays >= 0 ? ' (' + endDays + 'd)' : ' (ended)') + '</span>' : '') + '</div>' +
         (readOnly ? '' : '<label class="acc-end">Started <input type="date" value="' + escapeHtml(start) + '" data-hi-start="' + escapeHtml(c.id) + '"></label><label class="acc-end">Contract end <input type="date" value="' + escapeHtml(end) + '" data-hi-end="' + escapeHtml(c.id) + '"></label>') +
       '</div>';
-    }).join("") : '<p class="acc-empty">Nobody placed yet. Move someone to Placed under Candidates by job below.</p>';
+    }).join("") : '<p class="acc-empty">Nobody placed yet. Move someone to Placed on a job above.</p>';
     return '<section class="cc-sec acc"><h3>Client account</h3>' +
       '<div class="acc-stats">' +
         '<div><span class="mono">' + placed.length + '</span> placed</div>' +
@@ -4010,35 +4015,54 @@
           (l.website ? '<a href="' + escapeHtml(l.website) + '" target="_blank" rel="noopener">Company site ↗</a>' : '') + '</div>' : '') +
         (fit ? '<h4>Nearshore fit</h4><p class="cc-text">' + escapeHtml(fit) + '</p>' : '') +
         (hasMore ? '<button type="button" class="btn-link" data-action="card-more">' + (cardMore ? 'Show less' : 'Show full details') + '</button>' : '') +
-      '</section>' +
-      renderRolesSection(l, skills);
+      '</section>';
+    var rolesHtml = renderRolesSection(l, skills);
 
     var isWon = l.status === "Won";
     inClientCard = true;
     var people;
     try { people = renderContactsPanel(l).replace('<h4>Contacts</h4>', ''); } finally { inClientCard = false; }
-    return '' +
-      '<div class="client-card">' +
-        '<div class="cc-back"><button type="button" class="btn btn-sm" data-action="crm-back">← All prospects</button>' +
-          (readOnly ? "" : '<button type="button" class="btn-link" data-action="crm-remove" data-id="' + l.id + '">Remove from CRM</button>') + '</div>' +
-        '<header class="cc-head">' +
-          '<div><h2>' + escapeHtml(l.company) + '</h2><div class="cc-sub">Saved ' + fmtDate(l.crmSavedAt) + (l.estSize ? ' · ' + escapeHtml(shortText(l.estSize, 40)) : '') + (companyLinkedin(l) ? ' · ' + linkedinLink(l) : '') + ' ' + painChip(l) + '</div>' +
-            (l.status === "Won" ? renderWonBy(l) : '') + '</div>' +
-          (readOnly ? '' : '<button type="button" class="btn btn-sm pin-add-btn" data-action="pin-open" data-id="' + l.id + '">+ Pin a note</button>') +
-        '</header>' +
-        renderPinnedNotes(l) +
-        (unseenAlerts(l).length ? '<section class="nr-panel" aria-label="New roles posted">' +
-          '<div class="nr-head"><span class="cc-lbl">New role' + (unseenAlerts(l).length === 1 ? '' : 's') + ' posted recently</span>' +
-          (unseenAlerts(l).length > 1 && !readOnly ? '<button type="button" class="btn-link" data-action="alert-seen" data-id="' + l.id + '">Mark all as seen</button>' : '') + '</div>' +
-          unseenAlerts(l).map(function (a) { return renderAlertLine(l, a, true); }).join("") +
-        '</section>' : '') +
+    var sales = '' +
         '<div class="cc-controls">' +
           '<div class="cc-ctl"><div class="cc-lbl">Status</div><div class="seg-wrap">' + statusHtml + '</div></div>' +
           '<div class="cc-ctl"><div class="cc-lbl">Priority</div>' + prioHtml + '</div>' +
         '</div>' +
-        renderMilestones(l) +
+        renderMilestones(l);
+    var info = '<section class="cc-sec"><h3>Client info</h3>' + renderClientInfoPanel(l).replace('<h4>Client info</h4>', '') + '</section>' +
+      '<section class="cc-sec"><h3>Documents</h3>' + renderDocumentsPanel(l).replace('<h4>Documents</h4>', '') + '</section>';
+    var newRoles = (unseenAlerts(l).length ? '<section class="nr-panel" aria-label="New roles posted">' +
+          '<div class="nr-head"><span class="cc-lbl">New role' + (unseenAlerts(l).length === 1 ? '' : 's') + ' posted recently</span>' +
+          (unseenAlerts(l).length > 1 && !readOnly ? '<button type="button" class="btn-link" data-action="alert-seen" data-id="' + l.id + '">Mark all as seen</button>' : '') + '</div>' +
+          unseenAlerts(l).map(function (a) { return renderAlertLine(l, a, true); }).join("") +
+        '</section>' : '');
+    var top = '' +
+      '<div class="client-card">' +
+        '<div class="cc-back"><button type="button" class="btn btn-sm" data-action="crm-back">← All companies</button>' +
+          (readOnly ? "" : '<button type="button" class="btn-link" data-action="crm-remove" data-id="' + l.id + '">Remove from CRM</button>') + '</div>' +
+        '<header class="cc-head">' +
+          '<div><h2>' + escapeHtml(l.company) + '</h2><div class="cc-sub">Saved ' + fmtDate(l.crmSavedAt) + (l.estSize ? ' · ' + escapeHtml(shortText(l.estSize, 40)) : '') + (companyLinkedin(l) ? ' · ' + linkedinLink(l) : '') + (isWon ? '' : ' ' + painChip(l)) + '</div>' +
+            (l.status === "Won" ? renderWonBy(l) : '') + '</div>' +
+          (readOnly ? '' : '<button type="button" class="btn btn-sm pin-add-btn" data-action="pin-open" data-id="' + l.id + '">+ Pin a note</button>') +
+        '</header>' +
+        renderPinnedNotes(l);
+    // A client: their jobs and people first. How they were won folds away at the bottom.
+    if (isWon) {
+      var open = !!salesOpen[l.id];
+      return top +
+        (topMove && topMove.kind !== "alert" ? '<div class="cc-next"><div class="cc-lbl">Needs you</div><div class="ns-row">' + nextHtml + '</div></div>' : '') +
+        hiring.onCompany(l) + newRoles +
+        renderAccountPanel(l) +
+        '<div class="cc-grid">' +
+          '<div class="cc-main">' + rolesHtml + '<section class="cc-sec"><h3>People</h3>' + people + '</section>' + renderTimeline(l) + renderHistory(l) + '</div>' +
+          '<aside class="cc-side">' + info + company + '</aside>' +
+        '</div>' +
+        '<section class="cc-sec cc-sales"><div class="hist-head"><div><h3>Sales details</h3><p class="help">' + escapeHtml(l.status + ' · ' + l.priority + ' priority · ' + milestoneCount(l) + ' of ' + MILESTONES.length + ' deal steps done') + '</p></div>' +
+          '<button type="button" class="btn-link" data-action="sales-toggle" data-id="' + l.id + '" aria-expanded="' + open + '">' + (open ? 'Hide' : 'Show') + '</button></div>' +
+          (open ? '<div class="cc-sales-in">' + sales + '<div>' + painChip(l) + '</div>' + renderWarmPanel(l, "section") + renderPitchPanel(l, "section") + '</div>' : '') + '</section>' +
+      '</div>';
+    }
+    return top + newRoles + sales +
         '<div class="cc-next"><div class="cc-lbl">Next step</div><div class="ns-row">' + nextHtml + '</div></div>' +
-        (isWon ? renderAccountPanel(l) : '') +
         hiring.onCompany(l) +
         '<div class="cc-grid">' +
           '<div class="cc-main">' +
@@ -4046,10 +4070,7 @@
             renderTimeline(l) +
             renderHistory(l) +
           '</div>' +
-          '<aside class="cc-side">' + renderWarmPanel(l, "section") + renderPitchPanel(l, "section") + company +
-            '<section class="cc-sec"><h3>Client info</h3>' + renderClientInfoPanel(l).replace('<h4>Client info</h4>', '') + '</section>' +
-            '<section class="cc-sec"><h3>Documents</h3>' + renderDocumentsPanel(l).replace('<h4>Documents</h4>', '') + '</section>' +
-          '</aside>' +
+          '<aside class="cc-side">' + renderWarmPanel(l, "section") + renderPitchPanel(l, "section") + company + rolesHtml + info + '</aside>' +
         '</div>' +
       '</div>';
   }
@@ -5403,6 +5424,7 @@
     if (action === "card-more") { cardMore = !cardMore; render(); return; }
     if (action === "ct-toggle") { if (ctOpen[cid]) { delete ctOpen[cid]; } else { ctOpen[cid] = true; } render(); return; }
     if (action === "tl-more") { tlLimit += 12; render(); return; }
+    if (action === "sales-toggle") { salesOpen[id] = !salesOpen[id]; render(); return; }
     if (action === "history-toggle") { historyOpen[id] = !historyOpen[id]; if (historyOpen[id]) loadHistory(id); render(); return; }
     if (action === "history-more") { var hd = historyData[id]; if (hd) hd.limit = (hd.limit || 15) + 25; render(); return; }
     if (action === "card-status") { setStatus(id, t.getAttribute("data-value")); return; }

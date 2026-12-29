@@ -1347,3 +1347,6 @@ button.cal-ev:focus-visible,.cal-ev.sel{outline:2px solid var(--teal);z-index:2;
 .ts-in-process{background:var(--teal);border-color:var(--teal);color:var(--paper);}
 .todo-hiring{background:var(--yellow);}
 @media (max-width:640px){.hi-row{grid-template-columns:1fr;}.hi-side .hi-stage{width:100%;}.viewtab{padding-left:9px;padding-right:9px;}}
+.cc-sales .help{margin:2px 0 0;}
+.cc-sales-in{display:flex;flex-direction:column;gap:12px;margin-top:12px;}
+.ct-old{margin-top:12px;padding-top:10px;border-top:1px dashed var(--muted);display:flex;flex-direction:column;gap:8px;align-items:flex-start;}
