@@ -324,6 +324,17 @@ create table if not exists screenings (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- Tags a person added (keep) or took off (not keep) by hand; the rest are worked out (server/tags.js).
+create table if not exists tag_edits (
+  kind text not null check (kind in ('talent','lead')),
+  item_id text not null,
+  tag text not null,
+  keep boolean not null,
+  author text not null default coalesce(current_setting('radar.actor', true), ''),
+  at timestamptz not null default now(),
+  primary key (kind, item_id, tag)
+);
+alter table tag_edits enable row level security;
 -- The Google Calendar event a call was booked with (server/calendar.js). Empty when it was arranged another way.
 alter table screenings add column if not exists event_id text not null default '';
 alter table screenings add column if not exists event_calendar text not null default '';

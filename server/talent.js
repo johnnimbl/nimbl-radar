@@ -3,6 +3,7 @@
 // fields (vetted, OK to share, availability, rate, status) and act on each match.
 const crypto = require("crypto");
 const files = require("./files");
+const tagging = require("./tags");
 
 const STATUSES = ["Available", "Interviewing", "Placed", "Not available"];
 // Where a person sits with Nimbl. Hotlist = vetted, ready and kept warm for the next good role.
@@ -68,8 +69,10 @@ function matchJson(m) {
   };
 }
 
-function toJson(r, matches, acts, fl) {
+function toJson(r, matches, acts, fl, calls, edit) {
+  const auto = tagging.read(r), tags = tagging.withEdits(auto.tags, edit);
   return {
+    tags, certs: auto.certs, glance: tagging.glance(r, tags, auto.certs, acts, calls),
     id: r.id, name: r.name, headline: r.headline, linkedin: r.linkedin, email: r.email, phone: r.phone,
     location: r.location, practice: r.practice, seniority: r.seniority,
     yearsExperience: r.years_experience == null ? null : Number(r.years_experience),
@@ -99,7 +102,8 @@ async function listTalent(pool) {
   const m = group((await pool.query(MATCH_SQL + " order by m.score desc, m.created_at desc")).rows);
   const a = group((await pool.query(ACT_SQL + " order by activity_date desc, created_at desc")).rows);
   const f = group((await pool.query(FILE_SQL + " order by uploaded_at desc")).rows);
-  return t.rows.map((r) => toJson(r, m[r.id], a[r.id], f[r.id]));
+  const c = group((await pool.query(tagging.CALLS + " order by call_date desc nulls last, updated_at desc")).rows), e = await tagging.edits(pool, "talent");
+  return t.rows.map((r) => toJson(r, m[r.id], a[r.id], f[r.id], c[r.id], e[r.id]));
 }
 
 async function getTalent(pool, id) {
@@ -108,13 +112,14 @@ async function getTalent(pool, id) {
   const m = await pool.query(MATCH_SQL + " where m.talent_id = $1 order by m.score desc", [String(id)]);
   const a = await pool.query(ACT_SQL + " where talent_id = $1 order by activity_date desc, created_at desc", [String(id)]);
   const f = await pool.query(FILE_SQL + " where talent_id = $1 order by uploaded_at desc", [String(id)]);
-  return toJson(t.rows[0], m.rows, a.rows, f.rows);
+  const c = await pool.query(tagging.CALLS + " where talent_id = $1 order by call_date desc nulls last, updated_at desc", [String(id)]), e = await tagging.edits(pool, "talent", id);
+  return toJson(t.rows[0], m.rows, a.rows, f.rows, c.rows, e[String(id)]);
 }
 
 async function updateTalent(pool, id, body) {
   const sets = [], vals = [];
   const add = (col, v) => { vals.push(v); sets.push(`${col} = $${vals.length}`); };
-  const text = { name: 200, headline: 200, linkedin: 500, email: 200, phone: 60, location: 120, practice: 60, seniority: 60, english: 120, rate: 120, availability: 120, notes: 8000 };
+  const text = { name: 200, headline: 200, linkedin: 500, email: 200, phone: 60, location: 120, practice: 60, seniority: 60, english: 120, rate: 120, availability: 120, notes: 8000, summary: 3000 };
   Object.keys(text).forEach((k) => { if (k in body) add(k, str(body[k], text[k]).trim()); });
   if ("vetted" in body) add("vetted", body.vetted === true);
   if ("okToShare" in body) add("ok_to_share", body.okToShare === true);
@@ -161,6 +166,7 @@ async function eraseTalent(pool, id) {
     for (const name of new Set(rows.map((r) => r.name).concat(t.name))) {
       if (name && leadIds.length) await c.query("update audit_log set detail = replace(detail, $1, '(deleted candidate)') where lead_id = any($2) and action = 'candidate' and position($1 in detail) > 0", [name, leadIds]);
     }
+    await c.query("delete from tag_edits where kind = 'talent' and item_id = $1", [id]);
     await c.query("delete from talent where id = $1", [id]);
     // Proof that it was done and by whom, without saying who the person was.
     await c.query("insert into audit_log (lead_id, actor, action, detail) values (null, radar_actor(), 'erased', 'Deleted a candidate and everything held about them')");

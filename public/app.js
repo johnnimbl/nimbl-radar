@@ -234,7 +234,7 @@
     if (filters.roleType !== "All" && l.roleType !== filters.roleType) return false;
     if (filters.priority !== "All" && l.priority !== filters.priority) return false;
     if (filters.q) {
-      var hay = (l.company + " " + l.jobTitle + " " + l.requiredSkills).toLowerCase();
+      var hay = (l.company + " " + l.jobTitle + " " + l.requiredSkills + " " + find.leadTags(l).join(" ")).toLowerCase();
       if (hay.indexOf(filters.q.toLowerCase()) === -1) return false;
     }
     return true;
@@ -255,7 +255,7 @@
       if (filters.priority !== "All" && l.priority !== filters.priority) return false;
       if (filters.status !== "All" && l.status !== filters.status) return false;
       if (filters.q) {
-        var hay = (l.company + " " + l.jobTitle + " " + l.requiredSkills).toLowerCase();
+        var hay = (l.company + " " + l.jobTitle + " " + l.requiredSkills + " " + find.leadTags(l).join(" ")).toLowerCase();
         if (hay.indexOf(filters.q.toLowerCase()) === -1) return false;
       }
       return true;
@@ -734,7 +734,7 @@
         '<select class="mini" data-action="filter-status" aria-label="Filter by outreach status">' + statusOpts + '</select>' +
         '<div class="search">' +
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>' +
-          '<input type="text" placeholder="Search company or skill" value="' + escapeHtml(filters.q) + '" data-action="search">' +
+          '<input type="text" placeholder="Search company, skill or tag" value="' + escapeHtml(filters.q) + '" data-action="search">' +
         '</div>' +
       '</div>';
   }
@@ -1261,9 +1261,13 @@
   var talentFilter = { practice: "", seniority: "" };
   var talentLog = null;               // the "log a touch" form on a profile: { tid, type, direction, date, summary, leadId, nextCheckIn }
   var talentUploading = {};
-  if (pendingTalentHash === "board") talentPage = "board"; else if (pendingTalentHash && !/^(screen|calendar)/.test(pendingTalentHash)) talentId = pendingTalentHash;
+  if (pendingTalentHash === "board") talentPage = "board"; else if (pendingTalentHash && !/^(screen|calendar|search$)/.test(pendingTalentHash)) talentId = pendingTalentHash;
   var screenings = window.RadarScreening({ escapeHtml: escapeHtml, fmtDate: fmtDate, whoName: whoName, toast: toast, openTalent: openTalent, reloadTalent: loadTalent,
     render: function () { if (screenings && screenings.active()) view = "talent"; render(); } });
+
+  // Tags, summaries and searching Talent in plain words (find.js).
+  var find = window.RadarFind({ escapeHtml: escapeHtml, fmtDate: fmtDate, toast: toast, talentApi: talentApi, stagePill: stagePill, talent: function () { return talent; }, readOnly: function () { return readOnly; },
+    render: function () { if (find && find.active()) view = "talent"; render(); } });
 
   // The Calendar page (calendar.js).
   var calendar = window.RadarCalendar({ escapeHtml: escapeHtml, toast: toast, user: function () { return currentUser; }, talent: function () { return talent; },
@@ -1323,7 +1327,7 @@
 
   function talentMatchesQuery(t) {
     var q = talentQuery.trim().toLowerCase();
-    if (q && [t.name, t.headline, t.location, t.practice, t.seniority, t.stage].concat(t.skills, t.certifications).join(" ").toLowerCase().indexOf(q) === -1) return false;
+    if (q && [t.name, t.headline, t.location, t.practice, t.seniority, t.stage].concat(t.skills, t.certifications, t.tags || [], t.certs || []).join(" ").toLowerCase().indexOf(q) === -1) return false;
     if (talentFilter.practice && t.practice !== talentFilter.practice) return false;
     if (talentFilter.seniority && t.seniority !== talentFilter.seniority) return false;
     return true;
@@ -1419,13 +1423,14 @@
     }
     return '<div class="tal-head">' +
       '<div class="tal-nav" role="tablist">' +
-        '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + (talentPage === "home") + '" data-action="talent-page" data-page="home">Overview</button>' +
-        '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + (talentPage === "board") + '" data-action="talent-page" data-page="board">Board</button>' +
+        '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + (talentPage === "home" && !find.active()) + '" data-action="talent-page" data-page="home">Overview</button>' +
+        '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + (talentPage === "board" && !find.active()) + '" data-action="talent-page" data-page="board">Board</button>' +
+        '<button type="button" role="tab" class="tal-navbtn" aria-selected="' + find.active() + '" data-find="page">Search</button>' +
       '</div>' +
       '<div class="tal-tools">' +
         (readOnly ? '' : '<button type="button" class="btn btn-sm btn-primary" data-action="tadd-open">+ Add candidate</button>') +
-        sel("practice", "Practice", practices) + sel("seniority", "Seniority", levels) +
-        '<input type="search" class="tal-search" placeholder="Search name, skill, location" value="' + escapeHtml(talentQuery) + '" data-action="talent-search" aria-label="Search talent">' +
+        (find.active() ? '' : sel("practice", "Practice", practices) + sel("seniority", "Seniority", levels) +
+        '<input type="search" class="tal-search" placeholder="Search name, skill, location" value="' + escapeHtml(talentQuery) + '" data-action="talent-search" aria-label="Search talent">') +
       '</div>' +
     '</div>';
   }
@@ -1570,7 +1575,7 @@
     return '<div class="kb-card tb-card"' + (readOnly ? '' : ' draggable="true" data-drag="talent|' + escapeHtml(t.id) + '"') + '>' +
       '<div class="kb-top">' + nameBtn(t, "kb-name") + checkBadge(c) + '</div>' +
       '<div class="kb-co">' + escapeHtml(t.headline || t.practice || "") + '</div>' +
-      (meta.length ? '<div class="kb-meta">' + meta.map(escapeHtml).join(" · ") + '</div>' : '') +
+      (meta.length ? '<div class="kb-meta">' + meta.map(escapeHtml).join(" · ") + '</div>' : '') + find.chips("talent", t.id, t.tags || [], false, 3) +
       (m ? '<div class="kb-meta"><span class="tb-score ' + scoreClass(m.score) + '">' + m.score + '</span> ' + escapeHtml(m.company) + (liveMatches(t).length > 1 ? ' +' + (liveMatches(t).length - 1) : '') + '</div>' : '') +
       ((t.stage === "Vetted" || t.stage === "Hotlist") && !t.okToShare ? '<div class="kb-meta th-warn">Not cleared to share</div>' : '') +
       (readOnly ? '' : '<div class="kb-actions"><select class="mini kb-move" data-action="talent-stage" data-tid="' + escapeHtml(t.id) + '" aria-label="Move ' + escapeHtml(t.name || "candidate") + ' to stage">' +
@@ -2040,6 +2045,7 @@
             '<label class="tal-check' + (t.okToShare ? ' on' : '') + '"><input type="checkbox" data-action="talent-bool" data-tid="' + t.id + '" data-key="okToShare"' + (t.okToShare ? ' checked' : '') + d + '> OK to share</label>' +
           '</div>' +
         '</div>' +
+        find.summary(t) +
         '<div class="tp-facts">' +
           '<label>Available from <input type="text" value="' + escapeHtml(t.availability) + '" placeholder="e.g. January 2027" data-action="talent-text" data-tid="' + t.id + '" data-key="availability"' + d + '></label>' +
           '<label>Rate <input type="text" value="' + escapeHtml(t.rate) + '" placeholder="e.g. $45/h" data-action="talent-text" data-tid="' + t.id + '" data-key="rate"' + d + '></label>' +
@@ -2058,7 +2064,6 @@
               t.certifications.map(function (s) { return '<span class="tal-skill tal-cert" title="Certification">' + escapeHtml(s) + '</span>'; }).join("") + '</div>' : '<div class="act-empty">None recorded.</div>') +
           '</section>' +
           '<section class="panel tp-panel"><h3>Notes</h3>' +
-            (t.summary ? '<div class="cc-lbl">Claude\'s read</div><p class="tp-note">' + escapeHtml(t.summary) + '</p>' : '') +
             '<label class="sc-f sc-wide"><span>Your notes</span><textarea rows="4" data-action="talent-text" data-tid="' + t.id + '" data-key="notes"' + d + '>' + escapeHtml(t.notes || "") + '</textarea></label>' +
           '</section>' +
         '</div>' +
@@ -2069,6 +2074,7 @@
   function renderTalent() {
     if (calendar.active()) return calendar.render();
     if (screenings.active()) return screenings.render();
+    if (find.active()) return '<div class="tal">' + renderTalentHeader() + find.render() + '</div>' + renderTalentAdd();
     if (talentId) {
       var t = findTalent(talentId);
       if (t) return renderTalentProfile(t) + renderTalentAdd();
@@ -2664,7 +2670,7 @@
       '<div class="detail">' +
         '<div>' +
           '<h4>Company profile</h4><p>' + escapeHtml(l.companyProfile || "—") + '</p>' +
-          '<h4>Required skills</h4><p>' + escapeHtml(l.requiredSkills || "—") + '</p>' +
+          '<h4>Required skills</h4><p>' + escapeHtml(l.requiredSkills || "—") + '</p>' + '<h4>Tags</h4>' + find.leadChips(l, true) +
           '<h4>End client</h4><p>' + escapeHtml(l.endClient || "—") + '</p>' +
           '<h4>Nearshore fit assessment</h4><p>' + escapeHtml(l.nearshoreFit || "—") + '</p>' +
           '<h4>Links</h4>' +
@@ -2708,7 +2714,7 @@
     var rows = '' +
       '<tr class="lead-row" data-expanded="' + expanded + '" data-action="toggle-row" data-id="' + l.id + '">' +
         '<td>' + (l.isNew ? '<span class="newtag">NEW</span>' : '<svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 6l6 6-6 6"/></svg>') + '</td>' +
-        '<td><div class="company-cell"><div><div class="nm">' + escapeHtml(l.company) + (l.status === "Won" ? '<span class="client-badge">Client</span>' : '') +  (leadDueCount(l) > 0 ? '<span class="due-badge due-today" style="margin-left:6px">Follow-up due</span>' : '') + '</div><span class="role-tag">' + escapeHtml(l.jobTitle) + '</span>' + painChip(l) +
+        '<td><div class="company-cell"><div><div class="nm">' + escapeHtml(l.company) + (l.status === "Won" ? '<span class="client-badge">Client</span>' : '') +  (leadDueCount(l) > 0 ? '<span class="due-badge due-today" style="margin-left:6px">Follow-up due</span>' : '') + '</div><span class="role-tag">' + escapeHtml(l.jobTitle) + '</span>' + find.leadChips(l, false, 4) + painChip(l) +
           (agentFoundContacts(l).length ? '<span class="ct-hint">' + agentFoundContacts(l).length + (agentFoundContacts(l).length === 1 ? ' person' : ' people') + ' found · check title' + (agentFoundContacts(l).length === 1 ? '' : 's') + '</span>' : '') +
           '</div></div></td>' +
         '<td>' + escapeHtml(l.roleType) + '</td>' +
@@ -2727,7 +2733,7 @@
     var saved = crmLeads();
     if (!saved.length) return "";
     var q = (filters.q || "").trim().toLowerCase();
-    var hits = q ? saved.filter(function (l) { return (l.company + " " + l.jobTitle + " " + l.requiredSkills).toLowerCase().indexOf(q) !== -1; }) : [];
+    var hits = q ? saved.filter(function (l) { return (l.company + " " + l.jobTitle + " " + l.requiredSkills + " " + find.leadTags(l).join(" ")).toLowerCase().indexOf(q) !== -1; }) : [];
     var hitHtml = hits.length ? ' In your CRM: ' + hits.slice(0, 6).map(function (l) {
       return '<button type="button" class="btn-link" data-action="crm-open" data-id="' + l.id + '">' + escapeHtml(l.company) + ' →</button>';
     }).join(" ") : "";
@@ -3494,7 +3500,7 @@
       html += (alerts.length ? '<h4 style="margin-top:0">When you saved it</h4>' : '') +
         '<div class="role-line"><strong>' + escapeHtml(l.jobTitle || "—") + '</strong>' + (l.roleType ? '<span class="role-tag">' + escapeHtml(l.roleType) + '</span>' : '') + '</div>' +
         '<div class="cc-facts">' + (l.employmentType ? '<span>' + escapeHtml(l.employmentType) + '</span>' : '') + '</div>' +
-        (skills ? '<p class="cc-text">' + escapeHtml(skills) + '</p>' : '') +
+        (skills ? '<p class="cc-text">' + escapeHtml(skills) + '</p>' : '') + find.leadChips(l, true) +
         '<div class="links role-links">' +
           (l.jobUrl ? '<a href="' + escapeHtml(l.jobUrl) + '" target="_blank" rel="noopener">Job posting ↗</a>' : '') +
           postedHtml(l.datePosted) + renderJdButton(l, "") + roleActions(l, main) +
@@ -3544,7 +3550,7 @@
         '<div class="nr-meta">' + (rd !== null && !withJds ? 'Posted ' + rd + 'd ago · ' : '') + (a.isMain ? 'saved ' : 'found ') + fmtDate(a.foundAt) +
           (a.closedAt && withJds ? ' · closed ' + fmtDate(a.closedAt) : '') +
           (a.jobUrl && !withJds ? ' · <a href="' + escapeHtml(a.jobUrl) + '" target="_blank" rel="noopener">Job posting ↗</a>' : '') + '</div>' +
-        (a.note ? '<div class="nr-note">' + escapeHtml(a.note) + '</div>' : '') +
+        (a.note ? '<div class="nr-note">' + escapeHtml(a.note) + '</div>' : '') + (withJds ? a.isMain ? find.leadChips(l, true) : find.chips("alert", a.id, find.forRole(a.jobTitle || "", a.roleType || "", a.note || ""), false) : '') +
         (withJds && (a.jobUrl || a.datePosted || !readOnly) ? '<div class="links role-links">' +
           (a.jobUrl ? '<a href="' + escapeHtml(a.jobUrl) + '" target="_blank" rel="noopener">Job posting ↗</a>' : '') +
           postedHtml(a.datePosted) +

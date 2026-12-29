@@ -20,6 +20,8 @@ const posts = require("./posts");
 const { saveWarmRoute } = require("./warmroute");
 const backup = require("./backup");
 const calendar = require("./calendar");
+const tagging = require("./tags");
+const talentSearch = require("./talentsearch");
 const ext = require("./ext");
 const crypto = require("crypto");
 const { configurePassport, ensureAuthenticated, googleLoginEnabled, ALLOWED_DOMAIN, isAllowedEmail } = require("./auth");
@@ -182,6 +184,7 @@ extApi.get("/talent/:id", wrap(async (req) => {
 }));
 extApi.post("/talent/:id/messages", wrap((req) => extCandidate.saveMessages(as(req), req.params.id, req.body)));
 extApi.post("/talent/:id/notes", wrap((req) => extCandidate.addNote(as(req), req.params.id, req.body)));
+extApi.put("/talent/:id/tags", wrap(async (req) => { await tagging.setTag(as(req), "talent", req.params.id, req.body); return extCandidate.journey(pool, req.params.id); }));
 extApi.put("/talent/:id/about", wrap((req) => extCandidate.setAbout(as(req), req.params.id, req.body)));
 extApi.post("/talent/:id/files", express.raw({ type: "application/octet-stream", limit: MAX_FILE_BYTES + 1024 }), wrap((req) =>
   extCandidate.addFile(as(req), req.params.id, { name: decodeName(req.get("X-File-Name")), kind: String(req.query.kind || ""), body: req.body, email: req.extUser })));
@@ -576,6 +579,13 @@ app.post("/api/calendar/disconnect", ensureAuthenticated, cal(async (req, db, wh
 app.get("/api/talent", ensureAuthenticated, async (req, res) => {
   try { res.json({ items: await talent.listTalent(pool) }); } catch (err) { console.error(err); res.status(500).json({ error: "Failed to load talent." }); }
 });
+const tagged = (fn) => async (req, res) => {
+  try { res.json(await fn(req, actorPool(pool, emailOf(req)))); } catch (err) { if (!err.status) console.error(err); res.status(err.status || 500).json({ error: err.status ? err.message : "Something went wrong. Try again." }); }
+};
+app.post("/api/talent/search", ensureAuthenticated, tagged((req) => talentSearch.find(pool, req.body, emailOf(req))));
+app.get("/api/tags", ensureAuthenticated, tagged(async () => ({ leads: await tagging.edits(pool, "lead") })));
+app.put("/api/tags/talent/:id", ensureAuthenticated, tagged(async (req, db) => { await tagging.setTag(db, "talent", req.params.id, req.body); return talent.getTalent(pool, req.params.id); }));
+app.put("/api/tags/lead/:id", ensureAuthenticated, tagged(async (req, db) => { await tagging.setTag(db, "lead", req.params.id, req.body); return { leads: await tagging.edits(pool, "lead") }; }));
 app.put("/api/talent/:id", ensureAuthenticated, async (req, res) => {
   try {
     const t = await talent.updateTalent(actorPool(pool, emailOf(req)), req.params.id, req.body || {});

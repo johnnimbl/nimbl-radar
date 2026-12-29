@@ -290,7 +290,7 @@
     const pg = S.page;
     S.contact = null; S.talent = null; S.companies = []; S.chosenLead = null; S.searchResults = null; S.search = ""; S.replyOpen = false;
     S.roles = null; S.allRoles = false; S.allMessages = false; S.thread = null; S.logOpen = false; S.logText = ""; S.mode = S.lastMode;
-    S.noteOpen = false; S.noteText = ""; S.aboutOpen = false; S.aboutText = ""; S.allNotes = false; S.pdfOpen = false; S.pdfNote = ""; S.pdfMenu = false;
+    S.noteOpen = false; S.noteText = ""; S.aboutOpen = false; S.aboutText = ""; S.allNotes = false; S.sumAll = false; S.pdfOpen = false; S.pdfNote = ""; S.pdfMenu = false;
     S.error = ""; S.needsKey = false; S.flash = null; S.person = null; S.query = "";
     if (!pg) { render(); return; }
     if (pg.type === "other") { S.view = "home"; render(); if (S.otherOpen) loadHome(); return; }
@@ -533,7 +533,7 @@
   // The Talent side of a person: their journey, messages and jobs that could suit them.
   function renderCandidate() {
     const T = window.RadarTalent, t = S.talent, p = S.person, onProfile = S.page.type === "profile";
-    const ctx = { radarUrl: S.radarUrl, me: S.me, busy: S.busy, onProfile, unsaved: unsaved(), allMessages: S.allMessages || S.wide, allRoles: S.allRoles || S.wide, roles: S.roles, canMark: !!t,
+    const ctx = { radarUrl: S.radarUrl, me: S.me, busy: S.busy, onProfile, unsaved: unsaved(), sumAll: S.sumAll || S.wide, allMessages: S.allMessages || S.wide, allRoles: S.allRoles || S.wide, roles: S.roles, canMark: !!t,
       name: (t && t.name) || p.name, logOpen: S.logOpen, logDir: S.logDir, logText: S.logText,
       noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, uploading: S.uploading, pdfOpen: S.pdfOpen, pdfBusy: S.pdfBusy, pdfNote: S.pdfNote, pdfMenu: S.pdfMenu, askHidden: !!(t && S.askHidden[t.id]) };
     const who = '<div class="who-h"><div class="row"><span class="name">' + esc(ctx.name || "This person") + '</span><span class="chip ' + (t ? "teal" : "warn") + '">' + (t ? esc(t.stage) : "Not in Talent") + "</span></div>" +
@@ -543,8 +543,8 @@
       return who + otherSide() + '<button type="button" class="btn btn-primary btn-full" data-act="add-talent"' + (S.busy ? " disabled" : "") + ">" + (S.savingTalent ? "Adding…" : "+ Add to Talent") + "</button>" +
         '<details class="box"><summary>Check their details first</summary><div class="stack">' + field("name", "Name", p.name) + field("title", "Title", p.title) + field("loc", "Location", p.location) + "</div></details>" + T.roles(ctx);
     }
-    const J = T.journey(t, ctx), M = T.messages(t, ctx), N = T.notes(t, ctx), D = T.documents(t, ctx), R = T.roles(ctx);
-    return who + otherSide() + (S.wide ? '<div class="cols"><div class="stack">' + J + M + '</div><div class="stack">' + N + D + R + "</div></div>" : J + N + M + D + R);
+    const G = T.summary(t, ctx), J = T.journey(t, ctx), M = T.messages(t, ctx), N = T.notes(t, ctx), D = T.documents(t, ctx), R = T.roles(ctx);
+    return who + otherSide() + (S.wide ? '<div class="cols"><div class="stack">' + G + J + M + '</div><div class="stack">' + N + D + R + "</div></div>" : G + J + N + M + D + R);
   }
 
   function renderContact(c) {
@@ -739,6 +739,8 @@
     if (act === "note-save") { if (!S.noteText.trim()) { flash("Write the note first.", false); return; } saveTalent("POST", "/notes", { text: S.noteText }, "Note saved in Radar.", () => { S.noteOpen = false; S.noteText = ""; }); return; }
     if (act === "about-save") { saveTalent("PUT", "/about", { text: S.aboutText, was: S.talent.about }, "Note saved in Radar.", () => { S.aboutOpen = false; }); return; }
     if (act === "notes-all") { S.allNotes = true; render(); return; }
+    if (act === "sum-all") { S.sumAll = true; render(); return; }
+    if (act === "untag") { const tag = b.getAttribute("data-tag"); saveTalent("PUT", "/tags", { tag, on: false }, tag + " taken off.", () => {}); return; }
     if (act === "pdf-menu") { S.pdfMenu = !S.pdfMenu; render(); const f = S.pdfMenu && root.querySelector(".pdf-menu button"); if (f) f.focus(); return; }
     if (act === "pdf") { S.pdfMenu = false; makePdf(!!b.getAttribute("data-named")); return; }
     if (act === "pdf-cancel") { S.pdfOpen = false; render(); return; }
@@ -886,6 +888,7 @@
     }
   });
   root.addEventListener("change", (e) => {
+    if (e.target.matches("[data-tagadd]") && e.target.value) { const tag = e.target.value; e.target.blur(); saveTalent("PUT", "/tags", { tag, on: true }, "Tagged " + tag + ".", () => {}); return; }
     if (e.target.matches("select[data-fid]")) {
       const kind = e.target.value, seq = loadSeq;
       api("PUT", "/talent-files/" + encodeURIComponent(e.target.getAttribute("data-fid")), { kind }).then((r) => {

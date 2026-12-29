@@ -12,6 +12,8 @@ const p2 = (n) => String(n).padStart(2, "0");
 const day = (d) => (d ? (d instanceof Date ? d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) : String(d).slice(0, 10)) : "");
 const fail = (status, m) => Object.assign(new Error(m), { status });
 const fold = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l").replace(/Ł/g, "L").toLowerCase().replace(/\s+/g, " ").trim();
+const tagging = require("./tags");
+const { TAGS } = require("../public/tags");
 const flat = (s) => String(s || "").replace(/\s+/g, " ").trim();
 
 // ---------------------------------------------------------------- journey and messages
@@ -32,8 +34,11 @@ async function journey(pool, id) {
     pool.query(`select c.id, c.stage, c.job_title, c.linkedin, l.id lead_id, l.company from candidates c join leads l on l.id = c.lead_id
                  where c.id in (select candidate_id from talent_matches where talent_id = $1 and candidate_id <> '') or c.linkedin <> ''`, [t.id]),
   ]);
+  const seen = tagging.read(t), tags = tagging.withEdits(seen.tags, (await tagging.edits(pool, "talent", t.id))[t.id]);
+  const spoken = (await pool.query(tagging.CALLS + " where talent_id = $1 order by call_date desc nulls last, updated_at desc", [t.id])).rows;
   const linked = new Set((await pool.query("select candidate_id from talent_matches where talent_id = $1 and candidate_id <> ''", [t.id])).rows.map((r) => r.candidate_id));
   return {
+    tags, allTags: TAGS, glance: tagging.glance(t, tags, seen.certs, acts.rows, spoken),
     id: t.id, name: t.name, headline: t.headline, stage: T.STAGES.includes(t.stage) ? t.stage : "Sourced", stages: T.STAGES.filter((s) => s !== "Parked"),
     okToShare: !!t.ok_to_share, addedOn: day(t.created_at), addedBy: t.added_by || "", lastContacted: day(t.last_contacted), nextCheckIn: day(t.next_check_in),
     applications: cands.rows.filter((c) => linked.has(c.id) || (slug && T.linkedinSlug(c.linkedin) === slug))
@@ -367,16 +372,17 @@ async function search(pool, text) {
   const words = fold(text).split(" ").filter(Boolean);
   if (words.join("").length < 2) return { items: [] };
   const [t, c, l] = await Promise.all([
-    pool.query("select id, name, headline, location, linkedin, skills from talent"),
+    pool.query("select * from talent"),
     pool.query("select c.id, c.name, c.title, c.linkedin, c.lead_id, l.company from contacts c join leads l on l.id = c.lead_id where c.name <> ''"),
     pool.query("select id, company, status from leads"),
   ]);
+  const ed = await tagging.edits(pool, "talent");
   const hits = [];
   const test = (name, more, h) => {
     const n = fold(name), all = n + " " + fold(more);
     if (words.every((w) => all.includes(w))) hits.push(Object.assign(h, { name, rank: n.startsWith(words[0]) ? 0 : words.every((w) => n.includes(w)) ? 1 : 2 }));
   };
-  t.rows.forEach((r) => test(r.name, [r.headline, r.location].concat(r.skills || []).join(" "), { kind: "Talent", id: r.id, sub: r.headline || r.location, linkedin: r.linkedin }));
+  t.rows.forEach((r) => test(r.name, [r.headline, r.location].concat(r.skills || [], tagging.withEdits(tagging.read(r).tags, ed[r.id])).join(" "), { kind: "Talent", id: r.id, sub: r.headline || r.location, linkedin: r.linkedin }));
   c.rows.forEach((r) => test(r.name, r.title + " " + r.company, { kind: "Client", id: r.id, leadId: r.lead_id, sub: [r.title, r.company].filter(Boolean).join(" · "), linkedin: r.linkedin }));
   l.rows.forEach((r) => test(r.company, "", { kind: "Company", leadId: r.id, sub: r.status, linkedin: "" }));
   hits.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));

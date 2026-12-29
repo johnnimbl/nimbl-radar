@@ -161,7 +161,7 @@ window.RadarHome = function (ctx) {
       var n = fold(name), all = n + " " + fold(more);
       if (words.every(function (w) { return all.indexOf(w) !== -1; })) { h.s = n.indexOf(words[0]) === 0 ? 0 : words.every(function (w) { return n.indexOf(w) !== -1; }) ? 1 : 2; h.name = name; hits.push(h); }
     }
-    ctx.talent().forEach(function (t) { test(t.name, [t.headline, t.location].concat(t.skills || []).join(" "), { kind: "Talent", sub: t.headline || t.location, attrs: 'data-action="talent-open" data-tid="' + esc(t.id) + '"' }); });
+    ctx.talent().forEach(function (t) { test(t.name, [t.headline, t.location].concat(t.skills || [], t.tags || []).join(" "), { kind: "Talent", sub: t.headline || t.location, attrs: 'data-action="talent-open" data-tid="' + esc(t.id) + '"' }); });
     ctx.leads().forEach(function (l) {
       test(l.company, "", { kind: "Company", sub: l.status, attrs: 'data-action="goto-lead" data-id="' + esc(l.id) + '"' });
       (l.contacts || []).forEach(function (c) { if (c.name) test(c.name, c.title + " " + l.company, { kind: "Client", sub: [c.title, l.company].filter(Boolean).join(" · "), attrs: 'data-action="goto-lead" data-id="' + esc(l.id) + '"' }); });
@@ -178,9 +178,10 @@ window.RadarHome = function (ctx) {
     var hits = find(e.target.value), l = document.getElementById("gs-list");
     if (!hits) { closeSearch(); return; }
     l.hidden = false;
-    l.innerHTML = hits.length ? hits.slice(0, 8).map(function (h) {
+    var ask = '<button type="button" data-find="ask" data-q="' + esc(e.target.value.trim()) + '"><span class="gs-kind">Search</span><span class="gs-text"><strong>Ask Talent: ' + esc(e.target.value.trim()) + '</strong><span>By tag, certificate, country or who you contacted</span></span></button>';
+    l.innerHTML = (hits.length ? hits.slice(0, 8).map(function (h) {
       return '<button type="button" ' + h.attrs + '><span class="gs-kind">' + h.kind + '</span><span class="gs-text"><strong>' + esc(h.name) + '</strong><span>' + esc(h.sub || "") + '</span></span></button>'; }).join("") +
-      (hits.length > 8 ? '<p>' + (hits.length - 8) + ' more. Keep typing to narrow it down.</p>' : "") : '<p>Nobody in Radar matches that.</p>';
+      (hits.length > 8 ? '<p>' + (hits.length - 8) + ' more. Keep typing to narrow it down.</p>' : "") : '<p>No names or companies match that.</p>') + ask;
   });
   document.addEventListener("keydown", function (e) {
     var inSearch = e.target.closest && e.target.closest(".gs");

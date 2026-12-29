@@ -1,0 +1,61 @@
+// Tags, summaries and searching in plain words.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const { Pool } = require("pg");
+const T = require("../public/tags");
+const { parse } = require("../server/talentsearch");
+const DB = process.env.TEST_DATABASE_URL;
+
+test("tags for people and roles", () => {
+  const p = (headline, text, skills) => T.forPerson({ headline, text, skills });
+  assert.deepStrictEqual(p("Salesforce Marketing Cloud Developer", ""), ["Salesforce Marketing Cloud"], "not an Apex developer");
+  assert.deepStrictEqual(p("Data Engineer | AWS | Python", "java java"), ["Python", "Data Engineer", "AWS"], "two mentions of Java prove nothing");
+  assert.ok(!p("Full Stack Marketer", "").includes("Full Stack Engineer"));
+  assert.ok(!p("React Native developer", "").includes("React") && p("React Native developer", "").includes("React Native"));
+  assert.ok(p("Senior engineer | React, Python & Go", "").includes("Golang"));
+  assert.ok(!p("MuleSoft Solutions Architect", "mulesoft ".repeat(9)).includes("Mulesoft Developer"));
+  assert.deepStrictEqual(T.forRole({ title: "Salesforce Solution Architect (CPQ / Revenue Cloud)", roleType: "Salesforce Consultant", skills: "" }), ["Salesforce SA", "CPQ"]);
+  assert.deepStrictEqual(T.withEdits(["CPQ", "LWC"], { add: ["Java", "Made up"], del: ["CPQ"] }), ["Java", "LWC"]);
+  const c = T.certsFor({ headline: "", certifications: ["Marketing Cloud Next Consultant (Dec 2026)"], text: "Salesforce Certified Platform\nDeveloper I. Salesforce Certified Data 360 Consultant. Worked as a system administrator and Sales Cloud Consultant." });
+  assert.deepStrictEqual(c, ["Marketing Cloud Next Consultant", "Platform Developer I", "Data Cloud Consultant"], "a job title isn't a certificate");
+});
+
+test("questions in plain words", () => {
+  const ppl = [{ location: "Curitiba, Paraná, Brazil" }, { location: "Mexico City, Mexico" }], ask = (q) => parse(q, ppl, "2026-12-29").map((f) => f.label);
+  assert.deepStrictEqual(ask("candidates who I contacted for roles surrounding CPQ"), ["Contacted about CPQ"]);
+  assert.deepStrictEqual(ask("contacted about marketing cloud by Kai in the last 3 months in Brazil"), ["Contacted about Salesforce Marketing Cloud by Kai since 29 Sept 2026", "In Brazil"]);
+  assert.deepStrictEqual(ask("Platform Developer II certified people in Mexico"), ["Certificate: Platform Developer II", "In Mexico"]);
+  assert.deepStrictEqual(ask("Java or Python"), ["Java or Python"]); assert.deepStrictEqual(ask("Java and Python"), ["Java", "Python"]);
+  assert.deepStrictEqual(ask("who hasn't replied"), ["Hasn't replied"]); assert.deepStrictEqual(ask("never contacted"), ["Never contacted"]);
+  assert.deepStrictEqual(ask("(((  or and ???"), []);
+});
+
+test("search, edits and summaries against a database", { skip: !DB && "set TEST_DATABASE_URL" }, async (t) => {
+  const pool = new Pool({ connectionString: DB, ssl: false }); t.after(() => pool.end());
+  await pool.query(fs.readFileSync(path.join(__dirname, "..", "db", "schema.sql"), "utf8"));
+  await require("../server/ext").ensureSchema(pool);
+  const talent = require("../server/talent"), tags = require("../server/tags"), { find } = require("../server/talentsearch"), x = "tag" + Date.now(), a = x + "a", b = x + "b", me = "john@nimbl.ai";
+  await pool.query("insert into talent (id, name, headline, location, source_text, english) values ($1,'Ana Uno','Salesforce CPQ Specialist, 7+ years','" + x + "land','Salesforce Certified CPQ Specialist','Not checked'), ($2,'Beto Dos','Salesforce Developer','" + x + "land','','')", [a, b]);
+  await pool.query("insert into talent_activities (talent_id, type, direction, summary, activity_date, author) values ($1,'LinkedIn message','Outbound','A CPQ role for a US client','2026-12-01',$3), ($1,'LinkedIn message','Inbound','My rate is 45 USD per hour','2026-12-02',$3), ($2,'LinkedIn message','Outbound','A developer role','2026-12-03','kai@nimbl.ai'), ($2,'Note','Outbound','Asked Beto about CPQ','2026-12-03',$3)", [a, b, me]);
+  const names = async (q) => (await find(pool, typeof q === "string" ? { q: q + " " + x + "land" } : q, me, "2026-12-29")).items.map((i) => i.name);
+  assert.deepStrictEqual(await names("contacted about CPQ"), ["Ana Uno"], "a note about somebody isn't contact with them");
+  assert.deepStrictEqual(await names("contacted by me"), ["Ana Uno"]); assert.deepStrictEqual(await names("contacted by kai"), ["Beto Dos"]);
+  assert.deepStrictEqual(await names("cpq certificate"), ["Ana Uno"]); assert.deepStrictEqual(await names("hasn't replied"), ["Beto Dos"]);
+  assert.deepStrictEqual(await names("with a rate"), ["Ana Uno"]);
+  const none = await find(pool, { q: "cpq java " + x + "land" }, me); assert.deepStrictEqual(none.alone.map((y) => [y.label, y.n]).slice(1), [["CPQ", 1], ["Java", 0]]);
+  assert.deepStrictEqual((await find(pool, { filters: [{ type: "tag", any: ["<b>"] }, { type: "nope" }, null] }, me)).items, [], "bad filters are ignored");
+
+  let p = await talent.getTalent(pool, a);
+  assert.strictEqual(p.glance.text, "Works as Salesforce Consultant / BA. Strongest in CPQ. Certified: CPQ Specialist.".replace("Works as Salesforce Consultant / BA. ", ""));
+  assert.match(p.glance.rateHint.text, /45 USD per hour/); assert.deepStrictEqual(p.glance.facts, []);
+  await tags.setTag(pool, "talent", a, { tag: "Java", on: true }); await tags.setTag(pool, "talent", a, { tag: "CPQ", on: false });
+  await assert.rejects(tags.setTag(pool, "talent", a, { tag: "Nope", on: true }), /isn't one/);
+  p = await talent.getTalent(pool, a); assert.deepStrictEqual(p.tags, ["Java"]);
+  await pool.query("insert into screenings (id, talent_id, role_title, interviewer, call_date, status, outcome) values ($1,$1,'CPQ Dev','Kai','2026-12-10','done',$2)", [a, JSON.stringify({ salary: "$50/h", summary: "Strong on pricing rules.", notice: "2 weeks" })]);
+  p = await talent.updateTalent(pool, a, { summary: "Best CPQ person we know." });
+  assert.strictEqual(p.glance.text, "Best CPQ person we know."); assert.strictEqual(p.glance.call.text, "Strong on pricing rules."); assert.strictEqual(p.glance.rateHint, null);
+  assert.deepStrictEqual(p.glance.facts.slice(0, 2), [{ label: "Rate", value: "$50/h", call: true }, { label: "Notice", value: "2 weeks", call: true }]);
+  await talent.eraseTalent(pool, a); assert.strictEqual((await pool.query("select 1 from tag_edits where item_id = $1", [a])).rowCount, 0);
+});

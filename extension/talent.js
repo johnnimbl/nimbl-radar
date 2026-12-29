@@ -26,6 +26,17 @@
       '<div class="row"><a class="btn" href="' + esc(ctx.radarUrl + "/#talent/calendar/" + encodeURIComponent(t.id)) + '" target="_blank" rel="noopener">Book a call</a></div>');
   }
 
+  // What to know at a glance, and the tags to search by later.
+  function summary(t, ctx) {
+    const g = t.glance; if (!g) return "";
+    const c = g.call, facts = g.facts.map((f) => "<li><span class=\"lead\">" + esc(f.label) + (f.call ? " (from the call)" : "") + "</span><span>" + esc(f.value) + "</span></li>").join("");
+    return box("Summary", "", '<p class="sum-t">' + (g.text ? esc(ctx.sumAll || g.text.length <= 260 ? g.text : g.text.slice(0, 250).trim() + "…") : '<span class="note">Nothing to go on yet. Add their CV or LinkedIn PDF.</span>') + "</p>" + (g.text.length > 260 && !ctx.sumAll ? '<button type="button" class="link" data-act="sum-all">Show in full</button>' : "") +
+      (c ? '<div class="sum-c"><b>From the call</b> <span class="note">' + esc([c.who, day(c.date), c.checked ? "" : "not reviewed yet"].filter(Boolean).join(" · ")) + "</span>" + (c.recommendation ? "<p><b>" + esc(c.recommendation) + "</b></p>" : "") + (c.text ? "<p>" + esc(c.text) + "</p>" : "") + "</div>" : "") +
+      (facts ? '<ul class="plain-list">' + facts + "</ul>" : "") + (g.rateHint ? '<p class="note"><b>Money mentioned</b> on ' + esc(day(g.rateHint.date)) + ": “" + esc(g.rateHint.text) + "”</p>" : "") +
+      '<div class="tags">' + t.tags.map((x) => '<span class="tag">' + esc(x) + '<button type="button" data-act="untag" data-tag="' + esc(x) + '" aria-label="Take off ' + esc(x) + '">×</button></span>').join("") +
+      '<select class="tag-new" id="rp-tag" data-tagadd aria-label="Add a tag"><option value="">+ Tag</option>' + t.allTags.filter((x) => !t.tags.includes(x)).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())).map((x) => "<option>" + esc(x) + "</option>").join("") + "</select></div>");
+  }
+
   // ctx.unsaved: messages in the open LinkedIn chat that Radar doesn't have yet (null = no chat open)
   function messages(t, ctx) {
     const them = first(t.name), all = t.messages, shown = ctx.allMessages ? all : all.slice(0, 3);
@@ -119,5 +130,5 @@
     return box("Jobs that could suit " + esc(first(ctx.name)), "", h);
   }
 
-  window.RadarTalent = { journey, messages, notes, documents, pdfButtons, pdfBox, roles, first };
+  window.RadarTalent = { summary, journey, messages, notes, documents, pdfButtons, pdfBox, roles, first };
 })();
