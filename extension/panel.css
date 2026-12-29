@@ -144,6 +144,11 @@ select:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 [data-drop].over { background: var(--surface-2); outline: 2px dashed var(--ink); outline-offset: -6px; }
 
 /* The quick Nimbl PDF */
-.pdf-row { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
-.pdf-row .link { align-self: auto; }
+/* Normal width: to the right of the name and title, the link under the button. Expanded: one line. */
+.who-h:has(.pdf-row) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; }
+.who-h > .sub { grid-column: 1; }
+.pdf-row { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.pdf-row .link { align-self: auto; padding: 0; }
+.wide .who-h:has(.pdf-row) { display: flex; align-items: center; }
+.wide .pdf-row { flex-direction: row; gap: 12px; }
 .wide .pdf-row { margin: 0 0 0 auto; }
