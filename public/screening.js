@@ -211,10 +211,10 @@ window.RadarScreening = function (ctx) {
     tab[id] = t;
     return '<div class="tp"><div class="tp-topbar"><button type="button" class="btn-link tp-back" data-sc="list">← All screenings</button><span class="tal-muted" data-sc-saved role="status">' + (unsaved ? "Saving…" : "") + '</span></div>' +
       '<section class="panel tp-head"><div class="tp-top"><div class="tp-id"><h2>' + esc(s.talentName) + '</h2><div class="tal-headline">' + esc(s.roleTitle) + (s.company && t === "prep" ? " · " + esc(s.company) : "") + '</div></div>' +
-        '<div class="tal-flags"><button type="button" class="btn btn-sm" data-sc="candidate" data-id="' + esc(s.talentId) + '">Candidate profile</button><button type="button" class="btn btn-sm btn-ghost" data-sc="remove">Delete sheet</button></div></div>' +
+        '<div class="tal-flags">' + (/^https:\/\/meet\.google\.com\//.test(s.meetLink || "") ? '<a class="btn btn-sm" href="' + esc(s.meetLink) + '" target="_blank" rel="noopener">Join the call</a>' : "") + '<button type="button" class="btn btn-sm" data-sc="candidate" data-id="' + esc(s.talentId) + '">Candidate profile</button><button type="button" class="btn btn-sm btn-ghost" data-sc="remove">Delete sheet</button></div></div>' +
         '<div class="tp-facts"><label>Who\'s calling <input type="text" data-sc-f="interviewer" value="' + esc(s.interviewer) + '" placeholder="e.g. Brian"></label>' +
-          '<label>Call date <input type="date" data-sc-f="callDate" value="' + esc(s.callDate) + '"></label>' +
-          '<label>Time <input type="text" data-sc-f="callTime" value="' + esc(s.callTime) + '" placeholder="e.g. 19:00 Spain"></label>' +
+          '<label>Call date <input type="date" data-sc-f="callDate" value="' + esc(s.callDate) + '"' + (s.inCalendar ? ' disabled title="Move the call in Google Calendar"' : "") + '></label>' +
+          '<label>Time <input type="text" data-sc-f="callTime" value="' + esc(s.callTime) + '" placeholder="e.g. 19:00 Spain"' + (s.inCalendar ? ' disabled title="Move the call in Google Calendar"' : "") + '></label>' +
           '<label>Status <select class="mini" data-sc-f="status" data-sc-status' + (s.status === "reviewed" ? " disabled" : "") + '>' +
             Object.keys(STATUS).map(function (k) { return k === "reviewed" && s.status !== "reviewed" ? "" : opt(k, STATUS[k], s.status); }).join("") + '</select></label></div></section>' +
       '<div class="scr-tabs" role="tablist">' + [["prep", "1. Prepare"], ["call", "2. Call"], ["after", "3. After"]].map(function (x) {
@@ -242,7 +242,7 @@ window.RadarScreening = function (ctx) {
         return '<div class="tp-sub"><div><button type="button" class="btn-link scr-name" data-sc="open" data-id="' + s.id + '">' + esc(s.roleTitle) + '</button>' +
           '<div class="tal-muted">' + when(s) + (s.interviewer ? " · " + esc(s.interviewer) : "") + (s.outcome.recommendation ? " · " + esc(s.outcome.recommendation) : "") + '</div></div>' + pill(s) + '</div>';
       }).join("") +
-      (data && form && form.talentId === t.id ? renderForm(t) : '<div class="tp-gap"><button type="button" class="btn btn-sm" data-sc="new" data-id="' + esc(t.id) + '">+ New screening sheet</button></div>') +
+      (data && form && form.talentId === t.id ? renderForm(t) : '<div class="tp-gap"><button type="button" class="btn btn-sm" data-cal="open" data-id="' + esc(t.id) + '">Book a call</button> <button type="button" class="btn btn-sm" data-sc="new" data-id="' + esc(t.id) + '">+ New screening sheet</button></div>') +
     '</section>';
   }
 
@@ -311,7 +311,7 @@ window.RadarScreening = function (ctx) {
     else if (a === "review") { act(s, "/review").then(function (n) { if (n) { ctx.reloadTalent(); ctx.toast("Reviewed. Added to " + n.talentName + "'s profile."); } }); }
     else if (a === "reopen") act(s, "/reopen");
     else if (a === "remove") {
-      if (!window.confirm("Delete this screening sheet, including its notes and transcript?")) return;
+      if (!window.confirm("Delete this screening sheet, including its notes and transcript?" + (s.inCalendar ? " The call stays in Google Calendar: cancel it there if it's off." : ""))) return;
       delete queue[s.id];
       api("DELETE", "/api/screenings/" + s.id).then(function () { data = null; go("#talent/screenings"); }).catch(say);
     }

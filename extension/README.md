@@ -21,7 +21,8 @@ It only reads the page you have open and fills in text: you always press Send on
   - *Nimbl PDF:* downloads their profile on the Nimbl letterhead. Choose without their name (leaves out name, employers
     and university) or with it. Neither shows their email or phone. It's made from their LinkedIn PDF (More, then Save to PDF), or from the
     profile written in Radar. Always read it through first: client names inside their job descriptions aren't removed.
-  - *Journey:* their stage, the clients they've been put to, and their calls.
+  - *Journey:* their stage, the clients they've been put to, and their calls. **Book a call** opens the calendar in Radar with
+    them filled in; the invitation is only sent when you press send there.
   - *Messages:* what's been said. Open your chat with them on LinkedIn and press **Save messages from this chat**; it only
     saves when you press it, skips what Radar already has, and never reads group chats or somebody else's chat.
   - *No CV or LinkedIn PDF yet?* Radar suggests adding one. Drop either in; it works out which it is.

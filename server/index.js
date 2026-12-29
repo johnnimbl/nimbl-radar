@@ -19,9 +19,10 @@ const { extractText, readCandidate } = require("./textextract");
 const posts = require("./posts");
 const { saveWarmRoute } = require("./warmroute");
 const backup = require("./backup");
+const calendar = require("./calendar");
 const ext = require("./ext");
 const crypto = require("crypto");
-const { configurePassport, ensureAuthenticated, googleLoginEnabled, ALLOWED_DOMAIN } = require("./auth");
+const { configurePassport, ensureAuthenticated, googleLoginEnabled, ALLOWED_DOMAIN, isAllowedEmail } = require("./auth");
 
 const app = express();
 app.set("trust proxy", 1); // Render terminates TLS upstream; needed for secure cookies
@@ -536,6 +537,37 @@ app.post("/api/screenings/:id/apply", ensureAuthenticated, screen((req, db) => s
 app.post("/api/screenings/:id/review", ensureAuthenticated, screen((req, db) => screening.review(db, req.params.id, emailOf(req))));
 app.post("/api/screenings/:id/reopen", ensureAuthenticated, screen((req, db) => screening.reopen(db, req.params.id)));
 app.delete("/api/screenings/:id", ensureAuthenticated, screen((req, db) => screening.remove(db, req.params.id)));
+
+// --- Calendar (server/calendar.js): each person connects their own Google Calendar ---
+app.get("/auth/calendar", ensureAuthenticated, (req, res) => {
+  if (!calendar.configured()) return res.status(400).send("Google sign-in isn't configured on this server.");
+  const state = crypto.randomBytes(16).toString("hex");
+  const tid = /^[A-Za-z0-9_-]{1,80}$/.test(String(req.query.candidate || "")) ? String(req.query.candidate) : "";
+  req.session.calendarState = { state, tid };
+  req.session.save(() => res.redirect(calendar.authUrl(state, emailOf(req))));
+});
+app.get("/auth/calendar/callback", ensureAuthenticated, async (req, res) => {
+  const want = (req.session && req.session.calendarState) || {};
+  if (req.session) delete req.session.calendarState;
+  const back = (r) => res.redirect("/?calendar=" + encodeURIComponent(r) + "#talent/calendar" + (want.tid ? "/" + want.tid : ""));
+  if (req.query.error) return back("cancelled");
+  if (!want.state || req.query.state !== want.state || !req.query.code) return back("error:The sign-in link expired. Try again.");
+  try { await calendar.finishConnect(pool, emailOf(req), String(req.query.code), isAllowedEmail); back("connected"); } catch (err) {
+    console.error("Calendar connect:", err.message);
+    back("error:" + (err.status ? err.message : "Google didn't finish connecting. Try again."));
+  }
+});
+const cal = (fn) => async (req, res) => {
+  try { res.set("Cache-Control", "private, no-store"); res.json(await fn(req, actorPool(pool, emailOf(req)), emailOf(req))); } catch (err) {
+    if (!err.status) console.error(err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : "Something went wrong with the calendar.", code: err.code || "" });
+  }
+};
+app.get("/api/calendar", ensureAuthenticated, cal((req, db, who) => calendar.week(db, who, { start: String(req.query.start || ""), person: String(req.query.person || "") })));
+app.get("/api/calendar/status", ensureAuthenticated, cal((req, db, who) => calendar.status(db, who)));
+app.get("/api/calendar/candidate/:id", ensureAuthenticated, cal((req, db) => calendar.candidate(db, req.params.id)));
+app.post("/api/calendar/book", ensureAuthenticated, cal((req, db, who) => calendar.book(db, who, req.body)));
+app.post("/api/calendar/disconnect", ensureAuthenticated, cal(async (req, db, who) => { await calendar.disconnect(db, who); return { ok: true }; }));
 
 // --- Talent (candidates and the roles they match) --------------------------------
 app.get("/api/talent", ensureAuthenticated, async (req, res) => {

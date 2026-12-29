@@ -1261,16 +1261,23 @@
   var talentFilter = { practice: "", seniority: "" };
   var talentLog = null;               // the "log a touch" form on a profile: { tid, type, direction, date, summary, leadId, nextCheckIn }
   var talentUploading = {};
-  if (pendingTalentHash === "board") talentPage = "board"; else if (pendingTalentHash && !/^screen/.test(pendingTalentHash)) talentId = pendingTalentHash;
+  if (pendingTalentHash === "board") talentPage = "board"; else if (pendingTalentHash && !/^(screen|calendar)/.test(pendingTalentHash)) talentId = pendingTalentHash;
   var screenings = window.RadarScreening({ escapeHtml: escapeHtml, fmtDate: fmtDate, whoName: whoName, toast: toast, openTalent: openTalent, reloadTalent: loadTalent,
     render: function () { if (screenings && screenings.active()) view = "talent"; render(); } });
+
+  // The Calendar page (calendar.js).
+  var calendar = window.RadarCalendar({ escapeHtml: escapeHtml, toast: toast, user: function () { return currentUser; }, talent: function () { return talent; },
+    fold: function (s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/gi, "l").toLowerCase(); },
+    openSheets: function () { view = "talent"; window.history.pushState(null, "", "#talent/screenings"); render(); window.scrollTo(0, 0); },
+    booked: function () { screenings.forget(); loadTalent(); },
+    render: function () { if (calendar && calendar.active()) view = "talent"; render(); } });
 
   // Header, main menu, search and the Home page (home.js).
   var home = window.RadarHome({
     escapeHtml: escapeHtml, fmtDate: fmtDate, today: todayStr,
     readOnly: function () { return readOnly; }, user: function () { return currentUser; }, backupHealthy: backupHealthy,
     lastScanned: function () { return state.lastScanned; }, leads: function () { return state.leads; }, talent: function () { return talent; },
-    screenings: function () { return screenings; },
+    screenings: function () { return screenings; }, calendar: function () { return calendar; },
     freshLeads: function () { return prospectLeads().filter(function (l) { return l.isNew; }); },
     daysLate: function (iso) { return isIsoDate(iso) ? -diffDays(iso, todayStr()) : 0; },
     moves: function () { var q = crmQuery; crmQuery = ""; try { return nextMoves(crmContacts()).moves; } finally { crmQuery = q; } },
@@ -2060,6 +2067,7 @@
   }
 
   function renderTalent() {
+    if (calendar.active()) return calendar.render();
     if (screenings.active()) return screenings.render();
     if (talentId) {
       var t = findTalent(talentId);

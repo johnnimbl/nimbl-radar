@@ -324,6 +324,11 @@ create table if not exists screenings (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- The Google Calendar event a call was booked with (server/calendar.js). Empty when it was arranged another way.
+alter table screenings add column if not exists event_id text not null default '';
+alter table screenings add column if not exists event_calendar text not null default '';
+alter table screenings add column if not exists meet_link text not null default '';
+alter table screenings add column if not exists call_minutes integer not null default 0;
 create index if not exists screenings_talent_idx on screenings(talent_id);
 alter table screenings enable row level security;
 

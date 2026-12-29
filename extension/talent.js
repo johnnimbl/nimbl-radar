@@ -22,7 +22,8 @@
     items.push(["Added to Talent", day(t.addedOn) + (t.addedBy ? " by " + nice(t.addedBy) : "")]);
     return box("Journey", '<a class="box-link" href="' + esc(ctx.radarUrl + "/#talent/" + encodeURIComponent(t.id)) + '" target="_blank" rel="noopener">Open in Radar</a>',
       '<div class="step-t"><strong>' + esc(t.stage) + "</strong><span>" + (parked ? "Not being put forward" : at + 1 < t.stages.length ? "Next: " + esc(t.stages[at + 1]) : "") + "</span></div>" + bar +
-      '<ul class="plain-list">' + items.map((x) => "<li><span class=\"lead\">" + x[0] + "</span><span>" + (x[1] ? esc(x[1]) : "") + "</span></li>").join("") + "</ul>");
+      '<ul class="plain-list">' + items.map((x) => "<li><span class=\"lead\">" + x[0] + "</span><span>" + (x[1] ? esc(x[1]) : "") + "</span></li>").join("") + "</ul>" +
+      '<div class="row"><a class="btn" href="' + esc(ctx.radarUrl + "/#talent/calendar/" + encodeURIComponent(t.id)) + '" target="_blank" rel="noopener">Book a call</a></div>');
   }
 
   // ctx.unsaved: messages in the open LinkedIn chat that Radar doesn't have yet (null = no chat open)

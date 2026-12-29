@@ -19,7 +19,7 @@ window.RadarHome = function (ctx) {
   function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
   function count(n, what) { return n > 0 ? ' <span class="tab-count" title="' + esc(what) + '">' + n + '</span>' : ""; }
   function areaOf(view) {
-    if (view === "talent" && ctx.screenings().active()) return "calls";
+    if (view === "talent" && (ctx.screenings().active() || ctx.calendar().active())) return "calls";
     return (AREAS.filter(function (a) { return a.views.indexOf(view) !== -1; })[0] || AREAS[0]).id;
   }
 
@@ -55,10 +55,15 @@ window.RadarHome = function (ctx) {
     var badge = { clients: count(c.overdue, plural(c.overdue, "overdue follow-up", "overdue follow-ups")), talent: count(c.talent, plural(c.talent, "candidate to check in with", "candidates to check in with")),
       toolkit: count(c.replies + c.posts, "Replies to confirm and posts to publish") };
     var html = '<nav class="viewtabs" aria-label="Main menu">' + AREAS.map(function (a) {
-      var act = a.id === "calls" ? 'data-sc="list"' : 'data-action="set-view" data-view="' + a.views[0] + '"';
+      var act = a.id === "calls" ? 'data-cal="open"' : 'data-action="set-view" data-view="' + a.views[0] + '"';
       return '<button type="button" class="viewtab" ' + (area === a.id ? 'aria-current="page" ' : "") + act + '>' + a.label + (badge[a.id] || "") + '</button>';
     }).join("") + '</nav>';
     var cur = AREAS.filter(function (a) { return a.id === area; })[0];
+    if (area === "calls") {
+      var onCal = ctx.calendar().active();
+      return html + '<nav class="subtabs" aria-label="Calls"><button type="button" class="subtab" ' + (onCal ? 'aria-current="page" ' : "") + 'data-cal="page">Calendar</button>' +
+        '<button type="button" class="subtab" ' + (onCal ? "" : 'aria-current="page" ') + 'data-sc="list">Call sheets</button></nav>';
+    }
     if (cur.views.length < 2) return html;
     var sub = { pipeline: count(c.overdue, plural(c.overdue, "overdue follow-up", "overdue follow-ups")), leads: count(c.newRoles, plural(c.newRoles, "new lead", "new leads")),
       crm: count(c.crmAlerts, plural(c.crmAlerts, "new role at your companies", "new roles at your companies")), results: count(c.replies, "Replies found in Gmail to confirm"), posts: count(c.posts, "Posts to publish") };
@@ -141,7 +146,7 @@ window.RadarHome = function (ctx) {
             return '<li>' + link(esc(p.name || "(no name)"), 'data-action="talent-open" data-tid="' + esc(p.id) + '"') + '<span>' + esc([p.seniority, p.location].filter(Boolean).join(" · ")) + '</span></li>'; }).join("") + '</ul>' : "")) +
         panel("Calls coming up", link("All calls", 'data-sc="list"'), calls.length ? '<ul class="home-list">' + calls.slice(0, 4).map(function (s) {
           return '<li>' + link(esc(s.talentName), 'data-sc="open" data-id="' + esc(s.id) + '"') + '<span>' + (s.callDate ? ctx.fmtDate(s.callDate) + (s.callTime ? ", " + esc(s.callTime) : "") : "Not booked yet") + (s.interviewer ? " · " + esc(s.interviewer) : "") + '</span></li>'; }).join("") + '</ul>'
-          : '<p class="home-empty">No calls planned. Start one from a candidate\'s profile.</p>') +
+          : '<p class="home-empty">No calls planned. Book one from the calendar or a candidate\'s profile.</p>') +
         (fresh.length ? panel("New from the scan", link("See all", 'data-action="set-view" data-view="leads"'), '<ul class="home-list">' + fresh.slice(0, 4).map(function (l) {
           return '<li>' + link(esc(l.company), 'data-action="goto-lead" data-id="' + esc(l.id) + '"') + '<span>' + esc(l.jobTitle || l.roleType || "") + '</span></li>'; }).join("") + '</ul>') : "") +
       '</div></div></div>';

@@ -88,7 +88,7 @@ function toJson(r, full) {
   const suggestions = cleanSuggestions(r.suggestions, questions, r.transcript);
   const out = {
     id: r.id, talentId: r.talent_id, talentName: r.talent_name, leadId: r.lead_id, company: r.company || "", jdId: r.jd_id,
-    roleTitle: r.role_title, interviewer: r.interviewer, callDate: dateStr(r.call_date), callTime: r.call_time, status: r.status,
+    roleTitle: r.role_title, interviewer: r.interviewer, callDate: dateStr(r.call_date), callTime: r.call_time, inCalendar: !!r.event_id, meetLink: r.meet_link || "", status: r.status,
     outcome: cleanOutcome(r.outcome), hasTranscript: !!r.transcript, suggestionCount: Object.keys(suggestions).length,
     waitingForClaude: !!r.transcript && !(r.suggestions && r.suggestions.items) && r.status !== "reviewed",
     asked: questions.filter((q) => obj(obj(r.answers)[q.id]).done).length, total: questions.length,
