@@ -19,7 +19,7 @@ async function journey(pool, id) {
   if (!t) return null;
   const slug = T.linkedinSlug(t.linkedin);
   const [acts, total, calls, cands] = await Promise.all([
-    pool.query("select id, type, direction, summary, activity_date, author from talent_activities where talent_id = $1 order by activity_date desc, created_at desc limit 25", [t.id]),
+    pool.query("select id, type, direction, summary, activity_date, author from talent_activities where talent_id = $1 order by activity_date desc, created_at desc limit 500", [t.id]),
     pool.query("select count(*)::int n from talent_activities where talent_id = $1", [t.id]),
     pool.query(`select s.id, s.role_title, s.interviewer, s.call_date, s.call_time, s.status, s.outcome->>'recommendation' rec, l.company
                   from screenings s left join leads l on l.id = s.lead_id where s.talent_id = $1 order by s.call_date desc nulls first, s.created_at desc`, [t.id]),

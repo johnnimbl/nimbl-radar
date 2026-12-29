@@ -10,7 +10,7 @@
 .rp * { box-sizing: border-box; }
 /* Shaped like a browser side panel: full height, against the right edge, square corners. */
 .panel {
-  position: fixed; right: 0; top: 0; bottom: 0; width: 450px; max-width: 100vw;
+  position: fixed; right: 0; top: 0; bottom: 0; width: 500px; max-width: 100vw;
   overflow: auto; overscroll-behavior: contain; background: var(--paper); border-left: 1px solid var(--ink);
   box-shadow: -6px 0 18px rgba(13, 1, 41, .12); z-index: 2147483000; display: flex; flex-direction: column;
 }
@@ -77,8 +77,8 @@ label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; font
 .muted { color: var(--ink-soft); }
 
 /* Wider "client card" view: two columns side by side */
-.panel.wide { width: min(920px, 100vw); }
-.wide .mode:not(.mode-sm) { max-width: 450px; }
+.panel.wide { width: min(980px, 100vw); }
+.wide .mode:not(.mode-sm) { max-width: 500px; }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 @media (max-width: 860px) { .cols { grid-template-columns: minmax(0, 1fr); } }

@@ -31,7 +31,7 @@
     let h = "";
     const save = !(ctx.unsaved && ctx.unsaved.length) ? "" : '<button type="button" class="btn btn-primary btn-full" data-act="chat-save"' + (ctx.busy ? " disabled" : "") + ">" + (ctx.busy ? "Saving…" : "Save " + ctx.unsaved.length + (all.length ? " new" : "") + (ctx.unsaved.length === 1 ? " message" : " messages") + " from this chat") + "</button>";
     if (shown.length) {
-      if (!ctx.allMessages && (all.length > 3 || shown.some((m) => m.text.length > 260))) h += '<button type="button" class="link" data-act="msgs-all">Show ' + (all.length > 3 ? "all " + (t.messageCount > all.length ? "of the last " : "") + all.length : "in full") + "</button>";
+      if (!ctx.allMessages && (all.length > 3 || shown.some((m) => m.text.length > 260))) h += '<button type="button" class="link" data-act="msgs-all">Show ' + (all.length > 3 ? (t.messageCount > all.length ? "the last " : "all ") + all.length : "in full") + "</button>";
       h += '<ul class="msgs">' + shown.slice().reverse().map((m) => {
         const inbound = m.direction === "Inbound", note = m.type === "Note" || m.type === "Client feedback";
         const who = note ? m.type : inbound ? them : m.author && ctx.me && m.author.toLowerCase() === String(ctx.me.email).toLowerCase() ? "You" : nice(m.author) || "Nimbl";

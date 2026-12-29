@@ -192,7 +192,10 @@
     if (!S.thread || !S.talent) return null;
     const key = (d, t) => d + "|" + String(t).replace(/\s+/g, " ").trim().toLowerCase(), have = {};
     S.talent.messages.filter((m) => m.type === "LinkedIn message").forEach((m) => { const k = key(m.direction, m.text); have[k] = (have[k] || 0) + 1; });
-    return S.thread.filter((m) => { const k = key(m.direction, m.text); if (have[k]) { have[k]--; return false; } return true; });
+    // Radar may only have sent its latest messages. Then anything in the chat before the first one we
+    // recognise is older than those, and most likely saved already: don't offer it as new.
+    const cut = S.talent.messageCount > S.talent.messages.length ? S.thread.findIndex((m) => have[key(m.direction, m.text)]) : 0;
+    return S.thread.slice(Math.max(0, cut)).filter((m) => { const k = key(m.direction, m.text); if (have[k]) { have[k]--; return false; } return true; });
   }
 
   function ownSlug() {
