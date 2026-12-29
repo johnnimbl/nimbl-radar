@@ -24,7 +24,7 @@ async function write(pool, m, to, x = {}) {
     [m.id, to, to === "Placed" ? isoDate(x.startDate) : null, to === JS.OUT ? str(x.reason, 200) : "", m.status, m.stage]);
   if (!r.rowCount) throw fail(409, "Someone else just moved " + (m.name || "them") + ". Refresh to see where they are.");
   if (from === to) return;
-  await pool.query("insert into match_log (match_id, from_stage, to_stage, auto, text) values ($1,$2,$3,$4,$5)", [m.id, from, to, x.auto === true, str(x.note, 2000).trim()]);
+  await pool.query("insert into match_log (match_id, from_stage, to_stage, auto, text, screening_id) values ($1,$2,$3,$4,$5,$6)", [m.id, from, to, x.auto === true, str(x.note, 2000).trim(), str(x.sheetId, 80)]);
   await pool.query("insert into audit_log (lead_id, actor, action, detail) values ($1, radar_actor(), 'candidate', $2)",
     [m.lead_id, str("Candidate " + (m.name || "(no name)") + (m.job_title ? " for " + m.job_title : "") + ": " + (from || "Added") + " → " + to, 400)]);
 }
@@ -102,7 +102,7 @@ async function unassign(pool, id) {
 
 // Something happened that moves someone on by itself (a message, a booked call, a sign-off). Only ever
 // forwards, only when it's clear which job it was about, and never a reason for the thing itself to fail.
-// about: { leadId, title, date }
+// about: { leadId, title, date, sheetId }
 async function advance(pool, talentId, to, about = {}) {
   try {
     let rows = (await pool.query(SELECT + " where m.talent_id = $1 and m.status = 'added'", [String(talentId)])).rows.filter((m) => JS.live(m.stage));
@@ -114,12 +114,27 @@ async function advance(pool, talentId, to, about = {}) {
     if (rows.length !== 1 || JS.idx(rows[0].stage) >= JS.idx(to)) return false;
     // A message from before they were picked for the job wasn't about it.
     if (about.date && rows[0].stage_at) {
-      const picked = (await pool.query("select stage_at::date::text d from talent_matches where id = $1", [rows[0].id])).rows[0].d;
+      const picked = (await pool.query("select (stage_at at time zone 'UTC')::date::text d from talent_matches where id = $1", [rows[0].id])).rows[0].d;
       if (String(about.date) < picked) return false;
     }
-    await write(pool, rows[0], to, { auto: true });
+    await write(pool, rows[0], to, { auto: true, sheetId: about.sheetId });
     return true;
   } catch (err) { console.error("Hiring step not moved:", err.message); return false; }
 }
 
-module.exports = { assign, change, note, unassign, advance };
+// A call sheet was deleted before its call: undo the step that booking it caused. Only if nothing has moved
+// them since, and no other call is booked for the same job. Returns { stage, job } when it moved them.
+async function undoBooking(pool, sheet) {
+  try {
+    const g = (await pool.query(`select g.* from match_log g where g.screening_id = $1 and g.auto and g.to_stage = 'Screening call' order by g.id desc limit 1`, [String(sheet.id)])).rows[0];
+    if (!g || !g.from_stage) return null;
+    const later = await pool.query("select 1 from match_log where match_id = $1 and id > $2 and to_stage is distinct from from_stage limit 1", [g.match_id, g.id]);
+    const other = await pool.query("select 1 from screenings where talent_id = $1 and lead_id = $2 and id <> $3 and call_date is not null limit 1", [sheet.talent_id, sheet.lead_id, sheet.id]);
+    const m = await one(pool, g.match_id);
+    if (later.rowCount || other.rowCount || m.status !== "added" || m.stage !== "Screening call") return null;
+    await write(pool, m, g.from_stage, { auto: true, note: "The call sheet was deleted." });
+    return { stage: g.from_stage, job: m.job_title || "" };
+  } catch (err) { console.error("Hiring step not moved back:", err.message); return null; }
+}
+
+module.exports = { assign, change, note, unassign, advance, undoBooking };

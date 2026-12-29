@@ -60,6 +60,21 @@ test("one record per person per job", { skip: !DB && "set TEST_DATABASE_URL" }, 
     assert.ok((await T.getTalent(pool, c)).matches[0].log.filter((x) => x.auto).length === 4);
   });
 
+  await t.test("deleting a booked call sheet undoes the step it caused, and nothing else", async () => {
+    const c = await person("u"), id = on(await H.assign(pool, c, { leadId: k + "L", roleId: k + "r" }))[0].id;
+    const at = async () => (await q("select stage from talent_matches where id = $1", [id])).rows[0].stage;
+    const book = () => S.create(pool, { talentId: c, jdId: k + "jd", callDate: today }, "john@nimbl.ai");
+    let s = await book(); assert.strictEqual(await at(), "Screening call");
+    assert.strictEqual((await S.remove(pool, s.id)).movedBack.stage, "Shortlisted"); assert.strictEqual(await at(), "Shortlisted");
+    s = await book(); const two = await book(); // a second booked call for the job keeps them there
+    assert.strictEqual((await S.remove(pool, s.id)).movedBack, null); await S.remove(pool, two.id); assert.strictEqual(await at(), "Screening call");
+    await H.change(pool, id, { stage: "Shortlisted" });
+    s = await book(); await H.change(pool, id, { stage: "Client interview" }); await S.remove(pool, s.id); assert.strictEqual(await at(), "Client interview");
+    await H.change(pool, id, { stage: "Shortlisted" });
+    s = await book(); await S.update(pool, s.id, { status: "done" }); await S.remove(pool, s.id); assert.strictEqual(await at(), "Screening call");
+    assert.strictEqual((await S.remove(pool, "gone")).movedBack, null);
+  });
+
   await t.test("with two jobs, a message about neither moves nobody", async () => {
     const d = await person("d");
     await H.assign(pool, d, { leadId: k + "L", roleId: "" }); await H.assign(pool, d, { leadId: k + "M", roleId: "" });

@@ -151,7 +151,7 @@ async function create(pool, body, email) {
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
     [id, String(body.talentId), jd ? jd.lead_id : "", jd ? jd.id : "", title, str(body.interviewer, 80).trim(), date, str(body.callTime, 20),
       date ? "booked" : "prep", JSON.stringify(cleanBrief(base.brief)), JSON.stringify(withQuick(cleanQuestions(base.questions))), str(email, 200), DEPTHS.includes(body.depth) ? body.depth : "quick"]);
-  if (date) await hiring.advance(pool, body.talentId, "Screening call", { leadId: jd ? jd.lead_id : "", title });
+  if (date) await hiring.advance(pool, body.talentId, "Screening call", { leadId: jd ? jd.lead_id : "", title, sheetId: id });
   return get(pool, id);
 }
 
@@ -192,7 +192,7 @@ async function update(pool, id, body) {
   if (answers.length) sets.push("answers = " + expr);
   if (sets.length) await pool.query(`update screenings set ${sets.join(", ")}, updated_at = now() where id = $1`, vals);
   const now = await get(pool, id);
-  if (now.callDate && now.callDate !== (cur.call_date ? dateStr(cur.call_date) : "")) await hiring.advance(pool, now.talentId, "Screening call", { leadId: now.leadId, title: now.roleTitle });
+  if (now.callDate && now.callDate !== (cur.call_date ? dateStr(cur.call_date) : "")) await hiring.advance(pool, now.talentId, "Screening call", { leadId: now.leadId, title: now.roleTitle, sheetId: now.id });
   return now;
 }
 
@@ -243,6 +243,11 @@ async function forgetTranscript(pool, id) {
   await pool.query("update screenings set transcript = '', suggestions = '{}'::jsonb, transcript_state = 'deleted', call_notes = false, updated_at = now() where id = $1", [String(id)]);
   return get(pool, id);
 }
-async function remove(pool, id) { await pool.query("delete from screenings where id = $1", [String(id)]); return { ok: true }; }
+// A call that already happened leaves the candidate where they are.
+async function remove(pool, id) {
+  const r = (await pool.query("delete from screenings where id = $1 returning id, talent_id, lead_id, status", [String(id)])).rows[0];
+  const movedBack = r && (r.status === "prep" || r.status === "booked") ? await hiring.undoBooking(pool, r) : null;
+  return { ok: true, movedBack };
+}
 
 module.exports = { list, get, create, update, apply, review, reopen, remove, forgetTranscript };

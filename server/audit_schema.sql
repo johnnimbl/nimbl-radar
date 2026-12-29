@@ -375,6 +375,8 @@ create table if not exists match_log (
   text text not null default ''
 );
 create index if not exists match_log_match_idx on match_log(match_id, at desc);
+-- The call sheet whose booking moved them, so deleting that sheet can move them back.
+alter table match_log add column if not exists screening_id text not null default '';
 alter table match_log enable row level security;
 alter table match_log alter column author set default radar_actor();
 

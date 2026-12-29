@@ -115,13 +115,13 @@ window.RadarScreening = function (ctx) {
     var chips = people.length ? '<div class="filters"><div class="chipset">' + [""].concat(people).map(function (p) {
       return '<button type="button" class="chip" aria-pressed="' + (who === p) + '" data-sc="who" data-v="' + esc(p) + '">' + (p ? esc(p) : "Everyone") + '</button>';
     }).join("") + '</div></div>' : "";
-    var table = items.length ? '<div class="table-wrap scr-table"><table><thead><tr><th>Candidate</th><th>Role</th><th>Call</th><th>Who</th><th>Status</th><th>Recommendation</th><th>Next step</th></tr></thead><tbody>' +
+    var table = items.length ? '<div class="table-wrap scr-table"><table><thead><tr><th>Candidate</th><th>Role</th><th>Call</th><th>Who</th><th>Status</th><th>Recommendation</th><th>Next step</th><th></th></tr></thead><tbody>' +
       items.map(function (s) {
         return '<tr><td><button type="button" class="btn-link scr-name" data-sc="open" data-id="' + s.id + '">' + esc(s.talentName) + '</button></td>' +
           '<td>' + esc(s.roleTitle) + (s.company ? '<div class="tal-muted">' + esc(s.company) + '</div>' : "") + '</td>' +
           '<td>' + when(s) + '</td><td>' + esc(s.interviewer || "—") + '</td><td>' + pill(s) +
           (s.waitingForClaude ? '<div class="tal-muted">Transcript waiting for Claude</div>' : s.suggestionCount ? '<div class="tal-muted">' + s.suggestionCount + ' suggestions to check</div>' : "") + '</td>' +
-          '<td>' + esc(s.outcome.recommendation || "—") + '</td><td>' + esc(s.outcome.nextStep || "—") + '</td></tr>';
+          '<td>' + esc(s.outcome.recommendation || "—") + '</td><td>' + esc(s.outcome.nextStep || "—") + '</td><td>' + delBtn(s) + '</td></tr>';
       }).join("") + '</tbody></table></div>'
       : '<div class="empty"><strong>No call sheets yet.</strong><br>Start one with "New call sheet".</div>';
     return '<div class="tal">' + (adding ? renderAdd() : '<div class="scr-head"><p class="help">One sheet per candidate per role: what to ask, what they said, and what you decided.</p><button type="button" class="btn btn-primary" data-sc="add">+ New call sheet</button></div>') + stats + chips + table + '</div>';
@@ -311,7 +311,7 @@ window.RadarScreening = function (ctx) {
     return '<section class="panel tp-panel"><h3>Call sheets</h3>' +
       mine.map(function (s) {
         return '<div class="tp-sub"><div><button type="button" class="btn-link scr-name" data-sc="open" data-id="' + s.id + '">' + esc(s.roleTitle) + '</button>' +
-          '<div class="tal-muted">' + when(s) + (s.interviewer ? " · " + esc(s.interviewer) : "") + (s.outcome.recommendation ? " · " + esc(s.outcome.recommendation) : "") + '</div></div>' + pill(s) + '</div>';
+          '<div class="tal-muted">' + when(s) + (s.interviewer ? " · " + esc(s.interviewer) : "") + (s.outcome.recommendation ? " · " + esc(s.outcome.recommendation) : "") + '</div></div><div class="scr-end">' + pill(s) + delBtn(s) + '</div></div>';
       }).join("") +
       (data && form && form.talentId === t.id ? renderForm(t) : '<div class="tp-gap"><button type="button" class="btn btn-sm" data-cal="open" data-id="' + esc(t.id) + '">Book a call</button> <button type="button" class="btn btn-sm" data-sc="new" data-id="' + esc(t.id) + '">+ New call sheet</button></div>') +
     '</section>';
@@ -358,6 +358,22 @@ window.RadarScreening = function (ctx) {
     else if (el.dataset.scF === "transcript") flush().then(function () { ctx.render(); });
   });
 
+  function removeSheet(id, isOpen) {
+    var s = sheets[id] || (data ? data.items.filter(function (x) { return x.id === id; })[0] : null);
+    if (!s) return;
+    var noted = s.status === "done" || s.status === "reviewed" || s.asked || s.hasTranscript || Object.keys(s.outcome).some(function (k) { return s.outcome[k]; });
+    if (!window.confirm("Delete the call sheet for " + s.talentName + " (" + s.roleTitle + ")? You can't get it back." +
+      (noted ? " Its notes" + (s.hasTranscript ? " and transcript" : "") + " go too." : "") + (s.status === "reviewed" ? " What was saved to their profile stays." : "") +
+      (s.inCalendar ? " The call stays in Google Calendar: cancel it there if it's off." : ""))) return;
+    delete queue[id];
+    api("DELETE", "/api/screenings/" + id).then(function (r) {
+      delete sheets[id]; data = null;
+      if (r.movedBack) ctx.reloadTalent();
+      ctx.toast("Call sheet deleted." + (r.movedBack ? " " + s.talentName + " is back to \"" + r.movedBack.stage + "\"" + (r.movedBack.job ? " for " + r.movedBack.job : "") + "." : ""));
+      if (isOpen) go("#talent/screenings"); else ctx.render();
+    }).catch(say);
+  }
+  function delBtn(s) { return '<button type="button" class="btn-link jd-del scr-del" data-sc="remove" data-id="' + esc(s.id) + '" aria-label="Delete the call sheet for ' + esc(s.talentName + ", " + s.roleTitle) + '">Delete</button>'; }
   function act(s, path, body) {
     return flush().then(function () {
       if (queue[s.id]) throw new Error("Your last change hasn't saved yet. Check your connection and try again.");
@@ -378,6 +394,7 @@ window.RadarScreening = function (ctx) {
     else if (a === "add-back") { form = null; ctx.render(); }
     else if (a === "new-cancel") { form = null; adding = false; ctx.render(); }
     else if (a === "new-save") { api("POST", "/api/screenings", form).then(function (n) { form = null; adding = false; data = null; sheets[n.id] = n; go("#talent/screen/" + n.id); }).catch(say); }
+    else if (a === "remove") removeSheet((s && s.id) || b.dataset.id, !!s);
     else if (!s) return;
     else if (a === "tab") { tab[s.id] = b.dataset.v; try { window.sessionStorage.setItem("scr-tab-" + s.id, b.dataset.v); } catch (err) { /* ignore */ } ctx.render(); window.scrollTo(0, 0); }
     else if (a === "depth") { s.depth = b.dataset.v; save(s.id, { depth: s.depth }, true); ctx.render(); }
@@ -394,11 +411,6 @@ window.RadarScreening = function (ctx) {
       if (s.transcript && !window.confirm("Delete the transcript and anything suggested from it? Answers already saved in this sheet or on their profile stay, so clear those yourself. Google keeps its own copy in Drive: delete that too.")) return;
       if (queue[s.id]) delete queue[s.id].transcript;
       flush().then(function () { return api("DELETE", "/api/screenings/" + s.id + "/transcript"); }).then(function (n) { sheets[s.id] = n; data = null; ctx.render(); }).catch(say);
-    }
-    else if (a === "remove") {
-      if (!window.confirm("Delete this screening sheet, including its notes and transcript?" + (s.inCalendar ? " The call stays in Google Calendar: cancel it there if it's off." : ""))) return;
-      delete queue[s.id];
-      api("DELETE", "/api/screenings/" + s.id).then(function () { data = null; go("#talent/screenings"); }).catch(say);
     }
   });
 

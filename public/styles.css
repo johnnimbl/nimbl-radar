@@ -1386,3 +1386,5 @@ button.cal-ev:focus-visible,.cal-ev.sel{outline:2px solid var(--teal);z-index:2;
 @media (max-width:640px){.ck-head{flex-wrap:wrap;} .ck-head>div:first-child{flex:1 1 100%;} .ck-btns{justify-content:flex-start;max-width:none;}}
 @media (max-width:560px){.ck-two{grid-template-columns:1fr;}.ck-card,.ck .scr-q{padding:15px;}.ck-hint{margin-left:0!important;}.ck-tabs{top:46px;gap:5px;}.ck-tabs button{font-size:.92rem;}}
 .ck-money input{font-size:1.15rem;font-weight:600;}
+.scr-end{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0;}
+.scr-del{font-size:.82rem;}
