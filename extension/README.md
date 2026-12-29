@@ -18,8 +18,8 @@ It only reads the page you have open and fills in text: you always press Send on
 - **Expand:** shows more at once, side by side: the full message history, every suggested job and a longer to-do list.
 - **Clients side of a profile:** stage, next follow-up and any drafts. Not a contact yet? Pick the company and press **Save to Radar**.
 - **Talent side of a profile:** press **+ Add to Talent**, or see where they are:
-  - *Nimbl PDF:* downloads their profile on the Nimbl letterhead, without their name, employers or contact details. **With
-    their name** adds the name and employers. It's made from their LinkedIn PDF (More, then Save to PDF), or from the
+  - *Nimbl PDF:* downloads their profile on the Nimbl letterhead. Choose without their name (leaves out name, employers
+    and university) or with it. Neither shows their email or phone. It's made from their LinkedIn PDF (More, then Save to PDF), or from the
     profile written in Radar. Always read it through first: client names inside their job descriptions aren't removed.
   - *Journey:* their stage, the clients they've been put to, and their calls.
   - *Messages:* what's been said. Open your chat with them on LinkedIn and press **Save messages from this chat**; it only

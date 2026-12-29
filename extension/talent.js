@@ -53,8 +53,9 @@
   // The quick Nimbl PDF, at the top of the profile.
   function pdfButtons(t, ctx) {
     if (t.pdfReady === undefined) return "";
-    const off = ctx.pdfBusy ? " disabled" : "";
-    return '<div class="pdf-row"><button type="button" class="btn btn-primary" data-act="pdf" title="No name, employers or contact details"' + off + ">" + (ctx.pdfBusy ? "Making the PDF…" : "Nimbl PDF") + '</button><button type="button" class="link" data-act="pdf" data-named="1" title="With their name and employers"' + off + ">With their name</button></div>";
+    const opt = (named, title, sub) => '<button type="button" role="menuitem" id="rp-m' + (named ? 1 : 0) + '" data-act="pdf"' + (named ? ' data-named="1"' : "") + "><strong>" + title + "</strong><span>" + sub + "</span></button>";
+    return '<div class="pdf-row"><button type="button" class="btn btn-primary" id="rp-pdfbtn" data-act="pdf-menu" aria-haspopup="menu" aria-expanded="' + !!ctx.pdfMenu + '"' + (ctx.pdfBusy ? " disabled" : "") + ">" + (ctx.pdfBusy ? "Making the PDF…" : 'Nimbl PDF <span aria-hidden="true">▾</span>') + "</button>" +
+      (ctx.pdfMenu ? '<div class="pdf-menu" role="menu">' + opt(false, "Without their name", "Leaves out their name, employers and university") + opt(true, "With their name", "Shows their name, employers and university") + "<p>Neither shows their email or phone.</p></div>" : "") + "</div>";
   }
   function pdfBox(t, ctx) {
     // Nothing to go on yet: suggest it, without getting in the way.

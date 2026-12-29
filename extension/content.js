@@ -52,7 +52,7 @@
     logOpen: false, logDir: "Outbound", logText: "",
     query: "",             // Home search
     noteOpen: false, noteText: "", aboutOpen: false, aboutText: "", allNotes: false, fileKind: "", uploading: false,
-    pdfOpen: false, pdfNamed: false, pdfBusy: false, pdfNote: "", askHidden: {},
+    pdfOpen: false, pdfNamed: false, pdfBusy: false, pdfNote: "", pdfMenu: false, askHidden: {},
   };
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -290,7 +290,7 @@
     const pg = S.page;
     S.contact = null; S.talent = null; S.companies = []; S.chosenLead = null; S.searchResults = null; S.search = ""; S.replyOpen = false;
     S.roles = null; S.allRoles = false; S.allMessages = false; S.thread = null; S.logOpen = false; S.logText = ""; S.mode = S.lastMode;
-    S.noteOpen = false; S.noteText = ""; S.aboutOpen = false; S.aboutText = ""; S.allNotes = false; S.fileKind = ""; S.pdfOpen = false; S.pdfNote = "";
+    S.noteOpen = false; S.noteText = ""; S.aboutOpen = false; S.aboutText = ""; S.allNotes = false; S.fileKind = ""; S.pdfOpen = false; S.pdfNote = ""; S.pdfMenu = false;
     S.error = ""; S.needsKey = false; S.flash = null; S.person = null; S.query = "";
     if (!pg) { render(); return; }
     if (pg.type === "other") { S.view = "home"; render(); if (S.otherOpen) loadHome(); return; }
@@ -535,7 +535,7 @@
     const T = window.RadarTalent, t = S.talent, p = S.person, onProfile = S.page.type === "profile";
     const ctx = { radarUrl: S.radarUrl, me: S.me, busy: S.busy, onProfile, unsaved: unsaved(), allMessages: S.allMessages || S.wide, allRoles: S.allRoles || S.wide, roles: S.roles, canMark: !!t,
       name: (t && t.name) || p.name, logOpen: S.logOpen, logDir: S.logDir, logText: S.logText,
-      noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, fileKind: S.fileKind, uploading: S.uploading, pdfOpen: S.pdfOpen, pdfBusy: S.pdfBusy, pdfNote: S.pdfNote, askHidden: !!(t && S.askHidden[t.id]) };
+      noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, fileKind: S.fileKind, uploading: S.uploading, pdfOpen: S.pdfOpen, pdfBusy: S.pdfBusy, pdfNote: S.pdfNote, pdfMenu: S.pdfMenu, askHidden: !!(t && S.askHidden[t.id]) };
     const who = '<div class="who-h"><div class="row"><span class="name">' + esc(ctx.name || "This person") + '</span><span class="chip ' + (t ? "teal" : "warn") + '">' + (t ? esc(t.stage) : "Not in Talent") + "</span></div>" +
       ((t ? t.headline : "") || p.title ? '<div class="sub">' + esc((t && t.headline) || p.title) + "</div>" : "") + (t ? T.pdfButtons(t, ctx) : "") + "</div>" + (t ? T.pdfBox(t, ctx) : "");
     if (!t) {
@@ -699,7 +699,10 @@
     } else flash((r && r.error) || "Couldn't log it.", false);
   }
 
+  const closeMenu = () => { if (S.pdfMenu) { S.pdfMenu = false; render(); } };
+  document.addEventListener("click", (e) => { if (e.target !== host) closeMenu(); }, true);
   root.addEventListener("click", async (e) => {
+    if (S.pdfMenu && !e.target.closest(".pdf-row")) { S.pdfMenu = false; if (!e.target.closest("[data-act]")) render(); }
     const hits = root.getElementById("gs-list");
     if (hits && !e.target.closest(".gs")) hits.hidden = true;
     const b = e.target.closest("[data-act]");
@@ -736,7 +739,8 @@
     if (act === "note-save") { if (!S.noteText.trim()) { flash("Write the note first.", false); return; } saveTalent("POST", "/notes", { text: S.noteText }, "Note saved in Radar.", () => { S.noteOpen = false; S.noteText = ""; }); return; }
     if (act === "about-save") { saveTalent("PUT", "/about", { text: S.aboutText, was: S.talent.about }, "Note saved in Radar.", () => { S.aboutOpen = false; }); return; }
     if (act === "notes-all") { S.allNotes = true; render(); return; }
-    if (act === "pdf") { makePdf(!!b.getAttribute("data-named")); return; }
+    if (act === "pdf-menu") { S.pdfMenu = !S.pdfMenu; render(); const f = S.pdfMenu && root.querySelector(".pdf-menu button"); if (f) f.focus(); return; }
+    if (act === "pdf") { S.pdfMenu = false; makePdf(!!b.getAttribute("data-named")); return; }
     if (act === "pdf-cancel") { S.pdfOpen = false; render(); return; }
     if (act === "ask-hide") { S.askHidden[S.talent.id] = true; render(); return; }
     if (act === "ask-pick") { pick("ask", ".pdf,.docx"); return; }
@@ -911,6 +915,7 @@
     box().innerHTML = r && r.ok ? window.RadarHome.hits(r.data.items, { radarUrl: r.radarUrl }) : "<p>Couldn't search just now.</p>";
   }
   root.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && S.pdfMenu) { closeMenu(); const m = root.getElementById("rp-pdfbtn"); if (m) m.focus(); return; }
     if (e.target.id !== "gs") return;
     const l = root.getElementById("gs-list"), a = l && !l.hidden && l.querySelector("a");
     if (e.key === "Escape") { S.query = ""; e.target.value = ""; if (l) l.hidden = true; } else if (e.key === "Enter" && a) a.click();
