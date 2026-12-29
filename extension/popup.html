@@ -8,10 +8,13 @@
 <style>
 body { width: 400px; }
 .wrap { padding: 12px 14px 14px; gap: 12px; }
-.top { display: flex; align-items: center; gap: 8px; }
-.top img { width: 26px; height: 26px; }
-.top h1 { font-size: 16px; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.btn { padding: 5px 11px; font-size: 12px; }
+.top { display: flex; align-items: center; gap: 6px; }
+.top img.logo { height: 24px; width: auto; }
+.top h1 { font-size: 17px; margin: 0; flex: 1; font-weight: 700; }
+#mode .mode { margin: 0; }
+#home { display: flex; flex-direction: column; gap: 14px; min-height: 260px; }
+.note { font-size: 12.5px; color: var(--ink-soft); }
+.btn { padding: 5px 11px; font-size: 12px; text-decoration: none; }
 .icon { border: 0; background: transparent; font-size: 16px; cursor: pointer; color: var(--ink); min-width: 28px; min-height: 28px; border-radius: 6px; }
 .icon:hover { background: var(--surface-2); }
 </style>
@@ -19,15 +22,16 @@ body { width: 400px; }
 <body>
 <main class="wrap">
   <div class="top">
-    <img src="icons/icon48.png" alt="">
-    <h1 id="title">Home</h1>
+    <img class="logo" src="icons/logo.png" alt="nimbl.ai">
+    <h1 id="title">Radar</h1>
     <span id="chip"></span>
     <button class="icon" id="reload" type="button" title="Refresh" aria-label="Refresh">↻</button>
     <button class="btn btn-primary" id="open" type="button">Open Radar</button>
     <button class="icon" id="settings" type="button" title="Settings" aria-label="Settings">⚙</button>
   </div>
+  <div id="mode"></div>
   <div id="home"><p class="help">Loading your Radar numbers…</p></div>
-  <p class="help" id="foot">On LinkedIn, the Radar panel shows each person's record, with Home a click away. Select text on any page and right-click “Add to Radar…” to save it as a note or a job posting.</p>
+  <p class="help" id="foot">Select text on any page and right-click “Add to Radar…” to save it as a note or a job posting.</p>
 </main>
 <script src="home.js"></script>
 <script src="popup.js"></script>

@@ -155,6 +155,7 @@ app.delete("/api/extension-keys/:id", ensureAuthenticated, async (req, res) => {
     await ext.revokeKey(pool, req.params.id); res.json({ ok: true });
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to revoke the key." }); }
 });
+const extCandidate = require("./extcandidate");
 const extApi = express.Router();
 extApi.use(ext.keyAuth(pool));
 const as = (req) => actorPool(pool, req.extUser || "");
@@ -166,7 +167,19 @@ const wrap = (fn) => async (req, res) => {
 };
 extApi.get("/ping", wrap(async (req) => ({ ok: true, user: req.extUser })));
 extApi.get("/lookup", wrap((req) => ext.lookup(as(req), req.query)));
-extApi.get("/home", wrap((req) => ext.home(pool, { me: req.query.scope === "me" ? req.extUser : "" })));
+extApi.get("/home", wrap(async (req) => {
+  const [base, more] = await Promise.all([ext.home(pool, { me: req.query.scope === "me" ? req.extUser : "" }), extCandidate.home(pool)]);
+  return Object.assign(base, more);
+}));
+extApi.get("/search", wrap((req) => extCandidate.search(pool, req.query.q)));
+extApi.get("/talent/:id", wrap(async (req) => {
+  const t = await extCandidate.journey(pool, req.params.id);
+  if (!t) throw Object.assign(new Error("That candidate isn't in Radar any more."), { status: 404 });
+  return t;
+}));
+extApi.post("/talent/:id/messages", wrap((req) => extCandidate.saveMessages(as(req), req.params.id, req.body)));
+extApi.post("/talent/:id/roles", wrap((req) => extCandidate.markRole(as(req), req.params.id, req.body)));
+extApi.post("/role-suggestions", wrap((req) => extCandidate.suggestRoles(pool, req.body)));
 extApi.get("/me", wrap((req) => ext.me(pool, req.extUser, req.extKeyId, isOwner(req))));
 extApi.get("/profile", wrap((req) => ext.profile(pool, req.extUser, req.extKeyId, isOwner(req))));
 // Sign out: revoke the key this browser is using.
@@ -191,7 +204,7 @@ extApi.post("/talent", async (req, res) => {
       sourceText: b.profileText, source: "LinkedIn (Chrome extension)", notes: b.notes,
     });
     if (out.error) return res.status(out.status).json({ error: out.error, existingId: out.existingId || "" });
-    res.json({ id: out.talent.id, name: out.talent.name, stage: out.talent.stage });
+    res.json(await extCandidate.journey(pool, out.talent.id));
   } catch (err) { console.error(err); res.status(500).json({ error: "Couldn't save the candidate." }); }
 });
 extApi.post("/job-descriptions", wrap(async (req) => {

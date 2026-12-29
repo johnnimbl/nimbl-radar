@@ -1,0 +1,77 @@
+// Nimbl Radar extension: a candidate on LinkedIn. Where they are in the process, what has been said,
+// and the open jobs in Radar that could suit them. Pure rendering; content.js does the work.
+(() => {
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const day = (d) => (d ? window.RadarHome.fmtDay(d) + (d.slice(0, 4) !== String(new Date().getFullYear()) ? " " + d.slice(0, 4) : "") : "");
+  const nice = (e) => { e = String(e || ""); return e.includes("@") ? e.split("@")[0].split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") : e; };
+  const first = (n) => String(n || "").trim().split(/\s+/)[0] || "them";
+  const box = (title, right, body) => '<section class="box"><div class="box-h"><h2>' + title + "</h2>" + (right || "") + "</div>" + body + "</section>";
+
+  function journey(t, ctx) {
+    const at = t.stages.indexOf(t.stage), parked = at === -1;
+    const bar = '<div class="steps" role="img" aria-label="' + esc(parked ? "Parked" : "Step " + (at + 1) + " of " + t.stages.length + ": " + t.stage) + '">' +
+      t.stages.map((s, i) => "<i" + (i <= at ? ' class="on"' : "") + "></i>").join("") + "</div>";
+    const items = [];
+    t.applications.forEach((a) => items.push(["<strong>" + esc(a.company) + "</strong>" + (a.role ? ", " + esc(a.role) : ""), a.stage]));
+    t.calls.forEach((c) => {
+      const what = { prep: "Call being prepared", booked: "Call booked" + (c.date ? " for " + day(c.date) + (c.time ? ", " + esc(c.time) : "") : ""), done: "Call done, waiting for review", reviewed: "Call reviewed" + (c.recommendation ? ": " + esc(c.recommendation) : "") }[c.status] || "Call";
+      items.push(['<a href="' + esc(ctx.radarUrl + "/#talent/screen/" + encodeURIComponent(c.id)) + '" target="_blank" rel="noopener">' + what + "</a>", [c.role, c.interviewer].filter(Boolean).join(" · ")]);
+    });
+    if (t.nextCheckIn) items.push(["Next check-in", day(t.nextCheckIn)]);
+    items.push(["Last contact", t.lastContacted ? day(t.lastContacted) : "None logged"]);
+    items.push(["Added to Talent", day(t.addedOn) + (t.addedBy ? " by " + nice(t.addedBy) : "")]);
+    return box("Journey", '<a class="box-link" href="' + esc(ctx.radarUrl + "/#talent/" + encodeURIComponent(t.id)) + '" target="_blank" rel="noopener">Open in Radar</a>',
+      '<div class="step-t"><strong>' + esc(t.stage) + "</strong><span>" + (parked ? "Not being put forward" : at + 1 < t.stages.length ? "Next: " + esc(t.stages[at + 1]) : "") + "</span></div>" + bar +
+      '<ul class="plain-list">' + items.map((x) => "<li><span class=\"lead\">" + x[0] + "</span><span>" + (x[1] ? esc(x[1]) : "") + "</span></li>").join("") + "</ul>");
+  }
+
+  // ctx.unsaved: messages in the open LinkedIn chat that Radar doesn't have yet (null = no chat open)
+  function messages(t, ctx) {
+    const them = first(t.name), all = t.messages, shown = ctx.allMessages ? all : all.slice(0, 3);
+    let h = "";
+    const save = !(ctx.unsaved && ctx.unsaved.length) ? "" : '<button type="button" class="btn btn-primary btn-full" data-act="chat-save"' + (ctx.busy ? " disabled" : "") + ">" + (ctx.busy ? "Saving…" : "Save " + ctx.unsaved.length + (all.length ? " new" : "") + (ctx.unsaved.length === 1 ? " message" : " messages") + " from this chat") + "</button>";
+    if (shown.length) {
+      if (!ctx.allMessages && (all.length > 3 || shown.some((m) => m.text.length > 260))) h += '<button type="button" class="link" data-act="msgs-all">Show ' + (all.length > 3 ? "all " + (t.messageCount > all.length ? "of the last " : "") + all.length : "in full") + "</button>";
+      h += '<ul class="msgs">' + shown.slice().reverse().map((m) => {
+        const inbound = m.direction === "Inbound", note = m.type === "Note" || m.type === "Client feedback";
+        const who = note ? m.type : inbound ? them : m.author && ctx.me && m.author.toLowerCase() === String(ctx.me.email).toLowerCase() ? "You" : nice(m.author) || "Nimbl";
+        const long = m.text.length > 260 && !ctx.allMessages;
+        return '<li class="' + (note ? "m-note" : inbound ? "m-in" : "m-out") + '"><div class="m-meta"><strong>' + esc(who) + "</strong> " + esc(day(m.date)) + (m.type !== "LinkedIn message" && !note ? " · " + esc(m.type) : "") + '</div><div class="m-text">' + esc(long ? m.text.slice(0, 250).trim() + "…" : m.text) + "</div></li>";
+      }).join("") + "</ul>";
+    } else if (!(ctx.unsaved && ctx.unsaved.length)) {
+      h += '<p class="note">Nothing saved yet. ' + (ctx.onProfile ? "Click Message on their profile to open your chat" : "Open your chat with " + esc(them)) + ", then save it here in one click.</p>";
+    }
+    h += save;
+    if (ctx.unsaved && !ctx.unsaved.length) h += '<p class="note">This chat is up to date in Radar.</p>';
+    if (ctx.logOpen) {
+      h += '<div class="stack"><div class="mode mode-sm" role="group" aria-label="Who wrote it?"><button type="button" data-act="log-dir" data-dir="Outbound" aria-pressed="' + (ctx.logDir !== "Inbound") + '">I wrote</button><button type="button" data-act="log-dir" data-dir="Inbound" aria-pressed="' + (ctx.logDir === "Inbound") + '">' + esc(them) + " wrote</button></div>" +
+        '<textarea id="rp-log" data-log rows="4" aria-label="Message">' + esc(ctx.logText) + '</textarea><div class="row"><button type="button" class="btn btn-primary" data-act="log-save">Save</button><button type="button" class="btn" data-act="log-cancel">Cancel</button></div></div>';
+    }
+    return box("Messages", ctx.logOpen ? "" : '<button type="button" class="link" data-act="log-open">Add by hand</button>', h);
+  }
+
+  const fit = (n) => (n >= 75 ? ["Strong", "fit-3"] : n >= 62 ? ["Good", "fit-2"] : ["Maybe", "fit-1"]);
+  // ctx.roles: { loading, error, items, known, checked }
+  function roles(ctx) {
+    const r = ctx.roles;
+    if (!r) return "";
+    let h = "";
+    if (r.loading) h = '<p class="note">Looking through the open jobs in Radar…</p>';
+    else if (r.error) h = '<p class="note">' + esc(r.error) + '</p><div class="row"><button type="button" class="btn" data-act="roles-retry">Try again</button></div>';
+    else if (!r.items.length) h = '<p class="note">' + (r.known ? "None of the " + r.checked + " open jobs in Radar looks like a fit right now." : "There isn't enough on this profile to compare with your open jobs.") + "</p>";
+    else {
+      const shown = ctx.allRoles ? r.items : r.items.slice(0, 3);
+      h = '<ul class="jobs">' + shown.map((x, i) => {
+        const f = fit(x.score), check = x.gap || x.check.slice(0, 2).join(". ");
+        return '<li><div class="job-h"><span class="kind ' + f[1] + '">' + f[0] + '</span><div class="job-t">' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.title) + "</a>" : "<strong>" + esc(x.title) + "</strong>") +
+          '<span><a class="quiet" href="' + esc(ctx.radarUrl + "/#lead/" + encodeURIComponent(x.leadId)) + '" target="_blank" rel="noopener">' + esc(x.company) + "</a>" + (x.posted ? " · posted " + esc(day(x.posted)) : "") + "</span></div></div>" +
+          (x.why || x.good.length ? '<p class="job-n"><b>Fits:</b> ' + esc(x.why || x.good.join(", ")) + "</p>" : "") + (check ? '<p class="job-n"><b>Check:</b> ' + esc(check) + "</p>" : "") +
+          (ctx.canMark ? '<div class="row">' + (x.saved ? '<span class="note">✓ Saved as a match</span>' : '<button type="button" class="btn" data-act="role-keep" data-i="' + i + '">Save as a match</button>') + '<button type="button" class="link" data-act="role-drop" data-i="' + i + '">Not a match</button></div>' : "") + "</li>";
+      }).join("") + "</ul>";
+      if (r.items.length > shown.length) h += '<button type="button" class="link" data-act="roles-all">Show ' + (r.items.length - shown.length) + " more</button>";
+    }
+    return box("Jobs that could suit " + esc(first(ctx.name)), "", h);
+  }
+
+  window.RadarTalent = { journey, messages, roles, first };
+})();

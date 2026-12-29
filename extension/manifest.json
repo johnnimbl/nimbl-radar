@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Nimbl Radar",
   "short_name": "Radar",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Use Nimbl Radar on LinkedIn: see who is already in Radar, save people, insert drafts and log touches. You always press Send yourself.",
   "icons": {
     "16": "icons/icon16.png",
@@ -40,6 +40,7 @@
       ],
       "js": [
         "home.js",
+        "talent.js",
         "content.js"
       ],
       "run_at": "document_idle"
@@ -56,7 +57,8 @@
       "resources": [
         "panel.css",
         "home.css",
-        "icons/icon32.png"
+        "icons/icon32.png",
+        "icons/logo.png"
       ],
       "matches": [
         "https://www.linkedin.com/*"

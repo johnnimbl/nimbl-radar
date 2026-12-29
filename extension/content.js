@@ -7,7 +7,6 @@
   window.__nimblRadar = true;
 
   const CONN_LIMIT = 300; // LinkedIn Premium connection notes
-  const HOME_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7.2 8 2l6 5.2V14H9.7v-4H6.3v4H2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
   const TOUCH_LABEL = { 1: "Connection note", 2: "First message", 3: "Follow-up", 4: "Value add", 5: "Last note" };
 
   // ---------- shadow-root panel ----------
@@ -41,8 +40,13 @@
     scope: "team",         // Home numbers: "team" or "me"
     me: null,              // who the extension is signed in as {email, name, photo, isOwner}
     prof: null, profLoading: false, profError: "",
+    mode: "clients",       // which job you're doing: "clients" or "talent" (the switch at the top)
+    lastMode: "clients",   // your last choice; someone known only on one side opens on that side
+    roles: null, allRoles: false, allMessages: false, // candidate: jobs that could suit them, and their messages
+    thread: null,          // messages in the open LinkedIn chat with this person, or null
+    logOpen: false, logDir: "Outbound", logText: "",
+    query: "",             // Home search
   };
-  chrome.storage.local.get({ panelOpen: true, panelWide: false }).then((v) => { S.open = v.panelOpen; S.wide = v.panelWide; render(); });
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // "kai@nimbl.ai" -> " · by Kai" (who logged it in Radar; older entries have no author)
@@ -117,56 +121,117 @@
     return me ? slugOf(me.getAttribute("href")) : "";
   }
 
-  function readConversation() {
-    const scope = document.querySelector(".msg-thread, .msg-convo-wrapper, main") || document;
-    const mine = ownSlug();
-    const links = [...scope.querySelectorAll('a[href*="/in/"]')];
-    const counts = {};
-    let firstName = "";
-    links.forEach((a) => {
-      const s = slugOf(a.getAttribute("href"));
-      if (!s || s === mine) return;
-      counts[s] = (counts[s] || 0) + (a.closest(".msg-entity-lockup, .msg-thread__link-to-profile, header") ? 5 : 1);
-    });
-    const headerLink = scope.querySelector('.msg-thread__link-to-profile[href*="/in/"], .msg-entity-lockup a[href*="/in/"]');
-    const slug = (headerLink && slugOf(headerLink.getAttribute("href"))) || Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || "";
-    const titleEl = scope.querySelector(".msg-entity-lockup__entity-title, h2.msg-entity-lockup__entity-title, .msg-thread__link-to-profile");
-    firstName = text(titleEl);
-    if (!slug && !firstName) return null;
-    return { slug, linkedin: slug ? "https://www.linkedin.com/in/" + slug + "/" : "", name: firstName, title: "", location: "", company: "" };
+  // LinkedIn draws its message windows inside a shadow root (2026), so look there as well.
+  function roots() {
+    const out = [document];
+    document.querySelectorAll("body > *, body > * > *").forEach((e) => { if (e !== host && e.shadowRoot) out.push(e.shadowRoot); });
+    return out;
+  }
+  const deepAll = (sel) => roots().flatMap((r) => [...r.querySelectorAll(sel)]);
+  const fold = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[łŁ]/g, "l").replace(/[^\p{L}\s'-]/gu, " ").toLowerCase().split(/\s+/).filter(Boolean);
+  const sameName = (a, b) => { a = fold(a); b = fold(b); const [x, y] = a.length < b.length ? [a, b] : [b, a]; return x.length > 1 || a.length === b.length ? x.length > 0 && x.every((w) => y.includes(w)) : false; };
+
+  // "Today", "Monday", "Dec 5", "Dec 5, 2025" -> 2026-12-05 ("" when it can't be read)
+  function headingDate(t) {
+    t = String(t || "").trim();
+    const d = new Date(); d.setHours(12, 0, 0, 0);
+    const iso = (x) => x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
+    if (/^today$/i.test(t)) return iso(d);
+    if (/^yesterday$/i.test(t)) { d.setDate(d.getDate() - 1); return iso(d); }
+    const wd = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].indexOf(t.toLowerCase());
+    if (wd !== -1) { d.setDate(d.getDate() - ((d.getDay() - wd + 7) % 7 || 7)); return iso(d); }
+    if (!/[a-z]{3}/i.test(t) || !/\d/.test(t)) return "";
+    const hasYear = /\b(19|20)\d\d\b/.test(t), x = new Date(hasYear ? t : t + " " + d.getFullYear());
+    if (isNaN(x)) return "";
+    x.setHours(12);
+    if (!hasYear && x > d) x.setFullYear(x.getFullYear() - 1);
+    return iso(x);
   }
 
-  function lastReplyFromThem(otherName) {
-    const sel = String(window.getSelection() || "").trim();
-    if (sel && !host.contains(document.activeElement)) return sel;
-    const msgs = [];
-    let sender = "";
-    document.querySelectorAll(".msg-s-message-list__event, li.msg-s-message-list__event").forEach((li) => {
-      const n = li.querySelector(".msg-s-message-group__name, .msg-s-message-group__profile-link");
+  // The messages on screen in one chat window, oldest first.
+  function readMessages(win) {
+    const out = [];
+    let sender = "", date = "";
+    win.querySelectorAll(".msg-s-message-list__event").forEach((li) => {
+      const h = li.querySelector(".msg-s-message-list__time-heading");
+      if (h) date = headingDate(h.textContent) || date;
+      const n = li.querySelector(".msg-s-message-group__name");
       if (n) sender = text(n);
       li.querySelectorAll(".msg-s-event-listitem__body").forEach((b) => {
-        msgs.push({ sender, text: (b.innerText || "").trim(), other: !!b.closest(".msg-s-event-listitem--other") });
+        const t = (b.innerText || b.textContent || "").trim();
+        if (t) out.push({ sender, text: t, date, direction: b.closest(".msg-s-event-listitem--other") ? "Inbound" : "Outbound" });
       });
     });
-    const first = (otherName || "").split(" ")[0].toLowerCase();
-    for (let i = msgs.length - 1; i >= 0; i--) {
-      const m = msgs[i];
-      if (m.other || (first && m.sender.toLowerCase().startsWith(first))) return m.text;
-    }
-    return "";
+    return out;
+  }
+
+  // The open chat with this person. Never a group chat, and never a chat with somebody else.
+  function chatWith(name) {
+    if (!name) return null;
+    return deepAll(".msg-overlay-conversation-bubble, .msg-thread").find((w) => {
+      if (/is-minimized/.test(w.className) || !visible(w)) return false;
+      const others = [...new Set(readMessages(w).filter((m) => m.direction === "Inbound").map((m) => m.sender))];
+      if (others.length > 1) return false;
+      const title = w.querySelector('.msg-overlay-bubble-header__title, header a[href*="/in/"], .msg-entity-lockup__entity-title, .msg-overlay-bubble-header a[href*="/in/"]') || w.querySelector('a[href*="/in/"]:not(.msg-s-event-listitem__link)');
+      return others.length ? sameName(others[0], name) : sameName(text(title), name);
+    }) || null;
+  }
+  const personName = () => (S.talent && S.mode === "talent" && S.talent.name) || (S.person && S.person.name) || (S.contact && S.contact.name) || "";
+  function openThread() { const w = chatWith((S.person && S.person.name) || personName()); return w ? readMessages(w) : null; }
+  // What's in the open chat that Radar doesn't have yet.
+  function unsaved() {
+    if (!S.thread || !S.talent) return null;
+    const key = (d, t) => d + "|" + String(t).replace(/\s+/g, " ").trim().toLowerCase(), have = {};
+    S.talent.messages.filter((m) => m.type === "LinkedIn message").forEach((m) => { const k = key(m.direction, m.text); have[k] = (have[k] || 0) + 1; });
+    return S.thread.filter((m) => { const k = key(m.direction, m.text); if (have[k]) { have[k]--; return false; } return true; });
+  }
+
+  function ownSlug() {
+    const me = document.querySelector('.global-nav__me a[href*="/in/"], a.global-nav__me-link[href*="/in/"], .feed-identity-module a[href*="/in/"]');
+    return me ? slugOf(me.getAttribute("href")) : "";
+  }
+
+  function readConversation() {
+    const scope = deepAll(".msg-thread, .msg-convo-wrapper:not(.msg-overlay-conversation-bubble)")[0] || document.querySelector("main") || document;
+    const mine = ownSlug();
+    const counts = {};
+    // Inside messages LinkedIn links to internal ids (ACoAA…), which aren't profile addresses.
+    const real = (href) => { const x = slugOf(href); return x && x !== mine && !/^acoaa/.test(x) ? x : ""; };
+    scope.querySelectorAll('a[href*="/in/"]').forEach((a) => {
+      const x = real(a.getAttribute("href"));
+      if (x) counts[x] = (counts[x] || 0) + (a.closest(".msg-entity-lockup, .msg-thread__link-to-profile, header") ? 5 : 1);
+    });
+    const headerLink = scope.querySelector('.msg-thread__link-to-profile[href*="/in/"], .msg-entity-lockup a[href*="/in/"]');
+    const slug = (headerLink && real(headerLink.getAttribute("href"))) || Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || "";
+    const inbound = [...new Set(readMessages(scope).filter((m) => m.direction === "Inbound").map((m) => m.sender))];
+    const name = text(scope.querySelector(".msg-entity-lockup__entity-title, .msg-thread__link-to-profile")) || (inbound.length === 1 ? inbound[0] : "");
+    if (!slug && !name) return null;
+    return { slug, linkedin: slug ? "https://www.linkedin.com/in/" + slug + "/" : "", name, title: "", location: "", company: "" };
+  }
+
+  function lastReplyFromThem(name) {
+    const sel = String(window.getSelection() || "").trim();
+    if (sel && !host.contains(document.activeElement)) return sel;
+    const w = chatWith(name), msgs = w ? readMessages(w).filter((m) => m.direction === "Inbound") : [];
+    return msgs.length ? msgs[msgs.length - 1].text : "";
   }
 
   // ---------- writing into LinkedIn's boxes (never sends) ----------
   let lastEditable = null;
   document.addEventListener("focusin", (e) => {
-    const t = e.target;
-    if (t && t !== host && (t.isContentEditable || t.tagName === "TEXTAREA")) lastEditable = t;
+    const t = e.composedPath()[0]; // the real box, also inside a shadow root
+    if (t && t !== host && !root.contains(t) && (t.isContentEditable || t.tagName === "TEXTAREA")) lastEditable = t;
   }, true);
 
   function findBox() {
-    const modal = document.querySelector('.artdeco-modal textarea[name="message"], .artdeco-modal #custom-message, .artdeco-modal textarea, [role="dialog"] textarea');
-    const editors = [...document.querySelectorAll('.msg-form__contenteditable[contenteditable="true"], div[role="textbox"][contenteditable="true"]')].reverse();
-    return [modal, lastEditable, ...editors].find((el) => el && visible(el)) || null;
+    const modal = deepAll('.artdeco-modal textarea[name="message"], .artdeco-modal #custom-message, .artdeco-modal textarea, [role="dialog"] textarea')[0];
+    const BOX = '.msg-form__contenteditable[contenteditable="true"], div[role="textbox"][contenteditable="true"]';
+    const chat = chatWith(personName());
+    // Someone else's chat may be open too: with this person's chat on screen, only ever fill that one.
+    if (chat && !(modal && visible(modal))) return chat.querySelector(BOX);
+    const inOtherChat = (el) => !!el.closest(".msg-overlay-conversation-bubble");
+    const editors = deepAll(BOX).filter((el) => !inOtherChat(el) || S.page.type === "messaging").reverse();
+    return [modal, lastEditable && !inOtherChat(lastEditable) ? lastEditable : null, ...editors].find((el) => el && visible(el)) || null;
   }
 
   function fillBox(el, value) {
@@ -178,13 +243,9 @@
       el.dispatchEvent(new Event("change", { bubbles: true }));
       return;
     }
-    const sel = window.getSelection();
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    sel.removeAllRanges();
-    sel.addRange(range);
+    // selectAll + insertText act on the focused box, which also works inside a shadow root.
     let ok = false;
-    try { ok = document.execCommand("insertText", false, value); } catch (e) { ok = false; }
+    try { document.execCommand("selectAll"); ok = document.execCommand("insertText", false, value); } catch (e) { ok = false; }
     if (!ok || !(el.innerText || "").trim()) {
       el.textContent = "";
       value.split("\n").forEach((line) => {
@@ -201,11 +262,12 @@
   }
 
   // ---------- data ----------
-  let loadSeq = 0;
+  let loadSeq = 0, viewKey = "";
   async function refresh() {
     const seq = ++loadSeq;
     const pg = S.page;
     S.contact = null; S.talent = null; S.companies = []; S.chosenLead = null; S.searchResults = null; S.search = ""; S.replyOpen = false;
+    S.roles = null; S.allRoles = false; S.allMessages = false; S.thread = null; S.logOpen = false; S.logText = ""; S.mode = S.lastMode;
     S.error = ""; S.needsKey = false; S.flash = null; S.person = null;
     if (!pg) { render(); return; }
     if (pg.type === "other") { S.view = "home"; render(); if (S.otherOpen) loadHome(); return; }
@@ -230,9 +292,26 @@
     S.companies = r.data.companies || [];
     S.talent = r.data.talent || null;
     if (!S.contact && S.companies.length === 1) S.chosenLead = S.companies[0];
+    // Someone Radar only knows as a client or only as a candidate opens on that side.
+    if (!!S.contact !== !!S.talent) S.mode = S.talent ? "talent" : "clients";
+    S.thread = openThread();
     render();
+    if (S.mode === "talent") loadRoles();
     loadHome(); // keeps the Home count in the switch current (cached for a minute)
     loadMe();
+  }
+
+  // Open jobs in Radar that could suit this candidate. The profile text is only used to compare.
+  async function loadRoles(force) {
+    if (!S.person || (!S.talent && S.page.type !== "profile") || (S.roles && !force)) return;
+    const seq = loadSeq;
+    S.roles = { loading: true, items: [] }; render();
+    if (S.page.type === "profile") await new Promise((ok) => setTimeout(ok, 1200)); // let LinkedIn finish drawing the profile
+    if (seq !== loadSeq) return;
+    const r = await api("POST", "/role-suggestions", { talentId: S.talent ? S.talent.id : "", headline: S.person.title, location: S.person.location, profileText: S.page.type === "profile" ? profileText() : "" });
+    if (seq !== loadSeq) return;
+    S.roles = r && r.ok ? r.data : { error: (r && r.error) || "Couldn't reach Radar.", items: [] };
+    render();
   }
 
   // Home dashboard data (cached for a minute; ↻ reloads it).
@@ -262,6 +341,23 @@
     else { S.profError = (r && r.error) || "Couldn't reach Radar."; S.needsKey = !!(r && r.needsKey); }
     render();
   }
+  function setMode(m) {
+    S.mode = S.lastMode = m === "talent" ? "talent" : "clients";
+    chrome.storage.local.set({ mode: S.mode });
+    render();
+    if (S.view === "person" && S.mode === "talent") loadRoles();
+  }
+  async function saveMessages(list) {
+    const seq = loadSeq;
+    S.busy = true; render();
+    const r = await api("POST", "/talent/" + encodeURIComponent(S.talent.id) + "/messages", { messages: list });
+    S.busy = false;
+    if (seq !== loadSeq) { render(); return; }
+    if (r && r.ok) {
+      S.talent = r.data.talent; S.logOpen = false; S.logText = ""; S.homeAt = 0;
+      flash(r.data.saved ? (r.data.saved === 1 ? "Message saved" : r.data.saved + " messages saved") + " in Radar." : "Radar already had " + (list.length === 1 ? "that one." : "those."), true);
+    } else flash((r && r.error) || "Couldn't save. Try again.", false);
+  }
   function onPersonPage() { return !!(S.page && S.page.type !== "other"); }
   // Signed in or out from the settings page or Radar: start fresh.
   chrome.storage.onChanged.addListener((ch, area) => {
@@ -277,6 +373,7 @@
     if (r && r.ok) { S.searchResults = r.data.items; S.radarUrl = r.radarUrl; render(); }
   }
 
+  const localDay = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   function draftText(d) { return S.edits[d.id] != null ? S.edits[d.id] : d.body; }
   function nextTouch(c) { return Math.min(5, (c.step || 0) + 1); }
   function followLabel(iso) {
@@ -294,7 +391,7 @@
     if (!pg) { wrap.innerHTML = ""; return; }
     if (!isOpen()) {
       wrap.innerHTML = '<button type="button" class="tab" data-act="open" aria-label="Open the Nimbl Radar panel">' +
-        (S.contact ? '<span class="dot" aria-hidden="true"></span>' : "") + "Radar</button>";
+        (S.contact || S.talent ? '<span class="dot" title="Already in Radar" aria-hidden="true"></span>' : "") + "Radar</button>";
       return;
     }
     const onPerson = pg.type !== "other";
@@ -310,50 +407,76 @@
       if (S.needsKey) body = '<p>Sign in to connect the extension to your Radar account.</p><div class="row"><button type="button" class="btn btn-primary" data-act="signin">Sign in with Google</button></div>';
       else if (S.homeError) body = '<div class="msg err">' + esc(S.homeError) + '</div><div class="row"><button type="button" class="btn" data-act="retry">Try again</button></div>';
       else if (!S.home) body = '<p class="muted">Loading your Radar numbers…</p>';
-      else body = window.RadarHome.render(S.home, { radarUrl: S.radarUrl, wide: S.wide });
+      else body = window.RadarHome.render(S.home, { radarUrl: S.radarUrl, wide: S.wide, mode: S.mode, me: S.me, search: S.query });
     } else if (S.loading) body = '<p class="muted">Looking this person up in Radar…</p>';
     else if (S.needsKey) body = '<p>Sign in to connect the extension to your Radar account.</p><div class="row"><button type="button" class="btn btn-primary" data-act="signin">Sign in with Google</button></div>';
     else if (S.error) body = '<div class="msg err">' + esc(S.error) + '</div><div class="row"><button type="button" class="btn" data-act="retry">Try again</button></div>';
     else if (!S.person) body = pg.type === "messaging" ? '<p class="muted">Open a conversation to see that person in Radar.</p>' : '<p class="muted">Couldn\'t read this profile.</p><div class="row"><button type="button" class="btn" data-act="retry">Try again</button></div>';
+    else if (S.mode === "talent") body = renderCandidate();
     else if (S.contact) body = renderContact(S.contact);
     else body = renderAdd(S.person);
     if (S.flash) body = '<div class="msg ' + (S.flash.ok ? "ok" : "err") + '" role="status">' + esc(S.flash.text) + "</div>" + body;
+    const keep = holdFocus();
     wrap.innerHTML =
       '<section class="panel' + (S.wide ? " wide" : "") + '" aria-label="Nimbl Radar">' +
-        '<div class="top"><div class="head"><img src="' + chrome.runtime.getURL("icons/icon32.png") + '" alt=""><strong>Nimbl Radar</strong>' +
+        '<div class="top"><div class="head"><img class="logo" src="' + chrome.runtime.getURL("icons/logo.png") + '" alt="nimbl.ai"><strong>Radar</strong>' +
           (S.me ? window.RadarHome.chip(S.me, {}, profView) : "") +
-          '<button type="button" class="icon-btn" data-act="wide" title="' + (S.wide ? "Show less" : (homeView ? "Wider dashboard" : "Show the full client card")) + '" aria-label="' + (S.wide ? "Show less" : "Show more") + '" aria-pressed="' + !!S.wide + '">' + (S.wide ? "⇥" : "⇤") + "</button>" +
+          '<button type="button" class="btn wide-btn" data-act="wide" title="' + (S.wide ? "Back to the narrow panel" : "Show more on the screen") + '" aria-pressed="' + !!S.wide + '">' + (S.wide ? "Shrink" : "Expand") + "</button>" +
           '<button type="button" class="icon-btn" data-act="retry" title="Refresh" aria-label="Refresh">↻</button>' +
           '<button type="button" class="icon-btn" data-act="close" title="Hide panel" aria-label="Hide panel">–</button></div>' +
-          renderSwitch(onPerson, homeView) + "</div>" +
+          window.RadarHome.modeSwitch(S.mode) + renderSwitch(onPerson, homeView) + "</div>" +
         '<div class="body">' + body + "</div>" +
       "</section>";
     window.RadarHome.fixAvatars(wrap);
+    keep();
+  }
+  // Redrawing replaces the whole panel: put the scroll position and the box being typed in back.
+  function holdFocus() {
+    const p = wrap.querySelector(".panel"), top = p ? p.scrollTop : 0, key = viewKey, a = root.activeElement;
+    viewKey = [S.key, S.view, S.mode, S.person && S.person.linkedin].join("|");
+    const id = a && a.id, at = a && a.selectionStart, end = a && a.selectionEnd;
+    return () => {
+      const n = wrap.querySelector(".panel");
+      if (n && key === viewKey) n.scrollTop = top;
+      const el = id && root.getElementById(id);
+      if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(at, end); } catch (e) { /* not a text box */ } }
+    };
   }
 
-  // Two-part switch under the header: [ person ] [ Home · follow-ups due ]. Always visible (sticky).
+  // Tabs under the switch: [ person ] [ Home ].
   function renderSwitch(onPerson, homeView) {
-    const due = S.home ? S.home.todo.followUps.length : 0;
-    const name = (S.contact && S.contact.name) || (S.person && S.person.name) || "";
+    const t = S.home && S.home.talent;
+    const due = !S.home ? 0 : S.mode === "talent" ? (t ? t.toAnswer.length + t.checkIns.length : 0) : S.home.todo.followUps.length;
+    const name = personName();
     const who = name ? String(name).split(" ")[0] : (S.page && S.page.type === "messaging" ? "Conversation" : "Profile");
     const tab = (view, label, sel) => '<button type="button" role="tab" data-act="view" data-view="' + view + '" aria-selected="' + sel + '">' + label + "</button>";
-    const home = HOME_ICON + "<span>Home</span>" + (due ? '<span class="sw-count" title="Follow-ups due">' + due + "</span>" : "");
-    return '<div class="switch" role="tablist" aria-label="Panel view">' +
-      (onPerson ? tab("person", '<span class="who">' + esc(who) + "</span>", S.view === "person") : "") + tab("home", home, homeView) + "</div>";
+    return '<div class="tabs" role="tablist" aria-label="Panel view">' +
+      (onPerson ? tab("person", '<span class="who">' + esc(who) + "</span>", S.view === "person") : "") + tab("home", "Home" + (due ? '<span class="sw-count" title="To do">' + due + "</span>" : ""), homeView) + "</div>";
   }
 
-  // Right under the name on every profile, whether or not they're also a client contact: "Add to
-  // Talent", or where they stand once they're in. Conversations only show the second one, because
-  // the headline and profile text come from the profile page.
-  function renderTalent() {
-    const t = S.talent;
+  // One line on each side of the switch, saying how this person stands on the other side.
+  function otherSide() {
+    const f = esc(personName().split(" ")[0] || "They");
+    if (S.mode === "talent") return S.contact ? '<div class="other">' + f + " is also a client contact at " + esc((S.contact.lead || {}).company || "a company") + '. <button type="button" class="link" data-act="mode" data-mode="clients">See client side</button></div>' : "";
+    if (S.talent) return '<div class="other">' + f + " is also a candidate: " + esc(S.talent.stage) + '. <button type="button" class="link" data-act="mode" data-mode="talent">See their journey</button></div>';
+    return S.page.type === "profile" ? '<div class="other">A candidate instead? <button type="button" class="link" data-act="mode" data-mode="talent">Switch to Talent</button></div>' : "";
+  }
+  const field = (id, label, value) => '<label for="rp-' + id + '">' + label + '<input type="text" id="rp-' + id + '" value="' + esc(value) + '"></label>';
+
+  // The Talent side of a person: their journey, messages and jobs that could suit them.
+  function renderCandidate() {
+    const T = window.RadarTalent, t = S.talent, p = S.person, onProfile = S.page.type === "profile";
+    const ctx = { radarUrl: S.radarUrl, me: S.me, busy: S.busy, onProfile, unsaved: unsaved(), allMessages: S.allMessages || S.wide, allRoles: S.allRoles || S.wide, roles: S.roles, canMark: !!t,
+      name: (t && t.name) || p.name, logOpen: S.logOpen, logDir: S.logDir, logText: S.logText };
+    const who = '<div class="who-h"><div class="row"><span class="name">' + esc(ctx.name || "This person") + '</span><span class="chip ' + (t ? "teal" : "warn") + '">' + (t ? esc(t.stage) : "Not in Talent") + "</span></div>" +
+      ((t ? t.headline : "") || p.title ? '<div class="sub">' + esc((t && t.headline) || p.title) + "</div>" : "") + "</div>";
     if (!t) {
-      if (S.page.type !== "profile") return "";
-      return '<button type="button" class="btn btn-primary btn-full" data-act="add-talent"' + (S.busy ? " disabled" : "") + ">" + (S.savingTalent ? "Adding…" : "+ Add to Talent") + "</button>";
+      if (!onProfile) return who + otherSide() + '<p class="note">Open their profile to add them to Talent.</p>';
+      return who + otherSide() + '<button type="button" class="btn btn-primary btn-full" data-act="add-talent"' + (S.busy ? " disabled" : "") + ">" + (S.savingTalent ? "Adding…" : "+ Add to Talent") + "</button>" +
+        '<details class="box"><summary>Check their details first</summary><div class="stack">' + field("name", "Name", p.name) + field("title", "Title", p.title) + field("loc", "Location", p.location) + "</div></details>" + T.roles(ctx);
     }
-    const link = S.radarUrl ? S.radarUrl + "/#talent/" + encodeURIComponent(t.id) : "";
-    return '<div class="talent-in"><span><strong>✓ In Talent</strong>' + (t.stage ? " · " + esc(t.stage) : "") + "</span>" +
-      (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">Open in Radar ↗</a>' : "") + "</div>";
+    const left = T.journey(t, ctx) + T.messages(t, ctx), right = T.roles(ctx);
+    return who + otherSide() + (S.wide ? '<div class="cols"><div class="stack">' + left + '</div><div class="stack">' + right + "</div></div>" : left + right);
   }
 
   function renderContact(c) {
@@ -364,7 +487,7 @@
     let h = '<div class="sec"><div class="row"><span class="name">' + esc(c.name) + '</span><span class="chip ' + stageCls + '">' + esc(c.stage) + "</span></div>" +
       (c.title || c.location ? '<div class="sub">' + esc([c.title, c.location].filter(Boolean).join(" · ")) + "</div>" : "") +
       '<div class="row sub">' + esc(lead.company || "") + (radarLink ? ' · <a href="' + esc(radarLink) + '" target="_blank" rel="noopener">Open in Radar ↗</a>' : "") + "</div>" +
-      '<div class="sub">Touch ' + (c.step || 0) + " of 5" + (c.nextFollowUp ? " · " + esc(followLabel(c.nextFollowUp)) : "") + "</div>" + renderTalent() + "</div>";
+      '<div class="sub">Touch ' + (c.step || 0) + " of 5" + (c.nextFollowUp ? " · " + esc(followLabel(c.nextFollowUp)) : "") + "</div></div>" + otherSide();
     if (c.agentFound) {
       h += '<div class="warnbox"><strong>Found by the agent.</strong><span>Check that the title on this profile still matches before you reach out.</span>' +
         '<div class="row"><button type="button" class="btn" data-act="checked">Title looks right</button></div></div>';
@@ -401,7 +524,7 @@
     const timeline = acts.length
       ? '<div class="sec"><h3>' + (S.wide ? "Timeline with " + esc(c.name.split(" ")[0]) : "Recent") + '</h3><ul class="acts">' + acts.slice(0, S.wide ? 25 : 3).map((a) => {
           const full = S.wide ? (a.summary || "") : (a.summary || "").slice(0, 160) + (a.summary && a.summary.length > 160 ? "…" : "");
-          return '<li><div class="meta">' + esc(a.date) + " · " + esc(a.type) + (a.direction === "Inbound" ? " · from them" : "") + byWho(a.author) + '</div><div class="act-text">' + esc(full) + "</div></li>";
+          return '<li><div class="meta">' + esc(window.RadarHome.fmtDay(a.date)) + " · " + esc(a.type) + (a.direction === "Inbound" ? " · from them" : "") + byWho(a.author) + '</div><div class="act-text">' + esc(full) + "</div></li>";
         }).join("") + "</ul></div>"
       : "";
     if (!S.wide) {
@@ -473,12 +596,10 @@
 
   function renderAdd(p) {
     const list = S.searchResults || S.companies;
-    let h = '<div class="sec"><div class="row"><span class="name">' + esc(p.name || "This person") + '</span>' + (S.talent ? "" : '<span class="chip warn">Not in Radar</span>') + "</div>" + renderTalent() + "</div>";
+    let h = '<div class="sec"><div class="row"><span class="name">' + esc(p.name || "This person") + '</span>' + '<span class="chip warn">Not a client contact</span></div></div>' + otherSide();
     if (S.page.type === "messaging" && !p.slug) return h + '<p class="note">Open their profile to add them to Radar.</p>';
-    h += '<div class="sec"><label for="rp-name">Name<input type="text" id="rp-name" value="' + esc(p.name) + '"></label>' +
-      '<label for="rp-title">Title<input type="text" id="rp-title" value="' + esc(p.title) + '"></label>' +
-      '<label for="rp-loc">Location<input type="text" id="rp-loc" value="' + esc(p.location) + '"></label></div>';
-    h += '<div class="sec"><h3>Or save as a client contact</h3>' +
+    h += '<div class="sec">' + field("name", "Name", p.name) + field("title", "Title", p.title) + field("loc", "Location", p.location) + "</div>";
+    h += '<div class="sec"><h3>Company</h3>' +
       '<input type="search" id="rp-search" aria-label="Search companies in Radar" placeholder="Search companies…" value="' + esc(S.search || "") + '">';
     if (list && list.length) {
       h += list.map((l) => '<button type="button" class="pick" data-act="pick" data-id="' + esc(l.id) + '" aria-pressed="' + (S.chosenLead && S.chosenLead.id === l.id) + '">' +
@@ -530,6 +651,29 @@
     if (act === "key-revoke") {
       const r = await api("DELETE", "/keys/" + encodeURIComponent(id));
       if (r && r.ok) { flash("That browser is disconnected.", true); loadProfile(); } else flash((r && r.error) || "Couldn't disconnect it.", false);
+      return;
+    }
+    if (act === "mode") { const m = b.getAttribute("data-mode"); if (m !== S.mode) setMode(m); return; }
+    if (act === "msgs-all") { S.allMessages = true; render(); return; }
+    if (act === "roles-all") { S.allRoles = true; render(); return; }
+    if (act === "roles-retry") { loadRoles(true); return; }
+    if (act === "chat-save") { const list = unsaved(); if (list && list.length && !S.busy) saveMessages(list); return; }
+    if (act === "log-open") { S.logOpen = true; render(); const el = root.getElementById("rp-log"); if (el) el.focus(); return; }
+    if (act === "log-cancel") { S.logOpen = false; S.logText = ""; render(); return; }
+    if (act === "log-dir") { S.logDir = b.getAttribute("data-dir"); render(); return; }
+    if (act === "log-save") {
+      if (!S.logText.trim()) { flash("Paste or type the message first.", false); return; }
+      if (!S.busy) saveMessages([{ direction: S.logDir, text: S.logText.trim(), date: localDay() }]);
+      return;
+    }
+    if (act === "role-keep" || act === "role-drop") {
+      const x = S.roles.items[+b.getAttribute("data-i")], seq = loadSeq, drop = act === "role-drop";
+      if (!x || !S.talent) return;
+      b.disabled = true;
+      const r = await api("POST", "/talent/" + encodeURIComponent(S.talent.id) + "/roles", { how: drop ? "dismissed" : "suggested", matchId: x.matchId, leadId: x.leadId, url: x.url, jobTitle: x.jobTitle, score: x.score, reasons: x.why || x.good.join(", "), gaps: x.gap || x.check.join(". ") });
+      if (seq !== loadSeq) return;
+      if (r && r.ok) { if (drop) S.roles.items = S.roles.items.filter((y) => y !== x); else x.saved = true; flash(drop ? "Radar won't suggest that job for them again." : "Saved as a match on their Radar profile.", true); }
+      else { b.disabled = false; flash((r && r.error) || "Couldn't save that.", false); }
       return;
     }
     if (act === "view") { const v = b.getAttribute("data-view"); if (v === S.view) return; S.view = v; if (v === "home") loadHome(); else render(); return; }
@@ -603,7 +747,7 @@
       const r = await api("POST", "/talent", body).catch(() => null);
       S.busy = false; S.savingTalent = false;
       if (seq !== loadSeq) { render(); return; } // moved to another profile meanwhile
-      if (r && r.ok) { S.talent = { id: r.data.id, stage: r.data.stage }; flash((person.name || "They").split(" ")[0] + " is in Talent now.", true); }
+      if (r && r.ok) { S.talent = r.data; S.homeAt = 0; S.thread = openThread(); loadRoles(true); flash((person.name || "They").split(" ")[0] + " is in Talent now.", true); }
       else if (r && r.status === 409) refresh(); // a colleague added them first: show where they stand
       else flash((r && r.error) || "Couldn't add them. Try again.", false);
       return;
@@ -629,6 +773,12 @@
       if (cnt) { cnt.textContent = t.value.length + " / " + CONN_LIMIT; cnt.classList.toggle("over", t.value.length > CONN_LIMIT); }
     } else if (t.matches("textarea[data-reply]")) {
       S.replyText = t.value;
+    } else if (t.matches("textarea[data-log]")) {
+      S.logText = t.value;
+    } else if (t.id === "gs") {
+      S.query = t.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(homeSearch, 250);
     } else if (t.id === "rp-search") {
       S.search = t.value;
       clearTimeout(searchTimer);
@@ -638,6 +788,19 @@
         if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
       }, 300);
     }
+  });
+  async function homeSearch() {
+    const q = S.query.trim(), box = () => root.getElementById("gs-list");
+    if (q.length < 2) { if (box()) box().hidden = true; return; }
+    const r = await api("GET", "/search?q=" + encodeURIComponent(q));
+    if (q !== S.query.trim() || !box()) return;
+    box().hidden = false;
+    box().innerHTML = r && r.ok ? window.RadarHome.hits(r.data.items, { radarUrl: r.radarUrl }) : "<p>Couldn't search just now.</p>";
+  }
+  root.addEventListener("keydown", (e) => {
+    if (e.target.id !== "gs") return;
+    const l = root.getElementById("gs-list"), a = l && !l.hidden && l.querySelector("a");
+    if (e.key === "Escape") { S.query = ""; e.target.value = ""; if (l) l.hidden = true; } else if (e.key === "Enter" && a) a.click();
   });
   // Keep LinkedIn's keyboard shortcuts from firing while typing in the panel.
   ["keydown", "keyup", "keypress"].forEach((ev) => root.addEventListener(ev, (e) => e.stopPropagation()));
@@ -654,8 +817,16 @@
       refresh();
     } else if (pg && pg.type === "messaging" && !S.person && !S.loading) {
       refresh(); // conversation content arrived late
+    } else if (S.talent && S.mode === "talent" && S.view === "person" && !S.busy && isOpen()) {
+      // A chat was opened, closed, or has new messages: offer to save them.
+      const was = JSON.stringify(S.thread), now = openThread();
+      if (JSON.stringify(now) !== was) { S.thread = now; render(); }
     }
   }
-  setInterval(tick, 800);
-  tick();
+  // Your saved choices first, so the panel opens the way you left it.
+  chrome.storage.local.get({ panelOpen: true, panelWide: false, mode: "clients" }).then((v) => {
+    S.open = v.panelOpen; S.wide = v.panelWide; S.mode = S.lastMode = v.mode === "talent" ? "talent" : "clients";
+    setInterval(tick, 800);
+    tick();
+  });
 })();

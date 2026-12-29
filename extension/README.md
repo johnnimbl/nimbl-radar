@@ -13,20 +13,24 @@ It only reads the page you have open and fills in text: you always press Send on
    (If that ever fails, Advanced → paste a key from Radar → Settings → Chrome extension.)
 
 ## Use
-- **On a profile:** the Radar panel shows the person's stage, next follow-up and any drafts.
-  Not in Radar yet? Check the details, pick the company and press **Save to Radar**.
-- **Candidates:** press **+ Add to Talent** under the name on any profile, including people who are already client
-  contacts. If they're already in Talent, you see their stage with a link to open them.
+- **Clients | Talent:** the switch at the top is for the job you're doing: finding clients or finding candidates. It changes
+  Home and what you see on a profile. Someone Radar only knows on one side opens on that side; otherwise it keeps your last choice.
+- **Expand:** shows more at once, side by side: the full message history, every suggested job and a longer to-do list.
+- **Clients side of a profile:** stage, next follow-up and any drafts. Not a contact yet? Pick the company and press **Save to Radar**.
+- **Talent side of a profile:** press **+ Add to Talent**, or see where they are:
+  - *Journey:* their stage, the clients they've been put to, and their calls.
+  - *Messages:* what's been said. Open your chat with them on LinkedIn and press **Save messages from this chat**; it only
+    saves when you press it, skips what Radar already has, and never reads group chats or somebody else's chat.
+  - *Jobs that could suit them:* open jobs in Radar compared with their profile, by simple rules. Treat them as ideas to
+    check. **Save as a match** puts one on their Radar profile; **Not a match** stops it being suggested for them.
 - **Insert into LinkedIn:** for a connection note, click Connect → Add a note first, then **Insert**.
   For a message, open the message box first. The text is also copied to your clipboard.
 - **Log what you did:** after pressing Send, click **I sent the connection request** / **I sent a message**.
   When they answer, open the conversation and click **They replied…** (it picks up their last message).
 - **Your profile:** click your initials at the top of the panel or popup: your numbers this month vs last
   month, the browsers connected to your account (disconnect any you no longer use) and **Sign out**.
-- **Home:** the switch at the top of the panel flips between the person and Home (the number is follow-ups due); the toolbar button shows Home on any site. Home shows today's follow-ups,
-  drafts ready to send, titles to check, new companies and roles this week, the team's outreach for the last
-  7 days with the reply rate, and the CRM pipeline. On other LinkedIn pages the panel starts as a small tab;
-  open it to see Home.
+- **Home:** what needs doing on the side you're on, with search across people and companies. The toolbar button shows it on
+  any site. On other LinkedIn pages the panel starts as a small tab; open it to see Home.
 - **Anywhere on the web:** select text, right-click **Add to Radar…** to save it as a company note or
   as a job posting for a Nimbl job description.
 

@@ -1,63 +1,98 @@
 // Nimbl Radar extension: the Home screen, shared by the LinkedIn panel (content.js) and the toolbar
-// popup (popup.js). Pure rendering: takes the /api/ext/home data and returns HTML.
-// Numbers cover the whole team. Styles live in home.css.
+// popup (popup.js). Pure rendering: takes the /api/ext/home data and returns HTML. Laid out like Home in
+// Radar on a phone, with one version for finding clients and one for finding talent. Styles: home.css.
 (() => {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const TOUCH = { 1: "Connection note", 2: "First message", 3: "Follow-up", 4: "Value add", 5: "Last note" };
   const first = (n) => String(n || "").split(" ")[0];
   const fmtDay = (iso) => {
     if (!iso) return "";
     const d = new Date(iso + "T12:00:00");
-    return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   };
 
-  // ctx: { radarUrl, popup }  popup = true opens every link in a new tab.
-  function links(ctx) {
-    // Radar opens the company wherever it lives (CRM card or Leads row), and the person's card when given.
-    const radar = (p) => (ctx.radarUrl || "") + "/" + (p.leadId ? "#lead/" + encodeURIComponent(p.leadId) + (p.contactId ? "/" + encodeURIComponent(p.contactId) : "") : "");
-    const person = (p, label) => {
-      const href = p.linkedin || radar(p);
-      const sameTab = !ctx.popup && !!p.linkedin; // on LinkedIn, open the profile right here
-      return '<a href="' + esc(href) + '"' + (sameTab ? "" : ' target="_blank" rel="noopener"') + ">" + label + "</a>";
-    };
-    const company = (p) => '<a href="' + esc(radar(p)) + '" target="_blank" rel="noopener">' + esc(p.company) + "</a>";
-    return { radar, person, company };
+  // ---------- the two sides of the job: finding clients and finding people ----------
+  const MODES = [["clients", "Clients"], ["talent", "Talent"]];
+  function modeSwitch(mode) {
+    return '<div class="mode" role="group" aria-label="What are you working on?">' + MODES.map((m) =>
+      '<button type="button" data-act="mode" data-mode="' + m[0] + '" aria-pressed="' + (mode === m[0]) + '">' + m[1] + "</button>").join("") + "</div>";
   }
 
-  function todo(d, ctx) {
-    const L = links(ctx);
-    const t = d.todo;
-    const fu = t.followUps;
-    const over = fu.filter((f) => f.daysOver > 0).length;
-    const tiles =
-      '<div class="hm-tiles">' +
-        tile(fu.length, d.scope === "me" ? "Your follow-ups due" : "Follow-ups due", over ? over + " overdue" : "", fu.length ? "hot" : "") +
-        tile(t.drafts.count, "Drafts ready", t.drafts.people.length ? t.drafts.people.length + " people" : "", "") +
-        tile(t.titleChecks.length, "Titles to check", "found by the scan", "") +
-      "</div>";
-    const rows = [];
-    const cap = ctx.wide ? 10 : 8;
-    fu.slice(0, cap - 2).forEach((f) => rows.push(
-      '<li><span class="hm-due' + (f.daysOver > 0 ? " over" : "") + '">' + (f.daysOver > 0 ? f.daysOver + "d late" : "Today") + "</span>" +
-      '<span class="hm-main"><span>' + L.person(f, esc(f.name)) + ' <span class="hm-sub">· ' + esc(f.company) + "</span></span>" +
-      '<span class="hm-why">' + esc(TOUCH[f.touch] || "Follow-up") + " · " + esc(f.stage) + "</span></span></li>"));
-    t.drafts.people.slice(0, Math.max(0, cap - rows.length)).forEach((p) => rows.push(
-      '<li><span class="hm-due draft">Draft</span><span class="hm-main"><span>' + (p.contactId ? L.person(p, esc(p.name)) : L.company(p)) +
-      (p.contactId ? ' <span class="hm-sub">· ' + esc(p.company) + "</span>" : "") + "</span>" +
-      '<span class="hm-why">' + (p.kind === "reengage" ? "New role message" : esc(TOUCH[p.touch] || "Message")) + " ready to send</span></span></li>"));
-    t.titleChecks.slice(0, 4).forEach((p) => rows.push(
-      '<li><span class="hm-due check">Check</span><span class="hm-main"><span>' + L.person(p, esc(p.name)) + ' <span class="hm-sub">· ' + esc(p.company) + "</span></span>" +
-      '<span class="hm-why">' + esc(p.title || "No title saved") + "</span></span></li>"));
-    const more = fu.length + t.drafts.people.length + t.titleChecks.length - rows.length;
-    return '<section class="hm-sec" aria-label="Today"><h3>Today</h3>' + tiles +
-      (rows.length ? '<ul class="hm-list">' + rows.join("") + "</ul>" : '<p class="hm-empty">Nothing due. Nice.</p>') +
-      (more > 0 ? '<a class="hm-more" href="' + esc((ctx.radarUrl || "") + "/#pipeline") + '" target="_blank" rel="noopener">' + more + " more in Radar ↗</a>" : "") +
-      "</section>";
+  // ctx: { radarUrl, popup, wide, mode, me }. popup = true opens every link in a new tab.
+  const NEW_TAB = ' target="_blank" rel="noopener"';
+  const radar = (ctx, hash) => esc((ctx.radarUrl || "") + "/" + (hash || ""));
+  const leadHash = (p) => "#lead/" + encodeURIComponent(p.leadId) + (p.contactId ? "/" + encodeURIComponent(p.contactId) : "");
+  // On LinkedIn a person's profile opens right here; otherwise in a new tab.
+  const profileAttrs = (ctx, linkedin, hash) => (linkedin ? 'href="' + esc(linkedin) + '"' + (ctx.popup ? NEW_TAB : "") : 'href="' + radar(ctx, hash) + '"' + NEW_TAB);
+  const talentHash = (p) => "#talent/" + encodeURIComponent(p.id);
+  const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+  const ago = (d) => (d <= 0 ? "today" : d === 1 ? "yesterday" : d + " days ago");
+
+  const panel = (title, link, body) => '<section class="box"><div class="box-h"><h2>' + title + "</h2>" + (link || "") + "</div>" + body + "</section>";
+  const more = (label, ctx, hash) => '<a class="box-link" href="' + radar(ctx, hash) + '"' + NEW_TAB + ">" + label + "</a>";
+  const row = (kind, title, badge, sub, btn) => '<li class="todo"><span class="kind kind-' + kind.toLowerCase() + '">' + kind + '</span><div class="todo-act">' + btn + "</div>" +
+    '<div class="todo-main"><div class="todo-t">' + title + '</div><div class="todo-s">' + (badge ? '<span class="late">' + badge + "</span>" : "") + "<span>" + sub + "</span></div></div></li>";
+  const go = (label, attrs, primary) => '<a class="btn' + (primary ? " btn-primary" : "") + '" ' + attrs + ">" + label + "</a>";
+  const tile = (n, label, ctx, hash, hot) => '<a class="glance' + (hot && n ? " glance-hot" : "") + '" href="' + radar(ctx, hash) + '"' + NEW_TAB + '><span class="glance-n">' + n + '</span><span class="glance-l">' + label + "</span></a>";
+  const list = (items) => '<ul class="plain-list">' + items.join("") + "</ul>";
+
+  function todoPanel(rows, extra) {
+    return panel("To do", "", (rows.length ? '<ul class="todos">' + rows.join("") + "</ul>" : '<p class="note">Nothing needs you right now.</p>') +
+      (extra.length ? '<ul class="todo-more">' + extra.map((x) => "<li>" + x + "</li>").join("") + "</ul>" : ""));
   }
 
-  function tile(n, label, sub, cls) {
-    return '<div class="hm-tile ' + (cls || "") + '"><div class="hm-num">' + n + '</div><div class="hm-lbl">' + esc(label) + "</div>" +
-      (sub ? '<div class="hm-tsub">' + esc(sub) + "</div>" : "") + "</div>";
+  const MAX = 6, MAX_WIDE = 12, STALE_DAYS = 14; // the same two-week line as Home in Radar
+  function clientsHome(d, ctx) {
+    const max = ctx.wide ? MAX_WIDE : MAX;
+    const c = d.clients || { newLeads: 0, outreach: 0, talking: 0, won: 0, replies: [] };
+    const due = d.todo.followUps.filter((f) => f.daysOver <= STALE_DAYS).sort((a, b) => b.daysOver - a.daysOver), stale = d.todo.followUps.length - due.length;
+    const rows = c.replies.map((r) => row("Reply", "Did " + esc(r.name) + " reply?", "", esc(r.company) + " · found in Gmail" + (r.date ? " · " + esc(fmtDay(r.date)) : ""), go("Check", 'href="' + radar(ctx, leadHash(r)) + '"' + NEW_TAB, true)))
+      .concat(due.map((f) => row("Client", (f.stage === "Replied" ? "Answer " : "Follow up with ") + esc(f.name), f.daysOver > 0 ? "Overdue " + f.daysOver + "d" : "Today", esc(f.company), go("Open", profileAttrs(ctx, f.linkedin, leadHash(f))))));
+    const extra = [];
+    if (rows.length > max) extra.push((rows.length - max) + " more after these. " + more("See client follow-ups", ctx, "#pipeline"));
+    if (d.todo.drafts.count) extra.push(plural(d.todo.drafts.count, "draft is", "drafts are") + " ready to send. " + more("See them", ctx, "#pipeline"));
+    if (d.todo.titleChecks.length) extra.push(plural(d.todo.titleChecks.length, "contact found by the scan needs", "contacts found by the scan need") + " a title check.");
+    if (stale) extra.push(plural(stale, "client follow-up is", "client follow-ups are") + " more than two weeks late. " + more("Go through them", ctx, "#pipeline"));
+    const fresh = d.fresh.newLeads.filter((l) => !l.inCrm).slice(0, ctx.wide ? 8 : 4).map((l) => '<li><a href="' + radar(ctx, leadHash({ leadId: l.id })) + '"' + NEW_TAB + ">" + esc(l.company) + "</a><span>" + esc(l.jobTitle) + "</span></li>");
+    return [todoPanel(rows.slice(0, max), extra),
+      panel("Clients", more("All companies", ctx, "#crm"), '<div class="glances">' + tile(c.newLeads, "New leads", ctx, "#leads", true) + tile(c.outreach, "In outreach", ctx, "#pipeline") +
+        tile(c.talking, "Talking to us", ctx, "#pipeline") + tile(c.won, "Clients won", ctx, "#crm") + "</div>") +
+      (fresh.length ? panel("New from the scan", more("See all", ctx, "#leads"), list(fresh)) : "") +
+      '<details class="box"><summary>Outreach numbers</summary><div class="hm">' + outreach(d) + pipeline(d) + "</div></details>"];
+  }
+
+  function talentHome(d, ctx) {
+    const max = ctx.wide ? MAX_WIDE : MAX;
+    const t = d.talent;
+    if (!t) return ['<p class="note">Radar needs a refresh to show this. Try again in a minute.</p>', ""];
+    const today = d.today, open = (p) => go("Open", profileAttrs(ctx, p.linkedin, talentHash(p)));
+    const sheet = (s) => go("Open sheet", 'href="' + radar(ctx, "#talent/screen/" + encodeURIComponent(s.id)) + '"' + NEW_TAB, true);
+    const who = (s) => esc([s.role, s.interviewer].filter(Boolean).join(" · "));
+    const due = (s) => s.status === "booked" && s.date && s.date <= today;
+    const rows = t.toAnswer.map((p) => row("Reply", "Answer " + esc(p.name), "", "They wrote " + ago(p.days), open(p)))
+      .concat(t.calls.filter(due).map((s) => row("Call", esc(s.name), "", (s.date === today ? "Today" : esc(fmtDay(s.date))) + (s.time ? ", " + esc(s.time) : "") + " · " + who(s), sheet(s))))
+      .concat(t.calls.filter((s) => s.status === "done").map((s) => row("Call", "Review " + esc(s.name) + "'s call", "", who(s), sheet(s))))
+      .concat(t.checkIns.filter((p) => !t.toAnswer.some((x) => x.id === p.id)).map((p) => row("Talent", "Check in with " + esc(p.name), p.days > 0 ? "Overdue " + p.days + "d" : "", (p.never ? "No contact logged · " : "") + esc(p.stage), open(p))))
+      .concat(t.noAnswer.map((p) => row("Talent", "Nudge " + esc(p.name), "", "No answer since you wrote " + ago(p.days), open(p))));
+    const extra = [];
+    if (rows.length > max) extra.push((rows.length - max) + " more after these. " + more("Open the board", ctx, "#talent/board"));
+    if (t.untouched) extra.push(plural(t.untouched, "sourced candidate has", "sourced candidates have") + " no contact logged. " + more("Open the board", ctx, "#talent/board"));
+    const calls = t.calls.filter((s) => s.status === "prep" || (s.status === "booked" && !due(s))).slice(0, 4)
+      .map((s) => '<li><a href="' + radar(ctx, "#talent/screen/" + encodeURIComponent(s.id)) + '"' + NEW_TAB + ">" + esc(s.name) + "</a><span>" + (s.status === "booked" && s.date ? esc(fmtDay(s.date)) + (s.time ? ", " + esc(s.time) : "") : "Not booked yet") + (s.interviewer ? " · " + esc(s.interviewer) : "") + "</span></li>");
+    return [todoPanel(rows.slice(0, max), extra),
+      panel("Talent", more("Open board", ctx, "#talent/board"), '<div class="glances">' + tile(t.sourced, "Sourced", ctx, "#talent/board") + tile(t.vetted, "Vetted", ctx, "#talent/board") +
+        tile(t.withClient, "With a client", ctx, "#talent/board") + tile(t.placed, "Placed", ctx, "#talent/board") + "</div>" +
+        (t.recent.length ? "<h3>Latest added</h3>" + list(t.recent.map((p) => "<li><a " + profileAttrs(ctx, p.linkedin, talentHash(p)) + ">" + esc(p.name) + "</a><span>" + esc(p.sub) + "</span></li>")) : "")) +
+      panel("Calls coming up", more("All calls", ctx, "#talent/screenings"), calls.length ? list(calls) : '<p class="note">No calls planned.</p>')];
+  }
+
+  function searchBox(value) {
+    return '<div class="gs"><input type="search" id="gs" placeholder="Search people and companies" aria-label="Search people and companies" autocomplete="off" value="' + esc(value) + '"><div class="gs-list" id="gs-list" hidden></div></div>';
+  }
+  // Results under the search box. People open on LinkedIn when Radar has their profile.
+  function hits(items, ctx) {
+    if (!items.length) return "<p>Nobody in Radar matches that.</p>";
+    return items.slice(0, 8).map((h) => '<a ' + profileAttrs(ctx, h.linkedin, h.kind === "Talent" ? talentHash(h) : leadHash({ leadId: h.leadId, contactId: h.kind === "Client" ? h.id : "" })) + '><span class="gs-kind">' + h.kind +
+      '</span><span class="gs-text"><strong>' + esc(h.name) + "</strong><span>" + esc(h.sub) + "</span></span></a>").join("") + (items.length > 8 ? "<p>Keep typing to narrow it down.</p>" : "");
   }
 
   function delta(now, before, period) {
@@ -89,33 +124,6 @@
         (r.contacted === 1 ? " person" : " people") + (mine ? " you" : " the team") + " reached out to replied</div></div></div></section>";
   }
 
-  function fresh(d, ctx) {
-    const L = links(ctx);
-    const nl = d.fresh.newLeads, nr = d.fresh.newRoles;
-    const roleRow = (a) => '<li><span class="hm-due role">Role</span><span class="hm-main">' +
-      (a.url ? '<a href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(a.jobTitle) + "</a>" : esc(a.jobTitle)) +
-      '<span class="hm-why">' + esc(a.company) + " · found " + esc(fmtDay(a.found)) + "</span></span></li>";
-    const leadRow = (l) => '<li><span class="hm-due' + (l.priority === "High" ? " high" : "") + '">' + esc(l.priority) + "</span>" +
-      '<span class="hm-main">' + L.company({ leadId: l.id, company: l.company, inCrm: l.inCrm }) +
-      '<span class="hm-why">' + esc(l.jobTitle) + " · added " + esc(fmtDay(l.dateAdded)) + "</span></span></li>";
-    const rolesTile = tile(nr.length, "New roles", "at your CRM companies", nr.length ? "hot" : "");
-    const leadsTile = tile(nl.length, "New companies", "last 7 days", "");
-    const list = (rows) => (rows.length ? '<ul class="hm-list">' + rows.join("") + "</ul>" : "");
-    const moreLink = (n, hash) => (n > 0 ? '<a class="hm-more" href="' + esc((ctx.radarUrl || "") + "/" + hash) + '" target="_blank" rel="noopener">' + n + " more in Radar ↗</a>" : "");
-    const foot = '<p class="hm-foot">Last morning scan: ' + (d.lastScanned ? esc(fmtDay(d.lastScanned)) : "not yet") + "</p>";
-    if (ctx.wide) {
-      // Full width: new roles on the left, new companies on the right, each with its own list.
-      const R = 8;
-      return '<section class="hm-sec hm-full" aria-label="New"><h3>New this week</h3><div class="hm-pair">' +
-        '<div class="hm-col">' + rolesTile + list(nr.slice(0, R).map(roleRow)) + moreLink(nr.length - R, "#crm") + "</div>" +
-        '<div class="hm-col">' + leadsTile + list(nl.slice(0, R).map(leadRow)) + moreLink(nl.length - R, "#leads") + "</div>" +
-        "</div>" + foot + "</section>";
-    }
-    return '<section class="hm-sec" aria-label="New"><h3>New this week</h3>' +
-      '<div class="hm-tiles two">' + leadsTile + rolesTile + "</div>" +
-      list(nr.slice(0, 4).map(roleRow).concat(nl.slice(0, 5).map(leadRow))) + foot + "</section>";
-  }
-
   function pipeline(d) {
     const p = d.pipeline;
     const max = Math.max(1, ...p.stages.map((s) => s.count));
@@ -132,9 +140,11 @@
 
   function render(d, ctx) {
     ctx = ctx || {};
-    return ctx.wide
-      ? '<div class="hm"><div class="hm-wide"><div class="hm-col">' + todo(d, ctx) + '</div><div class="hm-col">' + outreach(d) + pipeline(d) + "</div></div>" + fresh(d, ctx) + "</div>"
-      : '<div class="hm">' + todo(d, ctx) + outreach(d) + fresh(d, ctx) + pipeline(d) + "</div>";
+    const h = new Date().getHours(), fn = ctx.me && ctx.me.name ? first(ctx.me.name) : "";
+    const cols = ctx.mode === "talent" ? talentHome(d, ctx) : clientsHome(d, ctx);
+    return '<div class="hello"><h1>Good ' + (h < 12 ? "morning" : h < 19 ? "afternoon" : "evening") + (fn ? ", " + esc(fn.charAt(0).toUpperCase() + fn.slice(1)) : "") + "</h1><p>" +
+      new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" }) + "</p></div>" + searchBox(ctx.search || "") +
+      '<div class="' + (ctx.wide ? "cols" : "stack") + '"><div class="stack">' + cols[0] + '</div><div class="stack">' + cols[1] + "</div></div>";
   }
 
   const initials = (n) => String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
@@ -193,6 +203,6 @@
     "</div>";
   }
 
-  const api = { render, renderProfile, chip, avatar, fixAvatars, first };
+  const api = { render, modeSwitch, hits, fmtDay, renderProfile, chip, avatar, fixAvatars, first };
   if (typeof window !== "undefined") window.RadarHome = api;
 })();
