@@ -545,13 +545,14 @@
   }
   const field = (id, label, value) => '<label for="rp-' + id + '">' + label + '<input type="text" id="rp-' + id + '" value="' + esc(value) + '"></label>';
 
+  const openIn = (url) => '<a class="box-link" href="' + esc(url) + '" target="_blank" rel="noopener">Open in Radar</a>'; // beside their name
   // The Talent side of a person: their journey, messages and jobs that could suit them.
   function renderCandidate() {
     const T = window.RadarTalent, t = S.talent, p = S.person, onProfile = S.page.type === "profile";
     const ctx = { radarUrl: S.radarUrl, me: S.me, busy: S.busy, onProfile, unsaved: unsaved(), sumAll: S.sumAll || S.wide, allMessages: S.allMessages || S.wide, allRoles: S.allRoles || S.wide, roles: S.roles, canMark: !!t,
       name: (t && t.name) || p.name, logOpen: S.logOpen, logDir: S.logDir, logText: S.logText,
       noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, uploading: S.uploading, pdfOpen: S.pdfOpen, pdfBusy: S.pdfBusy, pdfNote: S.pdfNote, pdfMenu: S.pdfMenu, askHidden: !!(t && S.askHidden[t.id]) };
-    const who = '<div class="who-h"><div class="row"><span class="name">' + esc(ctx.name || "This person") + '</span><span class="chip ' + (t ? "teal" : "warn") + '">' + (t ? esc(t.stage) : "Not in Talent") + "</span></div>" +
+    const who = '<div class="who-h"><div class="row"><span class="name">' + esc(ctx.name || "This person") + '</span><span class="chip ' + (t ? "teal" : "warn") + '">' + (t ? esc(t.stage) : "Not in Talent") + "</span>" + (t ? openIn(S.radarUrl + "/#talent/" + encodeURIComponent(t.id)) : "") + "</div>" +
       ((t ? t.headline : "") || p.title ? '<div class="sub">' + esc((t && t.headline) || p.title) + "</div>" : "") + (t ? T.pdfButtons(t, ctx) : "") + "</div>" + (t ? T.pdfBox(t, ctx) : "");
     if (!t) {
       if (!onProfile) return who + otherSide() + '<p class="note">Open their profile to add them to Talent.</p>';
@@ -567,9 +568,9 @@
     // Radar opens the company wherever it lives (CRM card or Leads row) and scrolls to this person.
     const radarLink = S.radarUrl ? S.radarUrl + "/#lead/" + encodeURIComponent(lead.id) + (c.id ? "/" + encodeURIComponent(c.id) : "") : "";
     const stageCls = c.stage === "Replied" || c.stage === "Meeting booked" ? "good" : c.stage === "Not contacted" ? "warn" : "teal";
-    let h = '<div class="sec"><div class="row"><span class="name">' + esc(c.name) + '</span><span class="chip ' + stageCls + '">' + esc(c.stage) + "</span></div>" +
+    let h = '<div class="sec"><div class="row"><span class="name">' + esc(c.name) + '</span><span class="chip ' + stageCls + '">' + esc(c.stage) + "</span>" + (radarLink ? openIn(radarLink) : "") + "</div>" +
       (c.title || c.location ? '<div class="sub">' + esc([c.title, c.location].filter(Boolean).join(" · ")) + "</div>" : "") +
-      '<div class="row sub">' + esc(lead.company || "") + (radarLink ? ' · <a href="' + esc(radarLink) + '" target="_blank" rel="noopener">Open in Radar ↗</a>' : "") + "</div>" +
+      '<div class="sub">' + esc(lead.company || "") + "</div>" +
       '<div class="sub">Touch ' + (c.step || 0) + " of 5" + (c.nextFollowUp ? " · " + esc(followLabel(c.nextFollowUp)) : "") + "</div></div>" + otherSide();
     if (c.agentFound) {
       h += '<div class="warnbox"><strong>Found by the agent.</strong><span>Check that the title on this profile still matches before you reach out.</span>' +

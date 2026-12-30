@@ -30,7 +30,7 @@
     if (t.nextCheckIn) items.push(["Next check-in", day(t.nextCheckIn)]);
     items.push(["Last contact", t.lastContacted ? day(t.lastContacted) : "None logged"]);
     items.push(["Added to Talent", day(t.addedOn) + (t.addedBy ? " by " + nice(t.addedBy) : "")]);
-    return box("Journey", '<a class="box-link" href="' + esc(ctx.radarUrl + "/#talent/" + encodeURIComponent(t.id)) + '" target="_blank" rel="noopener">Open in Radar</a>',
+    return box("Journey", "",
       '<div class="step-t"><strong>' + esc(t.stage) + "</strong><span>" + (parked ? "Not being put forward" : at + 1 < t.stages.length ? "Next: " + esc(t.stages[at + 1]) : "") + "</span></div>" + bar + jobs(t, ctx) +
       '<ul class="plain-list">' + items.map((x) => "<li><span class=\"lead\">" + x[0] + "</span><span>" + (x[1] ? esc(x[1]) : "") + "</span></li>").join("") + "</ul>" +
       '<div class="row"><a class="btn" href="' + esc(ctx.radarUrl + "/#talent/calendar/" + encodeURIComponent(t.id)) + '" target="_blank" rel="noopener">Book a call</a></div>');
