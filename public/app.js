@@ -4074,12 +4074,12 @@
       '<div class="client-card">' +
         '<div class="cc-back"><button type="button" class="btn btn-sm" data-action="crm-back">← All companies</button>' +
           (readOnly ? "" : '<button type="button" class="btn-link" data-action="crm-remove" data-id="' + l.id + '">Remove from CRM</button>') + '</div>' +
+        renderPinnedNotes(l) +
         '<header class="cc-head">' +
           '<div><h2>' + escapeHtml(l.company) + '</h2><div class="cc-sub">Saved ' + fmtDate(l.crmSavedAt) + (l.estSize ? ' · ' + escapeHtml(shortText(l.estSize, 40)) : '') + (companyLinkedin(l) ? ' · ' + linkedinLink(l) : '') + (isWon ? '' : ' ' + painChip(l)) + '</div>' +
             (l.status === "Won" ? renderWonBy(l) : '') + '</div>' +
           (readOnly ? '' : '<button type="button" class="btn btn-sm pin-add-btn" data-action="pin-open" data-id="' + l.id + '">+ Pin a note</button>') +
-        '</header>' +
-        renderPinnedNotes(l);
+        '</header>';
     // A client: their jobs and people first. How they were won folds away at the bottom.
     if (isWon) {
       var open = !!salesOpen[l.id];
