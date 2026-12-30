@@ -40,7 +40,10 @@
   function summary(t, ctx) {
     const g = t.glance; if (!g) return "";
     const c = g.call, facts = g.facts.map((f) => "<li><span class=\"lead\">" + esc(f.label) + (f.call ? " (from the call)" : "") + "</span><span>" + esc(f.value) + "</span></li>").join("");
-    return box("Summary", "", '<p class="sum-t">' + (g.text ? esc(ctx.sumAll || g.text.length <= 260 ? g.text : g.text.slice(0, 250).trim() + "…") : '<span class="note">Nothing to go on yet. Add their CV or LinkedIn PDF.</span>') + "</p>" + (g.text.length > 260 && !ctx.sumAll ? '<button type="button" class="link" data-act="sum-all">Show in full</button>' : "") +
+    const p = g.parts || { lead: g.text, about: "", good: [], check: [] }, max = ctx.sumAll ? 99 : 3;
+    const list = (title, cls, a) => (a.length ? '<div class="sum-' + cls + '"><b>' + title + "</b><ul>" + a.slice(0, max).map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul></div>" : "");
+    return box("Summary", "", (p.lead ? '<p class="sum-t">' + esc(p.lead) + "</p>" : p.about || p.good.length || p.check.length ? "" : '<p class="note">Nothing to go on yet. Add their CV or LinkedIn PDF.</p>') + (p.about ? '<p class="note">' + esc(p.about) + "</p>" : "") +
+      list("Strengths", "good", p.good) + list("To check", "check", p.check) + (p.good.length > max || p.check.length > max ? '<button type="button" class="link" data-act="sum-all">Show all</button>' : "") +
       (c ? '<div class="sum-c"><b>From the call</b> <span class="note">' + esc([c.who, day(c.date), c.checked ? "" : "not reviewed yet"].filter(Boolean).join(" · ")) + "</span>" + (c.recommendation ? "<p><b>" + esc(c.recommendation) + "</b></p>" : "") + (c.text ? "<p>" + esc(c.text) + "</p>" : "") + "</div>" : "") +
       (facts ? '<ul class="plain-list">' + facts + "</ul>" : "") + (g.rateHint ? '<p class="note"><b>Money mentioned</b> on ' + esc(day(g.rateHint.date)) + ": “" + esc(g.rateHint.text) + "”</p>" : "") +
       '<div class="tags">' + t.tags.map((x) => '<span class="tag">' + esc(x) + '<button type="button" data-act="untag" data-tag="' + esc(x) + '" aria-label="Take off ' + esc(x) + '">×</button></span>').join("") +

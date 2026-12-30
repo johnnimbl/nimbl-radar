@@ -46,16 +46,38 @@ window.RadarFind = function (ctx) {
   }
 
   /* ---------------- the summary ---------------- */
+  function points(title, cls, list) { return list.length ? '<div class="sum-col sum-' + cls + '"><h4>' + title + '</h4><ul>' + list.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join("") + '</ul></div>' : ""; }
+  // The rate and start date have their own fields just below, so only what a call added is repeated here.
+  function factsRow(g) {
+    var h = g.facts.filter(function (f) { return f.call || (f.label !== "Rate" && f.label !== "Available"); }).map(function (f) {
+      var m = /^([^;.(]{2,40}?)\s*[;.(]\s*(.+)$/.exec(f.value), more = [m && f.label !== "Rate" ? m[2].replace(/^([^(]*)\)/, "$1") : "", f.call ? "from the call" : f.profile ? "on their profile" : ""].filter(Boolean).join(" · ");
+      return '<div class="sum-fact"><em>' + esc(f.label) + '</em><strong>' + esc(m && f.label !== "Rate" ? m[1] : f.value) + '</strong>' + (more ? '<small>' + esc(more) + '</small>' : "") + '</div>';
+    }).join("");
+    if (g.rateHint) h += '<div class="sum-fact"><em>Money mentioned</em><small>“' + esc(g.rateHint.text) + '” · their message, ' + ctx.fmtDate(g.rateHint.date) + '</small></div>';
+    return h ? '<div class="sum-facts">' + h + '</div>' : "";
+  }
+  function sumField(key, label, rows, ph) { return '<label class="sum-f"><span>' + label + '</span><textarea rows="' + rows + '" data-sum="' + key + '" placeholder="' + ph + '">' + esc(editing[key]) + '</textarea></label>'; }
+  // The way server/summary.js reads it back.
+  function sumText(e) {
+    var list = function (s) { return s.split("\n").map(function (x) { return x.trim().replace(/^[-•*]\s*/, ""); }).filter(Boolean).map(function (x) { return "\n- " + x; }).join(""); };
+    var good = list(e.good), check = list(e.check), lead = e.lead.trim().replace(/\s*\n\s*/g, " ");
+    return (lead + (good ? "\nStrengths:" + good : "") + (check ? "\nTo check:" + check : "")).trim();
+  }
   function summary(t) {
     var g = t.glance; if (!g) return "";
     var ro = ctx.readOnly(), c = g.call, h = "";
-    if (editing && editing.id === t.id) h = '<textarea id="sum-text" rows="5" aria-label="Summary">' + esc(editing.text) + '</textarea><div class="panel-actions"><button type="button" class="btn btn-sm" data-find="sum-cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-find="sum-save">Save</button></div>';
-    else h = '<p>' + (g.text ? esc(g.text) : '<span class="tal-muted">Nothing to go on yet. Add their CV or LinkedIn PDF, or write a line yourself.</span>') + '</p>' + (g.text && !g.written ? '<p class="sum-auto">Put together from their profile.</p>' : "");
+    if (editing && editing.id === t.id) h = sumField("lead", "Who they are, in one line", 2, "e.g. Marketing Cloud architect with 9 years on the platform") + '<div class="sum-two">' +
+        sumField("good", "Strengths, one per line", 6, "e.g. Led two Marketing Cloud Next projects") + sumField("check", "To check, one per line", 6, "e.g. How hands-on he still is") + '</div>' +
+      '<div class="panel-actions"><button type="button" class="btn btn-sm" data-find="sum-cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-find="sum-save">Save</button></div>';
+    else {
+      var p = g.parts, any = p.lead || p.about || p.good.length || p.check.length;
+      h = any ? (p.lead ? '<p class="sum-lead">' + esc(p.lead) + '</p>' : "") + (p.about ? '<p class="sum-auto">' + esc(p.about) + '</p>' : "") : '<p class="tal-muted">Nothing to go on yet. Add their CV or LinkedIn PDF, or write a line yourself.</p>';
+      if (g.text && !g.written) h += '<p class="sum-auto">Put together from their profile.</p>';
+      h += factsRow(g) + (p.good.length || p.check.length ? '<div class="sum-two">' + points("Strengths", "good", p.good) + points("To check", "check", p.check) + '</div>' : "");
+    }
     if (c) h += '<div class="sum-call"><strong>From the call</strong> <span class="tal-muted">' + esc([c.who, c.date ? ctx.fmtDate(c.date) : "", c.role].filter(Boolean).join(" · ")) + (c.checked ? "" : " · not reviewed yet") + '</span>' +
       (c.recommendation ? '<p><b>' + esc(c.recommendation) + '</b></p>' : "") + (c.text ? '<p>' + esc(c.text) + '</p>' : "") + (c.gaps ? '<p><b>Gaps:</b> ' + esc(c.gaps) + '</p>' : "") + '<button type="button" class="btn-link" data-sc="open" data-id="' + esc(c.id) + '">Open the call sheet</button></div>';
-    var facts = g.facts.filter(function (f) { return f.call || (f.label !== "Rate" && f.label !== "Available"); }).map(function (f) { return '<span><em>' + esc(f.label) + '</em> ' + esc(f.value) + (f.call ? ' <small>from the call</small>' : "") + '</span>'; }).join("");
-    if (g.rateHint) facts += '<span class="sum-hint"><em>Money mentioned</em> “' + esc(g.rateHint.text) + '” <small>their message, ' + ctx.fmtDate(g.rateHint.date) + '</small></span>';
-    return '<div class="sum"><div class="sum-h"><h3>Summary</h3>' + (ro || editing ? "" : '<button type="button" class="btn-link" data-find="sum-edit" data-id="' + esc(t.id) + '">' + (g.written ? "Edit" : "Write one") + '</button>') + '</div>' + h + (facts ? '<div class="sum-facts">' + facts + '</div>' : "") + chips("talent", t.id, t.tags || [], !ro) + '</div>';
+    return '<div class="sum"><div class="sum-h"><h3>Summary</h3>' + (ro || editing ? "" : '<button type="button" class="btn-link" data-find="sum-edit" data-id="' + esc(t.id) + '">' + (g.written ? "Edit" : "Write one") + '</button>') + '</div>' + h + chips("talent", t.id, t.tags || [], !ro) + '</div>';
   }
 
   /* ---------------- searching ---------------- */
@@ -156,7 +178,7 @@ window.RadarFind = function (ctx) {
   });
   document.addEventListener("toggle", function (e) { if (e.target.matches && e.target.matches(".fh-all")) allTags = e.target.open; }, true);
   document.addEventListener("submit", function (e) { if (e.target.matches && e.target.matches("[data-find-form]")) { e.preventDefault(); var v = document.getElementById("find-q").value.trim(); if (v === asked && v) run({ q: v }); else go(v); } });
-  document.addEventListener("input", function (e) { if (e.target.id === "find-q") q = e.target.value; else if (e.target.id === "role-new") adding = e.target.value; else if (e.target.id === "sum-text" && editing) editing.text = e.target.value; });
+  document.addEventListener("input", function (e) { if (e.target.id === "find-q") q = e.target.value; else if (e.target.id === "role-new") adding = e.target.value; else if (editing && e.target.getAttribute && e.target.getAttribute("data-sum")) editing[e.target.getAttribute("data-sum")] = e.target.value; });
   document.addEventListener("change", function (e) {
     var k = e.target.getAttribute && e.target.getAttribute("data-find-add");
     if (k && e.target.value) { var v = e.target.value; open = ""; e.target.blur(); setTag(k, v, true); }
@@ -178,9 +200,9 @@ window.RadarFind = function (ctx) {
     else if (a === "untag") setTag(key, b.getAttribute("data-tag"), false);
     else if (a === "add") { open = key; ctx.render(); var s = document.getElementById("tag-add"); if (s) s.focus(); }
     else if (a === "drop") { var f = res.filters.filter(function (x, i) { return i !== Number(b.getAttribute("data-i")); }); altered = true; if (f.length) run({ filters: f }); else go(""); }
-    else if (a === "sum-edit") { var t = ctx.talent().filter(function (x) { return x.id === b.getAttribute("data-id"); })[0]; if (t) { editing = { id: t.id, text: t.glance.text }; ctx.render(); document.getElementById("sum-text").focus(); } }
+    else if (a === "sum-edit") { var t = ctx.talent().filter(function (x) { return x.id === b.getAttribute("data-id"); })[0]; if (t) { var P = t.glance.parts; editing = { id: t.id, lead: [P.about, P.lead].filter(Boolean).join(" "), good: P.good.concat(P.english ? "Lists " + P.english.toLowerCase() + " English" : []).join("\n"), check: P.check.join("\n") }; ctx.render(); document.querySelector('[data-sum="lead"]').focus(); } }
     else if (a === "sum-cancel") { editing = null; ctx.render(); }
-    else if (a === "sum-save") { var ed = editing; editing = null; ctx.talentApi("PUT", "/api/talent/" + encodeURIComponent(ed.id), { summary: ed.text }); ctx.render(); }
+    else if (a === "sum-save") { var ed = editing; editing = null; ctx.talentApi("PUT", "/api/talent/" + encodeURIComponent(ed.id), { summary: sumText(ed) }); ctx.render(); }
   }, true);
 
   api("GET", "/api/tags").then(function (r) { leadEdits = r.leads; if (Object.keys(leadEdits).length) ctx.render(); }).catch(function () { /* tags still work without the hand-made changes */ });

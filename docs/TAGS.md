@@ -7,3 +7,14 @@
 - **Your roles**: searches a person keeps (`talent_saved`, one row per person). Until they change anything they see the starting list in `public/find.js`.
 - **Recent searches**: only their own (`talent_searches`, kept 180 days). The same search within 30 minutes counts once.
 - **Trending**: skills in jobs posted in the last 30 days (worked out in the browser from the leads), and searches made at least twice by the team this month, as words and a count, never who.
+
+## Written summaries (`talent.summary`, server/summary.js)
+Write them like this, never as a paragraph. Up to 5 short points in each list, one fact per point:
+
+    One line on who they are.
+    Strengths:
+    - short point
+    To check:
+    - short point
+
+Radar still sorts older paragraphs into the same layout when it shows them.

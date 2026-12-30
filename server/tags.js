@@ -1,6 +1,7 @@
 // Tags and the summary at the top of a profile. The rules are in public/tags.js. Tags are worked out from
 // what's on file each time it changes, so there's nothing to keep up to date; only what a person adds or
 // takes off by hand is stored (table tag_edits), and that always wins.
+const { parse } = require("./summary");
 const T = require("../public/tags");
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -60,11 +61,13 @@ function glance(r, tags, certs, acts, calls) {
   const add = (label, value, call) => { if (!blank(value)) facts.push({ label, value: String(value), call: !!call }); };
   add("Rate", r.rate || o.salary, !r.rate);
   add("Notice", o.notice || s.notice, !!o.notice);
-  add("English", o.english || s.english || r.english, !!o.english);
+  const text = (r.summary || "").trim() || plainSummary(r, tags, certs), parts = parse(text), english = o.english || s.english || r.english;
+  add("English", english || parts.english, !!o.english);
+  if (blank(english) && parts.english) facts[facts.length - 1].profile = true;
   add("US hours", o.usHours || s.usHours, !!o.usHours);
   add("Available", r.availability);
   return {
-    text: (r.summary || "").trim() || plainSummary(r, tags, certs), written: !!(r.summary || "").trim(), facts,
+    text, parts, written: !!(r.summary || "").trim(), facts,
     call: c && (o.summary || o.recommendation) ? { id: c.id, date: day(c.call_date), who: c.interviewer || "", role: c.role_title || "", text: o.summary || "", recommendation: o.recommendation || "", gaps: o.gaps || "", checked: c.status === "reviewed" } : null,
     rateHint: blank(r.rate || o.salary) ? rateHint(acts) : null,
   };

@@ -64,6 +64,15 @@ test("search, edits and summaries against a database", { skip: !DB && "set TEST_
   await talent.eraseTalent(pool, a); assert.strictEqual((await pool.query("select 1 from tag_edits where item_id = $1", [a])).rowCount, 0);
 });
 
+test("summaries are laid out in short points, old paragraphs too", () => {
+  const { parse } = require("../server/summary");
+  assert.deepStrictEqual(parse("Architect, 9 years.\nStrengths:\n- led two teams\nTo check:\n- Conversational English"), { lead: "Architect, 9 years.", about: "", good: ["Led two teams"], check: ["Conversational English"], english: "" });
+  assert.deepStrictEqual(parse("Ranked 1st of 15 for the role. Fit: ex-IBM; led a migration. Gaps: no AMPscript shown. Certifications not checked."), { lead: "", about: "Ranked 1st of 15 for the role.", good: ["Ex-IBM", "Led a migration"], check: ["No AMPscript shown", "Certifications not checked"], english: "" });
+  const p = parse("Salesforce developer at a bank. Strong in Apex and LWC. Lists professional English. Started in June, so check his interest in moving.");
+  assert.deepStrictEqual([p.lead, p.good, p.check, p.english], ["Salesforce developer at a bank.", ["Strong in Apex and LWC"], ["Started in June, so check his interest in moving"], "Professional"]);
+  assert.deepStrictEqual(parse(""), { lead: "", about: "", good: [], check: [], english: "" });
+});
+
 test("recent searches, your roles and what the team looks for", { skip: !DB && "set TEST_DATABASE_URL" }, async (t) => {
   const { Pool } = require("pg"), { ensureSchema } = require("../server/ext"), S = require("../server/searches"), fs = require("fs"), path = require("path");
   const pool = new Pool({ connectionString: DB }), x = "s" + Date.now(), me = x + "@nimbl.ai", kai = x + "k@nimbl.ai";
