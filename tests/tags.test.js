@@ -64,6 +64,15 @@ test("search, edits and summaries against a database", { skip: !DB && "set TEST_
   await talent.eraseTalent(pool, a); assert.strictEqual((await pool.query("select 1 from tag_edits where item_id = $1", [a])).rowCount, 0);
 });
 
+test("long LinkedIn headlines are cut down to what they do", () => {
+  const h = T.shortHeadline;
+  assert.strictEqual(h("Salesforce Technical Architect || 14x Salesforce Certified || 5x Copado Certified || All Star Ranger || Software development"), "Salesforce Technical Architect · Software development");
+  assert.strictEqual(h("8x Salesforce Certified | Senior Salesforce Administrator | Salesforce CPQ Specialist"), "Senior Salesforce Administrator · Salesforce CPQ Specialist");
+  assert.strictEqual(h("Senior Consultant, Salesforce Marketing Cloud at IBM"), "Senior Consultant, Salesforce Marketing Cloud at IBM", "short ones stay as they are");
+  assert.strictEqual(h("27X Salesforce Certified Architect"), "27X Salesforce Certified Architect"); assert.strictEqual(h(""), ""); assert.strictEqual(h(null), "");
+  assert.ok(h("word ".repeat(60)).length <= 65);
+});
+
 test("summaries are laid out in short points, old paragraphs too", () => {
   const { parse } = require("../server/summary");
   assert.deepStrictEqual(parse("Architect, 9 years.\nStrengths:\n- led two teams\nTo check:\n- Conversational English"), { lead: "Architect, 9 years.", about: "", good: ["Led two teams"], check: ["Conversational English"], english: "" });

@@ -132,7 +132,7 @@ window.RadarScreening = function (ctx) {
     var words = ctx.fold(find).split(/\s+/).filter(Boolean);
     var hits = ctx.talent().filter(function (t) { var s = ctx.fold([t.name, t.headline, t.location].join(" ")); return words.every(function (w) { return s.indexOf(w) !== -1; }); })
       .sort(function (a, b) { return onJobs(b).length - onJobs(a).length || (a.name || "").localeCompare(b.name || ""); });
-    return hits.length ? hits.slice(0, 8).map(function (t) { return '<button type="button" data-sc="add-who" data-id="' + esc(t.id) + '"><strong>' + esc(t.name || "(no name)") + '</strong><span>' + esc([t.headline, onJobs(t).map(function (m) { return "on a job at " + m.company; })[0]].filter(Boolean).join(" · ")) + '</span></button>'; }).join("") +
+    return hits.length ? hits.slice(0, 8).map(function (t) { return '<button type="button" data-sc="add-who" data-id="' + esc(t.id) + '"><strong>' + esc(t.name || "(no name)") + '</strong><span>' + esc([window.RadarTags.shortHeadline(t.headline), onJobs(t).map(function (m) { return "on a job at " + m.company; })[0]].filter(Boolean).join(" · ")) + '</span></button>'; }).join("") +
       (hits.length > 8 ? '<p class="help">' + (hits.length - 8) + ' more. Type to narrow it down.</p>' : "") : '<p class="help">Nobody matches. Add them to Talent first.</p>';
   }
   function onJobs(t) { return (t.matches || []).filter(function (m) { return m.status === "added" && window.RadarJobStages.live(m.stage); }); }
@@ -203,7 +203,7 @@ window.RadarScreening = function (ctx) {
     return depthPicker(s) +
       '<div class="ck-card"><div class="ck-h"><h3>The role in 30 seconds</h3>' + edit(s, "role") + '</div>' + (role ? area("In plain English", "brief.summary", b.summary, 6) + area("What they must have", "brief.check", b.check, 4, "What the client won't do without")
         : (rich(b.summary) || '<p class="ck-sub">Nothing written yet.</p>') + (b.check ? '<h4>What they must have</h4>' + rich(b.check) : "")) + '<p class="ck-warn">Don\'t name the client or quote a rate on the call.</p></div>' +
-      '<div class="ck-card"><div class="ck-h"><h3>About ' + name + '</h3>' + edit(s, "who") + '</div>' + (a.headline || a.location ? '<p><strong>' + esc(a.headline) + '</strong>' + (a.location ? (a.headline ? "<br>" : "") + esc(a.location) : "") + '</p>' : "") + (a.summary && !/^ranked /i.test(a.summary) ? '<p>' + esc(a.summary) + '</p>' : "") +
+      '<div class="ck-card"><div class="ck-h"><h3>About ' + name + '</h3>' + edit(s, "who") + '</div>' + (a.headline || a.location ? '<p><strong>' + esc(window.RadarTags.shortHeadline(a.headline)) + '</strong>' + (a.location ? (a.headline ? "<br>" : "") + esc(a.location) : "") + '</p>' : "") + (a.summary && !/^ranked /i.test(a.summary) ? '<p>' + esc(a.summary) + '</p>' : "") +
         (who ? area("Worth asking " + name, "prepNotes", s.prepNotes, 7, "Gaps in their profile, things to confirm. Start each line with a dash.") : n ? '<h4>Worth asking ' + name + '</h4>' + rich(n) : '<p class="ck-sub">Nothing noted to ask them in particular.</p>') + '</div>' +
       (b.terms.length ? '<div class="ck-card"><h3>Words explained</h3>' + b.terms.map(function (t) { return '<details><summary>' + esc(t.term) + '</summary><p>' + esc(t.meaning) + '</p></details>'; }).join("") + '</div>' : "") +
       '<div class="ck-card"><div class="ck-h"><h3>The questions</h3>' + edit(s, "qs", "Change them") + '</div>' + (qs ? '<p class="ck-sub">Changes carry over to the next candidate for this role.</p>' + s.questions.map(function (q) {

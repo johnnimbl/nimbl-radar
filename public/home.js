@@ -168,7 +168,7 @@ window.RadarHome = function (ctx) {
       var n = fold(name), all = n + " " + fold(more);
       if (words.every(function (w) { return all.indexOf(w) !== -1; })) { h.s = n.indexOf(words[0]) === 0 ? 0 : words.every(function (w) { return n.indexOf(w) !== -1; }) ? 1 : 2; h.name = name; hits.push(h); }
     }
-    ctx.talent().forEach(function (t) { test(t.name, [t.headline, t.location].concat(t.skills || [], t.tags || []).join(" "), { kind: "Talent", sub: t.headline || t.location, attrs: 'data-action="talent-open" data-tid="' + esc(t.id) + '"' }); });
+    ctx.talent().forEach(function (t) { test(t.name, [t.headline, t.location].concat(t.skills || [], t.tags || []).join(" "), { kind: "Talent", sub: window.RadarTags.shortHeadline(t.headline) || t.location, attrs: 'data-action="talent-open" data-tid="' + esc(t.id) + '"' }); });
     ctx.leads().forEach(function (l) {
       test(l.company, "", { kind: "Company", sub: l.status, attrs: 'data-action="goto-lead" data-id="' + esc(l.id) + '"' });
       (l.contacts || []).forEach(function (c) { if (c.name) test(c.name, c.title + " " + l.company, { kind: "Client", sub: [c.title, l.company].filter(Boolean).join(" · "), attrs: 'data-action="goto-lead" data-id="' + esc(l.id) + '"' }); });

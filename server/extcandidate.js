@@ -14,7 +14,7 @@ const day = (d) => (d ? (d instanceof Date ? d.getFullYear() + "-" + p2(d.getMon
 const fail = (status, m) => Object.assign(new Error(m), { status });
 const fold = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l").replace(/Ł/g, "L").toLowerCase().replace(/\s+/g, " ").trim();
 const tagging = require("./tags");
-const { TAGS } = require("../public/tags");
+const { TAGS, shortHeadline } = require("../public/tags");
 const flat = (s) => String(s || "").replace(/\s+/g, " ").trim();
 
 // ---------------------------------------------------------------- journey and messages
@@ -38,7 +38,7 @@ async function journey(pool, id) {
   const spoken = (await pool.query(tagging.CALLS + " where talent_id = $1 order by call_date desc nulls last, updated_at desc", [t.id])).rows;
   return {
     tags, allTags: TAGS, glance: tagging.glance(t, tags, seen.certs, acts.rows, spoken),
-    id: t.id, name: t.name, headline: t.headline, stage: T.stageName(t.stage), stages: T.STAGES.filter((s) => s !== "Not available"), jobStages: JS.PATH,
+    id: t.id, name: t.name, headline: shortHeadline(t.headline), stage: T.stageName(t.stage), stages: T.STAGES.filter((s) => s !== "Not available"), jobStages: JS.PATH,
     okToShare: !!t.ok_to_share, addedOn: day(t.created_at), addedBy: t.added_by || "", lastContacted: day(t.last_contacted), nextCheckIn: day(t.next_check_in),
     applications: cands.rows.map((c) => ({ id: c.id, leadId: c.lead_id, company: c.company, role: RO.cleanTitle(c.job_title || "") || c.job_title, stage: c.stage, since: day(c.stage_at) })),
     calls: calls.rows.map((s) => ({ id: s.id, role: s.role_title, company: s.company || "", interviewer: s.interviewer || "", status: s.status, date: day(s.call_date), time: s.call_time || "", recommendation: s.status === "reviewed" ? s.rec || "" : "" })),
@@ -359,7 +359,7 @@ async function home(pool) {
   return {
     talent: {
       sourced: n("Sourced"), vetted: n("Vetted", "Hotlist"), withClient: n("In process"), placed: n("Placed"), untouched: untouched[0].n,
-      recent: recent.map((r) => Object.assign(who(r), { sub: r.location || r.headline })),
+      recent: recent.map((r) => Object.assign(who(r), { sub: r.location || shortHeadline(r.headline) })),
       toAnswer: talk.filter((x) => x.direction === "Inbound").map((x) => Object.assign(who(x), { date: day(x.activity_date), days: +x.days })),
       noAnswer: talk.filter((x) => x.direction !== "Inbound" && x.stage === "Sourced" && +x.days >= 5 && !checked.has(x.id) && !x.next_check_in).map((x) => Object.assign(who(x), { date: day(x.activity_date), days: +x.days })),
       checkIns: checks.map((x) => Object.assign(who(x), { days: +x.days, never: !x.last_contacted && !x.next_check_in })),
@@ -383,7 +383,7 @@ async function search(pool, text) {
     const n = fold(name), all = n + " " + fold(more);
     if (words.every((w) => all.includes(w))) hits.push(Object.assign(h, { name, rank: n.startsWith(words[0]) ? 0 : words.every((w) => n.includes(w)) ? 1 : 2 }));
   };
-  t.rows.forEach((r) => test(r.name, [r.headline, r.location].concat(r.skills || [], tagging.withEdits(tagging.read(r).tags, ed[r.id])).join(" "), { kind: "Talent", id: r.id, sub: r.headline || r.location, linkedin: r.linkedin }));
+  t.rows.forEach((r) => test(r.name, [r.headline, r.location].concat(r.skills || [], tagging.withEdits(tagging.read(r).tags, ed[r.id])).join(" "), { kind: "Talent", id: r.id, sub: shortHeadline(r.headline) || r.location, linkedin: r.linkedin }));
   c.rows.forEach((r) => test(r.name, r.title + " " + r.company, { kind: "Client", id: r.id, leadId: r.lead_id, sub: [r.title, r.company].filter(Boolean).join(" · "), linkedin: r.linkedin }));
   l.rows.forEach((r) => test(r.company, "", { kind: "Company", leadId: r.id, sub: r.status, linkedin: "" }));
   hits.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));

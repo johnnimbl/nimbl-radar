@@ -175,7 +175,7 @@ window.RadarHiring = function (ctx) {
       return !(job && p.matches.some(function (m) { return m.status === "added" && m.leadId === job.lead && isFor(m, job.r); })) && fits([p.name, p.headline, p.location].concat(p.tags || []).join(" "));
     }).map(function (p) { return { p: p, m: job && p.matches.filter(function (m) { return m.status === "suggested" && m.leadId === job.lead && isFor(m, job.r); })[0] }; })
       .sort(function (a, b) { return !!b.m - !!a.m || rank(b.p) - rank(a.p) || (a.p.name || "").localeCompare(b.p.name || ""); });
-    return rows.slice(0, MAX).map(function (r) { return '<button type="button" data-hi="' + (job ? "do" : "who") + '" data-tid="' + esc(r.p.id) + '"><strong>' + esc(r.p.name || "(no name)") + '</strong><span>' + esc([r.p.headline, r.p.stage].filter(Boolean).join(" · ")) + (r.m ? " · suggested for this job" : "") + '</span></button>'; }).join("") + more(rows.length, MAX, "people");
+    return rows.slice(0, MAX).map(function (r) { return '<button type="button" data-hi="' + (job ? "do" : "who") + '" data-tid="' + esc(r.p.id) + '"><strong>' + esc(r.p.name || "(no name)") + '</strong><span>' + esc([window.RadarTags.shortHeadline(r.p.headline), r.p.stage].filter(Boolean).join(" · ")) + (r.m ? " · suggested for this job" : "") + '</span></button>'; }).join("") + more(rows.length, MAX, "people");
   }
   function rank(p) { return { Hotlist: 3, Vetted: 2, "In process": 1 }[p.stage] || 0; }
   function more(n, max, what) { return n ? (n > max ? '<p class="help">' + (n - max) + ' more ' + what + '. Type to narrow it down.</p>' : "") : '<p class="help">Nothing matches' + (q ? " “" + esc(q) + "”" : "") + '.</p>'; }

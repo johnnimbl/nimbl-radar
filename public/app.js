@@ -1286,6 +1286,7 @@
   });
 
   function talentStageIdx(s) { var i = TALENT_STAGES.indexOf(s); return i === -1 ? 0 : i; }
+  function shortHead(t) { return window.RadarTags.shortHeadline(t.headline); } // their LinkedIn headline, cut to what they do
   function talentFirst(t) { return ((t.name || "").trim().split(/\s+/)[0]) || "them"; }
   function talentCountry(t) { var p = (t.location || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean); return p.length ? p[p.length - 1] : ""; }
   function liveMatches(t) { return t.matches.filter(function (m) { return m.status !== "dismissed"; }); }
@@ -1493,7 +1494,7 @@
       var t = x.t;
       return '<div class="th-row">' +
         '<div class="th-main">' + nameBtn(t) + ' ' + stagePill(t.stage) +
-          '<div class="th-sub">' + escapeHtml(t.headline || "") + '</div>' +
+          '<div class="th-sub">' + escapeHtml(shortHead(t)) + '</div>' +
           '<div class="th-sub">' + (t.lastContacted ? 'Last contact ' + fmtDate(t.lastContacted) : 'No contact logged yet') + '</div></div>' +
         '<div class="th-side">' + checkBadge(x.c) +
           (readOnly ? '' : '<button type="button" class="btn btn-sm" data-action="talent-log" data-tid="' + escapeHtml(t.id) + '">Log contact</button>') + '</div>' +
@@ -1505,7 +1506,7 @@
       var m = topMatch(t);
       return '<div class="th-row">' +
         '<div class="th-main">' + nameBtn(t) +
-          '<div class="th-sub">' + escapeHtml([t.headline, talentCountry(t)].filter(Boolean).join(" · ")) + '</div>' +
+          '<div class="th-sub">' + escapeHtml([shortHead(t), talentCountry(t)].filter(Boolean).join(" · ")) + '</div>' +
           '<div class="th-sub">' + (t.availability ? 'Available: ' + escapeHtml(t.availability) : 'Availability not set') + (t.okToShare ? '' : ' · <span class="th-warn">not cleared to share</span>') + '</div></div>' +
         (m ? '<div class="th-side"><span class="tm-score ' + scoreClass(m.score) + '">' + m.score + '</span><span class="th-sub th-right">' + escapeHtml(m.company) + '</span></div>' : '') +
       '</div>';
@@ -1564,7 +1565,7 @@
     var meta = [t.seniority, talentCountry(t), t.yearsExperience ? t.yearsExperience + "+ yrs" : ""].filter(Boolean);
     return '<div class="kb-card tb-card"' + (readOnly ? '' : ' draggable="true" data-drag="talent|' + escapeHtml(t.id) + '"') + '>' +
       '<div class="kb-top">' + nameBtn(t, "kb-name") + checkBadge(c) + '</div>' +
-      '<div class="kb-co">' + escapeHtml(t.headline || t.practice || "") + '</div>' +
+      '<div class="kb-co">' + escapeHtml(shortHead(t) || t.practice || "") + '</div>' +
       (meta.length ? '<div class="kb-meta">' + meta.map(escapeHtml).join(" · ") + '</div>' : '') + find.chips("talent", t.id, t.tags || [], false, 3) +
       (m ? '<div class="kb-meta"><span class="tb-score ' + scoreClass(m.score) + '">' + m.score + '</span> ' + escapeHtml(m.company) + (liveMatches(t).length > 1 ? ' +' + (liveMatches(t).length - 1) : '') + '</div>' : '') +
       ((t.stage === "Vetted" || t.stage === "Hotlist") && !t.okToShare ? '<div class="kb-meta th-warn">Not cleared to share</div>' : '') +
@@ -2038,7 +2039,7 @@
       '<section class="panel tp-head">' +
         '<div class="tp-top">' +
           '<div class="tp-id"><h2>' + escapeHtml(t.name || "(no name)") + '</h2>' +
-            (t.headline ? '<div class="tal-headline">' + escapeHtml(t.headline) + '</div>' : '') +
+            (t.headline ? '<div class="tal-headline"' + (shortHead(t) !== t.headline ? ' title="On LinkedIn: ' + escapeHtml(t.headline) + '"' : '') + '>' + escapeHtml(shortHead(t)) + '</div>' : '') +
             (meta.length ? '<div class="tal-meta">' + meta.map(escapeHtml).join(" · ") + '</div>' : '') +
             '<div class="tal-links">' + (/^https?:\/\//.test(t.linkedin) ? '<a href="' + escapeHtml(t.linkedin) + '" target="_blank" rel="noopener">LinkedIn ↗</a>' : '') +
               (t.email ? '<a href="mailto:' + escapeHtml(t.email) + '">' + escapeHtml(t.email) + '</a>' : '') + (t.phone ? '<span>' + escapeHtml(t.phone) + '</span>' : '') +

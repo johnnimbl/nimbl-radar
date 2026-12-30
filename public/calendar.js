@@ -121,7 +121,7 @@ window.RadarCalendar = function (ctx) {
   function hits() {
     var f = ctx.fold(form.q).trim(); if (f.length < 2) return "";
     var list = ctx.talent().filter(function (t) { return ctx.fold(t.name).indexOf(f) !== -1; }).slice(0, 6);
-    return '<div class="cal-hits">' + (list.map(function (t) { return '<button type="button" data-cal="choose" data-id="' + esc(t.id) + '"><strong>' + esc(t.name) + '</strong><span>' + esc(t.headline || t.location || "") + '</span></button>'; }).join("") || '<p>Nobody in Talent matches that. Add them first with <b>+ Add</b>.</p>') + '</div>';
+    return '<div class="cal-hits">' + (list.map(function (t) { return '<button type="button" data-cal="choose" data-id="' + esc(t.id) + '"><strong>' + esc(t.name) + '</strong><span>' + esc(window.RadarTags.shortHeadline(t.headline) || t.location || "") + '</span></button>'; }).join("") || '<p>Nobody in Talent matches that. Add them first with <b>+ Add</b>.</p>') + '</div>';
   }
   function err() { return form.error ? '<p class="cal-err" role="alert">' + esc(form.error) + '</p>' : ""; }
 

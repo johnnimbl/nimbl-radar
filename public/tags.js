@@ -97,5 +97,24 @@
     if (seen["Databricks Data Engineer"] || seen["Databricks Data Analyst"]) out = out.filter(function (c) { return c !== "Databricks (any)"; });
     return out;
   }
-  return { RULES: RULES, TAGS: TAGS, RULE: RULE, CERTS: CERTS.map(function (c) { return c[0]; }), flat: flat, forPerson: forPerson, forRole: forRole, withEdits: withEdits, certsFor: certsFor };
+  // A LinkedIn headline cut down to what they do: their job titles, then a skill or two if there's room. Badges,
+  // certificate counts and slogans go. The full one is kept, and searching and matching still use it.
+  var TITLE = /architect|arquitect|developer|desarrollador|consultant|consultor|engineer|enginner|administrat|\badmin\b|analyst|analista|manager|\blead(er)?\b|designer|specialist|tester|trainer|marketer|scientist|director/i;
+  var BADGE = /certifi|ranger|superbadge|blazer|\bmba\b|candidate|\bremote\b|\byears\b|biomedical|professor|under control/i;
+  function shortHeadline(h, max) {
+    max = max || 64;
+    var full = String(h || "").replace(/[^\S ]|[\u2060\u200b-\u200d\ufe0f]/g, "").replace(/[\u{1f000}-\u{1ffff}\u2600-\u27bf]/gu, "").replace(/#\S+/g, "").replace(/\s+/g, " ").trim();
+    if (full.length <= max && !/\|/.test(full)) return full;
+    var parts = full.split(/\|/.test(full) ? /\s*\|+\s*|\s+[·•]\s+/ : /\s+[·•]\s+|\s+-\s+(?=[A-Z])/).map(function (x) { return x.replace(/^\d+\s?x\s+certified\s+/i, "").replace(/^(certified|bilingual)\s+/i, "").replace(/\s(PL|SR)$/, "").replace(/[\s,|-]+$/, "").trim(); }).filter(Boolean);
+    var good = parts.filter(function (x) { return !BADGE.test(x); }); if (!good.length) good = parts;
+    var jobs = good.filter(function (x) { return TITLE.test(x); }), rest = good.filter(function (x) { return !TITLE.test(x) && x.length <= 28; });
+    var out = [jobs[0] || good[0] || full];
+    jobs.slice(1, 2).concat(rest).forEach(function (x) { if (out.length < 3 && out.concat(x).join(" · ").length <= max && out.join(" ").toLowerCase().indexOf(x.toLowerCase()) === -1) out.push(x); });
+    var s = out.join(" · ");
+    if (s.length <= max) return s;
+    var cut = s.slice(0, max + 1), at = Math.max(cut.lastIndexOf(", "), cut.lastIndexOf(" / "), cut.lastIndexOf(" ("), cut.lastIndexOf(" & "));
+    return at > 24 ? cut.slice(0, at) : cut.slice(0, cut.lastIndexOf(" ")) + "…";
+  }
+
+  return { shortHeadline: shortHeadline, RULES: RULES, TAGS: TAGS, RULE: RULE, CERTS: CERTS.map(function (c) { return c[0]; }), flat: flat, forPerson: forPerson, forRole: forRole, withEdits: withEdits, certsFor: certsFor };
 }));
