@@ -36,10 +36,28 @@
       '<div class="row"><a class="btn" href="' + esc(ctx.radarUrl + "/#talent/calendar/" + encodeURIComponent(t.id)) + '" target="_blank" rel="noopener">Book a call</a></div>');
   }
 
+  // Notice and English under the name, as on the Radar website: the answer, a guess with its reason, or
+  // "Not known". US hours only once it's been talked about. Each opens their profile in Radar to fill it in.
+  const BOXES = ["Notice", "English", "US hours"];
+  function factBoxes(t, ctx) {
+    const g = t.glance; if (!g || !g.guesses) return "";
+    const url = esc(ctx.radarUrl + "/#talent/" + encodeURIComponent(t.id));
+    const one = (label, value, note, cls) => '<a class="fact ' + cls + '" href="' + url + '" target="_blank" rel="noopener" title="Fill this in in Radar"><span class="fact-l">' + label + (cls === "guess" ? ' <i>Guess</i>' : "") + "</span><strong>" + esc(value) + "</strong>" + (note ? "<small>" + note + "</small>" : "") + "</a>";
+    return '<div class="facts">' + BOXES.map((label) => {
+      const f = g.facts.find((x) => x.label === label), x = g.guesses[label];
+      if (f) {
+        const m = /^([^;.(]{2,40}?)\s*[;.(]\s*(.+)$/.exec(f.value);
+        return one(label, m ? m[1] : f.value, esc([m ? m[2].replace(/^([^(]*)\)/, "$1") : "", f.call ? "from the call" : f.profile ? "on their profile" : ""].filter(Boolean).join(" · ")), "");
+      }
+      if (x) return one(label, x.value, x.quote ? "“" + esc(x.quote) + "” · their message, " + esc(day(x.date)) : esc(x.why), "guess");
+      return label === "US hours" ? "" : one(label, "Not known", "", "none");
+    }).join("") + "</div>";
+  }
+
   // What to know at a glance, and the tags to search by later.
   function summary(t, ctx) {
     const g = t.glance; if (!g) return "";
-    const c = g.call, facts = g.facts.map((f) => "<li><span class=\"lead\">" + esc(f.label) + (f.call ? " (from the call)" : "") + "</span><span>" + esc(f.value) + "</span></li>").join("");
+    const c = g.call, facts = g.facts.filter((f) => !g.guesses || !BOXES.includes(f.label)).map((f) => "<li><span class=\"lead\">" + esc(f.label) + (f.call ? " (from the call)" : "") + "</span><span>" + esc(f.value) + "</span></li>").join("");
     const p = g.parts || { lead: g.text, about: "", good: [], check: [] }, max = ctx.sumAll ? 99 : 3;
     const list = (title, cls, a) => (a.length ? '<div class="sum-' + cls + '"><b>' + title + "</b><ul>" + a.slice(0, max).map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul></div>" : "");
     return box("Summary", "", (p.lead ? '<p class="sum-t">' + esc(p.lead) + "</p>" : p.about || p.good.length || p.check.length ? "" : '<p class="note">Nothing to go on yet. Add their CV or LinkedIn PDF.</p>') + (p.about ? '<p class="note">' + esc(p.about) + "</p>" : "") +
@@ -143,5 +161,5 @@
     return box("Jobs that could suit " + esc(first(ctx.name)), "", h);
   }
 
-  window.RadarTalent = { summary, journey, messages, notes, documents, pdfButtons, pdfBox, roles, first };
+  window.RadarTalent = { summary, factBoxes, journey, messages, notes, documents, pdfButtons, pdfBox, roles, first };
 })();

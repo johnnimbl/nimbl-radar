@@ -581,7 +581,7 @@
       name: (t && t.name) || p.name, logOpen: S.logOpen, logDir: S.logDir, logText: S.logText,
       noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, uploading: S.uploading, pdfOpen: S.pdfOpen, pdfBusy: S.pdfBusy, pdfNote: S.pdfNote, pdfMenu: S.pdfMenu, askHidden: !!(t && S.askHidden[t.id]) };
     const who = '<div class="who-h"><div class="row"><span class="name">' + esc(ctx.name || "This person") + '</span><span class="chip ' + (t ? "teal" : "warn") + '">' + (t ? esc(t.stage) : "Not in Talent") + "</span>" + (t ? openIn(S.radarUrl + "/#talent/" + encodeURIComponent(t.id)) : "") + "</div>" +
-      ((t ? t.headline : "") || p.title ? '<div class="sub">' + esc((t && t.headline) || p.title) + "</div>" : "") + (t ? T.pdfButtons(t, ctx) : "") + "</div>" + (t ? T.pdfBox(t, ctx) : "");
+      ((t ? t.headline : "") || p.title ? '<div class="sub">' + esc((t && t.headline) || p.title) + "</div>" : "") + (t ? T.pdfButtons(t, ctx) : "") + "</div>" + (t ? T.factBoxes(t, ctx) + T.pdfBox(t, ctx) : "");
     if (!t) {
       if (!onProfile) return who + otherSide() + '<p class="note">Open their profile to add them to Talent.</p>';
       return who + otherSide() + '<button type="button" class="btn btn-primary btn-full" data-act="add-talent"' + (S.busy ? " disabled" : "") + ">" + (S.savingTalent ? "Adding…" : "+ Add to Talent") + "</button>" +
