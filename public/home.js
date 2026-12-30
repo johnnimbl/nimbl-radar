@@ -206,7 +206,7 @@ window.RadarHome = function (ctx) {
   });
   document.addEventListener("click", function (e) {
     [].forEach.call(document.querySelectorAll("details.menu[open]"), function (m) {
-      if (!m.contains(e.target) || (e.target.closest(".menu-list button") && !e.target.closest(".theme-switch"))) m.open = false;
+      if (!m.contains(e.target) || (e.target.closest(".menu-list button, .menu-list a") && !e.target.closest(".theme-switch"))) m.open = false;
     });
     if (!e.target.closest(".gs") || e.target.closest("#gs-list button")) closeSearch(!!e.target.closest("#gs-list button"));
   });

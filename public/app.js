@@ -1906,12 +1906,20 @@
     '</section>';
   }
 
+  // The profile on Nimbl's letterhead (server/nimblcv.js), from the one written in Radar or their LinkedIn PDF.
+  function renderNimblPdf(t) {
+    var ready = (t.profile && (t.profile.headline || t.profile.summary)) || (t.files || []).some(function (f) { return (f.kind === "LinkedIn PDF" || f.kind === "CV") && String(f.ext).toLowerCase() === "pdf"; });
+    var url = "/api/talent/" + encodeURIComponent(t.id) + "/nimbl.pdf", busy = talentUploading[t.id] > 0;
+    function opt(v, title, sub) { return '<a href="' + url + v + '" target="_blank" rel="noopener"><strong>' + title + '</strong><span>' + sub + '</span></a>'; }
+    if (!ready && readOnly) return '';
+    return '<details class="menu"><summary class="btn btn-sm btn-primary">Nimbl PDF <span aria-hidden="true">▾</span></summary><div class="menu-list">' + (ready ?
+      opt("", "Without their name", "Leaves out their name, employers and university") + opt("?v=named", "With their name", "Shows their name, employers and university") + '<p>Neither shows their email or phone.' + (t.okToShare ? '' : ' <b>Not cleared to share yet.</b>') + '</p>' :
+      '<p>Add ' + escapeHtml(talentFirst(t)) + '\'s LinkedIn PDF and Radar turns it into the Nimbl PDF. On LinkedIn press <b>More</b>, then <b>Save to PDF</b>.</p><label class="btn btn-sm file-btn' + (busy ? ' is-busy' : '') + '">' + (busy ? 'Uploading…' : 'Choose the file') + '<input type="file" class="file-input" accept=".pdf" data-action="talent-file" data-kind="auto" data-tid="' + escapeHtml(t.id) + '"' + (busy ? ' disabled' : '') + '></label>') + '</div></details>';
+  }
+
   function renderTalentDocs(t) {
-    var hasProfile = !!(t.profile && (t.profile.headline || t.profile.summary));
     var busy = talentUploading[t.id] > 0;
     return '<section class="panel tp-panel"><h3>Documents</h3>' +
-      '<div class="file-item"><span class="file-ext">PDF</span>' + (hasProfile ? '<a class="file-name" href="/api/talent/' + encodeURIComponent(t.id) + '/profile.pdf" target="_blank" rel="noopener">Anonymised profile</a>' : '<span class="file-name tal-muted">Anonymised profile (not built yet)</span>') +
-        '<span class="file-meta">' + (t.okToShare ? 'Made by Claude, safe to send' : 'Not cleared to share yet') + '</span></div>' +
       (t.files || []).map(function (f) {
         return '<div class="file-item"><span class="file-ext">' + escapeHtml((f.ext || "file").toUpperCase()) + '</span>' +
           '<a class="file-name" href="/api/talent-files/' + encodeURIComponent(f.id) + '" target="_blank" rel="noopener">' + escapeHtml(f.name) + '</a>' +
@@ -2026,7 +2034,7 @@
     var c = talentCheckIn(t);
     return '<div class="tp">' +
       '<div class="tp-topbar"><button type="button" class="btn-link tp-back" data-action="talent-page" data-page="' + talentPage + '">← ' + (talentPage === "board" ? "Board" : "Talent home") + '</button>' +
-        (readOnly ? '' : '<button type="button" class="btn btn-sm" data-action="talent-pin-open" data-tid="' + escapeHtml(t.id) + '">+ Pin a note</button>') + '</div>' +
+        '<div class="tp-do">' + (readOnly ? '' : '<button type="button" class="btn btn-sm" data-action="talent-pin-open" data-tid="' + escapeHtml(t.id) + '">+ Pin a note</button>') + renderNimblPdf(t) + '</div></div>' +
       '<section class="panel tp-head">' +
         '<div class="tp-top">' +
           '<div class="tp-id"><h2>' + escapeHtml(t.name || "(no name)") + '</h2>' +

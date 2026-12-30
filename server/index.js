@@ -746,6 +746,17 @@ app.delete("/api/talent-files/:id", ensureAuthenticated, async (req, res) => {
     res.json(t);
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to delete the file." }); }
 });
+// The Nimbl PDF, opened in a tab from the button on a profile. ?v=named adds their name and employers.
+app.get("/api/talent/:id/nimbl.pdf", ensureAuthenticated, async (req, res) => {
+  const sorry = (status, text) => res.status(status).type("html").send('<!doctype html><meta charset="utf-8"><title>Nimbl PDF</title><body style="font:16px/1.5 Inter,system-ui,sans-serif;color:#0d0129;background:#fffcf7;max-width:36em;margin:12vh auto;padding:0 20px"><h1 style="font-size:22px">Radar couldn\'t make that PDF</h1><p>' + String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])) + "</p><p>Close this tab to go back to Radar.</p>");
+  try {
+    const out = await nimblcv.nimblPdf(pool, req.params.id, { named: req.query.v === "named", email: emailOf(req) || "john@nimbl.ai" });
+    if (!out.pdf) return sorry(out.status, out.error || "Add their LinkedIn PDF first. On their LinkedIn profile press More, then Save to PDF.");
+    const name = out.name.replace(/[\\/:*?"<>|\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) + ".pdf";
+    res.set({ "Content-Type": "application/pdf", "Content-Length": String(out.pdf.length), "Cache-Control": "private, no-store", "Content-Disposition": "inline; filename=\"" + name.replace(/[^\x20-\x7e]/g, "_") + "\"; filename*=UTF-8''" + encodeURIComponent(name) });
+    res.end(out.pdf);
+  } catch (err) { console.error(err); sorry(500, "Something went wrong. Try again in a minute."); }
+});
 app.get("/api/talent/:id/profile.pdf", ensureAuthenticated, async (req, res) => {
   try {
     const t = await talent.getTalent(pool, req.params.id);
