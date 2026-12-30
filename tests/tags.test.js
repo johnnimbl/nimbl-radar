@@ -52,7 +52,7 @@ test("search, edits and summaries against a database", { skip: !DB && "set TEST_
   assert.deepStrictEqual((await find(pool, { filters: [{ type: "tag", any: ["<b>"] }, { type: "nope" }, null] }, me)).items, [], "bad filters are ignored");
 
   let p = await talent.getTalent(pool, a);
-  assert.strictEqual(p.glance.text, "Works as Salesforce Consultant / BA. Strongest in CPQ. Certified: CPQ Specialist.".replace("Works as Salesforce Consultant / BA. ", ""));
+  assert.strictEqual(p.glance.text, p.headline + "\nStrengths:\n- 7+ years of experience\n- Strongest in CPQ\n- Certified: CPQ Specialist");
   assert.match(p.glance.rateHint.text, /45 USD per hour/); assert.deepStrictEqual(p.glance.facts, []);
   await tags.setTag(pool, "talent", a, { tag: "Java", on: true }); await tags.setTag(pool, "talent", a, { tag: "CPQ", on: false });
   await assert.rejects(tags.setTag(pool, "talent", a, { tag: "Nope", on: true }), /isn't one/);
@@ -62,6 +62,16 @@ test("search, edits and summaries against a database", { skip: !DB && "set TEST_
   assert.strictEqual(p.glance.text, "Best CPQ person we know."); assert.strictEqual(p.glance.call.text, "Strong on pricing rules."); assert.strictEqual(p.glance.rateHint, null);
   assert.deepStrictEqual(p.glance.facts.slice(0, 2), [{ label: "Rate", value: "$50/h", call: true }, { label: "Notice", value: "2 weeks", call: true }]);
   await talent.eraseTalent(pool, a); assert.strictEqual((await pool.query("select 1 from tag_edits where item_id = $1", [a])).rowCount, 0);
+});
+
+test("someone outside Salesforce still gets a summary from their LinkedIn PDF", () => {
+  const { fromProfile, glance } = require("../server/tags");
+  const pdf = "Contact\nana@example.com\nTop Skills\nDiseño gráfico\nMicrosoft Word\nMódulos de e-learning\nLanguages\nEspañol (Native or Bilingual)\nInglés (Full Professional)\nCertifications\nAI For Everyone\nAna Example\nSummary\nWith 6+ years in instructional design, I build courses.\nExperience\nExample Learning Co\nSenior Instructional Designer\nDecember 2024 - Present (2 years 1 month)\nArgentina\nLeading design.\n";
+  assert.deepStrictEqual(fromProfile(pdf), { job: "Senior Instructional Designer at Example Learning Co, since 2024", years: 6, skills: ["Diseño gráfico", "Módulos de e-learning"], english: "Full professional" });
+  const g = glance({ headline: "Instructional Designer", source_text: pdf }, [], [], [], []);
+  assert.deepStrictEqual([g.parts.lead, g.parts.good, g.facts, g.written], ["Senior Instructional Designer at Example Learning Co, since 2024", ["6+ years of experience", "Top skills on LinkedIn: Diseño gráfico, Módulos de e-learning"], [{ label: "English", value: "Full professional", call: false, profile: true }], false]);
+  assert.strictEqual(fromProfile("x\nExperiencia\nAcme\nPage 1 of 4\n\n5 años 8 meses\nArquitecto\nCRM\noctubre de 2021 - Present (5 años)\n").job, "Arquitecto CRM at Acme, since 2021");
+  assert.deepStrictEqual(fromProfile(null), { job: "", years: 0, skills: [], english: "" });
 });
 
 test("long LinkedIn headlines are cut down to what they do", () => {

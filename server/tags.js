@@ -33,15 +33,34 @@ async function setTag(pool, kind, id, body) {
 const blank = (v) => !v || /^\s*(unknown|not checked|not set|n\/a)\b/i.test(v);
 const joined = (a) => (a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]);
 const JOBS = new Set(T.RULES.filter((r) => typeof r[2] !== "number").map((r) => r[0]));
-// Without a written summary, say only what the tags and certificates say.
-function plainSummary(r, tags, certs) {
-  const jobs = tags.filter((t) => JOBS.has(t)).slice(0, 2), skills = tags.filter((t) => !JOBS.has(t)).slice(0, 4);
-  const years = r.years_experience ? Number(r.years_experience) : Number((/(\d{1,2})\s?\+?\s?(?:years|yrs|años|anos)\b/i.exec(r.headline || "") || [])[1]) || 0;
-  const out = [];
-  if (jobs.length) out.push("Works as " + joined(jobs) + (years ? ", " + years + "+ years" : "") + ".");
-  if (skills.length) out.push("Strongest in " + joined(skills) + ".");
-  if (certs.length) out.push(certs.length === 1 ? "Certified: " + certs[0] + "." : certs.length + " certificates found.");
-  return out.join(" ");
+// What a LinkedIn PDF (English or Spanish) says plainly: the job they're in now, years, top skills, English.
+function fromProfile(text) {
+  const t = String(text || "").replace(/\r/g, ""), out = { job: "", years: 0, skills: [], english: "" };
+  if (!t) return out;
+  const at = t.search(/\n(Experience|Experiencia|Experiência)\n/), head = at === -1 ? "" : t.slice(0, at);
+  if (at !== -1) {
+    const l = t.slice(at + 1, at + 900).split("\n").slice(1).map((x) => x.trim()).filter((x) => x && !/^Page \d+ of \d+$/.test(x)).slice(0, 7), d = l.findIndex((x) => /\b(\d{4})\s*[-–]\s*(present|actualidad|o momento|presente)\b/i.test(x));
+    if (d > 0) {
+      const mid = l.slice(1, d).filter((x) => !/^\d+ (years?|months?|años?|mes(es)?|anos?)\b/i.test(x)), title = mid.join(" ").split(/\s*\|\s*/)[0], own = /^(freelance|self-employed|profesional independiente|autónomo|independent)/i.test(l[0]);
+      if (title && title.length < 90) out.job = title + (own ? ", freelance" : " at " + l[0]) + ", since " + /(\d{4})\s*[-–]/.exec(l[d])[1];
+    }
+  }
+  const y = [...head.matchAll(/(\d{1,2})\s?\+?\s+(?:years|años|anos)\b/gi)].map((m) => Number(m[1])).filter((n) => n < 50); out.years = y.length ? y[0] : 0;
+  const k = /\n(?:Top Skills|Aptitudes principales|Principais competências)\n([\s\S]*?)\n(?:Languages|Certifications|Honors|Publications|Idiomas|Certificaciones|Certificações)\b/i.exec(head);
+  if (k) out.skills = k[1].split("\n").map((x) => x.trim()).filter((x) => /^[\w À-ÿ&/+.()-]{3,45}$/.test(x) && !/^microsoft (excel|word|office|powerpoint)$/i.test(x)).slice(0, 3);
+  const e = /(?:^|\n)(?:English|Ingl[eé]s|Inglês)\s*\(([^)]{2,40})\)/i.exec(head); if (e) out.english = e[1].replace(/\s+/g, " ").trim().replace(/^(.)(.*)$/, (m, a, b) => a.toUpperCase() + b.toLowerCase());
+  return out;
+}
+// Without a written summary, say only what their profile, the tags and the certificates say.
+function plainSummary(r, tags, certs, seen) {
+  const jobs = tags.filter((t) => JOBS.has(t)).slice(0, 2), skills = tags.filter((t) => !JOBS.has(t)).slice(0, 4), points = [];
+  const years = Number(r.years_experience) || Number((/(\d{1,2})\s?\+?\s?(?:years|yrs|años|anos)\b/i.exec(r.headline || "") || [])[1]) || seen.years;
+  // The first job on LinkedIn can be a side one (teaching, a podcast): only use it if it sounds like the work we place.
+  const lead = seen.job && T.TITLE.test(seen.job) ? seen.job : jobs.length ? "Works as " + joined(jobs) : T.shortHeadline(r.headline);
+  if (years) points.push(years + "+ years of experience");
+  if (skills.length) points.push("Strongest in " + joined(skills)); else if (seen.skills.length) points.push("Top skills on LinkedIn: " + seen.skills.join(", "));
+  if (certs.length) points.push(certs.length > 3 ? certs.length + " certificates, including " + joined(certs.slice(0, 2)) : "Certified: " + joined(certs));
+  return lead + (points.length ? "\nStrengths:" + points.map((x) => "\n- " + x).join("") : "");
 }
 // Money in something they wrote to us: a hint about their rate, shown with their words.
 const MONEY = /(?:(?:us|r|mx)?\$|€|£|\b(?:usd|eur|euros?|gbp)\b)\s?\d[\d.,]*\s?k?|\b\d[\d.,]*\s?k?\s?(?:\$|€|£|usd\b|eur\b|euros?\b|dollars?\b|gbp\b)|\b\d{2,3}\s?(?:\/|per |an |x )\s?(?:h\b|hr\b|hour|hora)/i;
@@ -61,9 +80,9 @@ function glance(r, tags, certs, acts, calls) {
   const add = (label, value, call) => { if (!blank(value)) facts.push({ label, value: String(value), call: !!call }); };
   add("Rate", r.rate || o.salary, !r.rate);
   add("Notice", o.notice || s.notice, !!o.notice);
-  const text = (r.summary || "").trim() || plainSummary(r, tags, certs), parts = parse(text), english = o.english || s.english || r.english;
-  add("English", english || parts.english, !!o.english);
-  if (blank(english) && parts.english) facts[facts.length - 1].profile = true;
+  const seen = fromProfile(r.source_text), text = (r.summary || "").trim() || plainSummary(r, tags, certs, seen).trim(), parts = parse(text), english = o.english || s.english || r.english, theirs = parts.english || seen.english;
+  add("English", blank(english) ? theirs : english, !!o.english);
+  if (blank(english) && theirs) facts[facts.length - 1].profile = true;
   add("US hours", o.usHours || s.usHours, !!o.usHours);
   add("Available", r.availability);
   return {
@@ -73,4 +92,4 @@ function glance(r, tags, certs, acts, calls) {
   };
 }
 const CALLS = "select id, talent_id, role_title, interviewer, call_date, status, outcome from screenings";
-module.exports = { read, edits, setTag, glance, CALLS, withEdits: T.withEdits };
+module.exports = { read, fromProfile, edits, setTag, glance, CALLS, withEdits: T.withEdits };

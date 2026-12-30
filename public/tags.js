@@ -116,5 +116,5 @@
     return at > 24 ? cut.slice(0, at) : cut.slice(0, cut.lastIndexOf(" ")) + "…";
   }
 
-  return { shortHeadline: shortHeadline, RULES: RULES, TAGS: TAGS, RULE: RULE, CERTS: CERTS.map(function (c) { return c[0]; }), flat: flat, forPerson: forPerson, forRole: forRole, withEdits: withEdits, certsFor: certsFor };
+  return { shortHeadline: shortHeadline, TITLE: TITLE, RULES: RULES, TAGS: TAGS, RULE: RULE, CERTS: CERTS.map(function (c) { return c[0]; }), flat: flat, forPerson: forPerson, forRole: forRole, withEdits: withEdits, certsFor: certsFor };
 }));

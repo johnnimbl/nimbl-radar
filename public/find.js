@@ -71,7 +71,7 @@ window.RadarFind = function (ctx) {
       '<div class="panel-actions"><button type="button" class="btn btn-sm" data-find="sum-cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-find="sum-save">Save</button></div>';
     else {
       var p = g.parts, any = p.lead || p.about || p.good.length || p.check.length;
-      h = any ? (p.lead ? '<p class="sum-lead">' + esc(p.lead) + '</p>' : "") + (p.about ? '<p class="sum-auto">' + esc(p.about) + '</p>' : "") : '<p class="tal-muted">Nothing to go on yet. Add their CV or LinkedIn PDF, or write a line yourself.</p>';
+      h = any ? (p.lead ? '<p class="sum-lead">' + esc(p.lead) + '</p>' : "") + (p.about ? '<p class="sum-auto">' + esc(p.about) + '</p>' : "") : '<p class="tal-muted">' + ((t.files || []).some(function (f) { return f.kind === "CV" || f.kind === "LinkedIn PDF"; }) ? "Radar has their file, but couldn\'t put a summary together from it. Write a line yourself, or ask Claude to." : "Nothing to go on yet. Add their CV or LinkedIn PDF, or write a line yourself.") + '</p>';
       if (g.text && !g.written) h += '<p class="sum-auto">Put together from their profile.</p>';
       h += (p.good.length || p.check.length ? '<div class="sum-two">' + points("Strengths", "good", p.good) + points("To check", "check", p.check) + '</div>' : "");
     }
