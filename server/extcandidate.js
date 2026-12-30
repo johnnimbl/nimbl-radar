@@ -24,7 +24,7 @@ const NOTES = "('Note','Client feedback')";
 async function journey(pool, id) {
   const t = (await pool.query("select * from talent where id = $1", [String(id)])).rows[0];
   if (!t) return null;
-  const [acts, total, noted, files, calls, cands] = await Promise.all([
+  const [acts, total, noted, files, calls, cands, urgent] = await Promise.all([
     pool.query(`select id, type, direction, summary, activity_date, author from talent_activities where talent_id = $1 and type not in ${NOTES} order by activity_date desc, created_at desc limit 500`, [t.id]),
     pool.query(`select count(*)::int n from talent_activities where talent_id = $1 and type not in ${NOTES}`, [t.id]),
     pool.query(`select id, type, summary, activity_date, author, pinned from talent_activities where talent_id = $1 and type in ${NOTES} order by pinned desc, activity_date desc, created_at desc limit 100`, [t.id]),
@@ -33,6 +33,7 @@ async function journey(pool, id) {
                   from screenings s left join leads l on l.id = s.lead_id where s.talent_id = $1 order by s.call_date desc nulls first, s.created_at desc`, [t.id]),
     pool.query(`select m.id, m.stage, m.stage_at, m.job_title, l.id lead_id, l.company from talent_matches m join leads l on l.id = m.lead_id
                  where m.talent_id = $1 and m.status = 'added' order by m.stage in ('Screen Rejected','Not Placed'), m.stage_at desc`, [t.id]),
+    pool.query("select id, summary, activity_date, author from talent_activities where talent_id = $1 and pinned order by activity_date desc, created_at desc limit 10", [t.id]),
   ]);
   const seen = tagging.read(t), tags = tagging.withEdits(seen.tags, (await tagging.edits(pool, "talent", t.id))[t.id]);
   const spoken = (await pool.query(tagging.CALLS + " where talent_id = $1 order by call_date desc nulls last, updated_at desc", [t.id])).rows;
@@ -45,6 +46,7 @@ async function journey(pool, id) {
     messages: acts.rows.map((a) => ({ id: a.id, type: a.type, direction: a.direction, text: a.summary, date: day(a.activity_date), author: a.author || "" })),
     messageCount: total.rows[0].n,
     about: t.notes || "",
+    urgent: urgent.rows.map((a) => ({ id: a.id, text: a.summary, date: day(a.activity_date), author: a.author || "" })),
     notes: noted.rows.map((a) => ({ id: a.id, type: a.type, text: a.summary, date: day(a.activity_date), author: a.author || "", pinned: !!a.pinned })),
     files: files.rows.map((f) => ({ id: f.id, name: f.name, kind: f.kind, ext: extOf(f.name), date: day(f.uploaded_at), author: f.uploaded_by || "" })),
     hasProfile: !!(t.profile && (t.profile.headline || t.profile.summary)), fileKinds: T.FILE_KINDS,

@@ -122,12 +122,14 @@ async function loadContact(pool, id) {
   const out = contactJson(c, lead, drafts, acts);
   if (lead) {
     // The bigger "client card" view in the extension shows the company around this person.
-    const [people, notes, alerts, jds] = await Promise.all([
+    const [people, notes, alerts, jds, urgent] = await Promise.all([
       pool.query("select id, name, title, stage, linkedin, is_primary, next_follow_up from contacts where lead_id = $1 order by sort_order, id", [lead.id]),
       pool.query("select note_date, text, author from lead_notes where lead_id = $1 order by note_date desc nulls last, sort_order desc limit 6", [lead.id]),
       pool.query("select job_title, job_url, date_posted, found_at, seen_at from role_alerts where lead_id = $1 and closed_at is null and promoted_at is null order by found_at desc limit 6", [lead.id]),
       pool.query("select id, content, status from job_descriptions where lead_id = $1 order by created_at desc", [lead.id]).catch(() => ({ rows: [] })),
+      pool.query("select note_date, text, author from lead_notes where lead_id = $1 and pinned order by note_date desc nulls last, sort_order desc limit 10", [lead.id]),
     ]);
+    out.urgent = urgent.rows.map((n) => ({ text: n.text, date: dstr(n.note_date), author: n.author || "" }));
     out.card = leadCard(lead, people.rows, notes.rows, alerts.rows, jds.rows);
   }
   return out;

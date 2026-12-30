@@ -463,15 +463,42 @@
     return "next follow-up in " + days + "d";
   }
 
+  // ---------- urgent notes ----------
+  // Written in Radar. A square note covers the panel until OK is clicked, each time someone is opened.
+  // LinkedIn itself is never blocked, and the note never takes the cursor: a key press there can't dismiss it.
+  let urgentWho = "", urgentRead = {};
+  function urgentNotes() {
+    const them = S.person && S.view === "person" ? (S.talent && S.talent.id) || (S.contact && S.contact.id) || "" : "";
+    if (!them || S.page.type === "other") return [];
+    const lead = (S.contact && S.contact.lead) || {};
+    return ((S.talent && S.talent.urgent) || []).map((n) => ({ ...n, on: "" }))
+      .concat(((S.contact && S.contact.urgent) || []).map((n) => ({ ...n, on: lead.company || "" })));
+  }
+  function urgentUnread(list) {
+    const who = (S.person && (S.person.slug || S.person.linkedin || S.person.name)) || "";
+    if (S.page.type === "other") { urgentWho = ""; urgentRead = {}; }
+    else if (who && who !== urgentWho) { urgentWho = who; urgentRead = {}; }
+    return list.filter((n) => !urgentRead[n.on + "|" + n.text]);
+  }
+  const urgentLines = (list) => list.map((n) => '<div class="ug-line"><strong>Urgent</strong><span>' + esc((n.on ? n.on + ": " : "") + n.text) + "</span></div>").join("");
+  function urgentNote(left) {
+    const n = left[0];
+    return '<div class="ug-back' + (S.wide ? " wide" : "") + '"><div class="ug-note" role="alertdialog" aria-labelledby="rp-ug-h" aria-describedby="rp-ug-t"><h2 id="rp-ug-h">Read this first</h2>' +
+      '<div class="ug-text' + (n.text.length > 110 ? " ug-long" : "") + '" id="rp-ug-t" tabindex="0">' + esc(n.text) + "</div>" +
+      '<div class="ug-foot"><span>' + (n.on ? "About " + esc(n.on) + "<br>" : "") + esc(whoWrote(n.author)) + (n.date ? " · " + esc(window.RadarHome.fmtDay(n.date)) : "") + (left.length > 1 ? "<br>" + (left.length - 1) + " more after this" : "") + "</span>" +
+      '<button type="button" class="ug-ok" id="rp-ug-ok" data-act="urgent-ok">OK</button></div></div></div>';
+  }
+
   // ---------- render ----------
   function render() {
     if (cutOff()) return;
     const pg = S.page;
     host.style.display = pg ? "" : "none";
     if (!pg) { wrap.innerHTML = ""; return; }
+    const urgent = urgentNotes(), unread = urgentUnread(urgent);
     if (!isOpen()) {
       wrap.innerHTML = '<button type="button" class="tab" data-act="open" aria-label="Open the Nimbl Radar panel">' +
-        (S.contact || S.talent ? '<span class="dot" title="Already in Radar" aria-hidden="true"></span>' : "") + "Radar</button>";
+        (S.contact || S.talent ? '<span class="dot" title="Already in Radar" aria-hidden="true"></span>' : "") + "Radar" + (urgent.length ? '<span class="tab-ug">Urgent</span>' : "") + "</button>";
       return;
     }
     const onPerson = pg.type !== "other";
@@ -495,10 +522,11 @@
     else if (S.mode === "talent") body = renderCandidate();
     else if (S.contact) body = renderContact(S.contact);
     else body = renderAdd(S.person);
+    body = urgentLines(urgent) + body;
     if (S.flash) body = '<div class="msg ' + (S.flash.ok ? "ok" : "err") + '" role="status">' + esc(S.flash.text) + "</div>" + body;
     const keep = holdFocus();
     wrap.innerHTML =
-      '<section class="panel' + (S.wide ? " wide" : "") + '" aria-label="Nimbl Radar">' +
+      '<section class="panel' + (S.wide ? " wide" : "") + '" aria-label="Nimbl Radar"' + (unread.length ? " inert" : "") + ">" +
         '<div class="top"><div class="head"><img class="logo" src="' + chrome.runtime.getURL("icons/logo.png") + '" alt="nimbl.ai"><strong>Radar</strong>' +
           // Expanded: the switch and search share the first row with the logo and buttons.
           (S.wide ? window.RadarHome.modeSwitch(S.mode) + window.RadarHome.searchBox(S.query) : "") +
@@ -508,7 +536,7 @@
           '<button type="button" class="icon-btn" data-act="close" title="Hide panel" aria-label="Hide panel">–</button></div>' +
           (S.wide ? "" : window.RadarHome.modeSwitch(S.mode)) + renderSwitch(onPerson, homeView) + "</div>" +
         '<div class="body">' + body + "</div>" +
-      "</section>";
+      "</section>" + (unread.length ? urgentNote(unread) : "");
     window.RadarHome.fixAvatars(wrap);
     keep();
   }
@@ -757,6 +785,7 @@
     if (act === "note-save") { if (!S.noteText.trim()) { flash("Write the note first.", false); return; } saveTalent("POST", "/notes", { text: S.noteText }, "Note saved in Radar.", () => { S.noteOpen = false; S.noteText = ""; }); return; }
     if (act === "about-save") { saveTalent("PUT", "/about", { text: S.aboutText, was: S.talent.about }, "Note saved in Radar.", () => { S.aboutOpen = false; }); return; }
     if (act === "notes-all") { S.allNotes = true; render(); return; }
+    if (act === "urgent-ok") { const n = urgentUnread(urgentNotes())[0]; if (n) urgentRead[n.on + "|" + n.text] = true; render(); return; }
     if (act === "sum-all") { S.sumAll = true; render(); return; }
     if (act === "untag") { const tag = b.getAttribute("data-tag"); saveTalent("PUT", "/tags", { tag, on: false }, tag + " taken off.", () => {}); return; }
     if (act === "pdf-menu") { S.pdfMenu = !S.pdfMenu; render(); const f = S.pdfMenu && root.querySelector(".pdf-menu button"); if (f) f.focus(); return; }

@@ -51,6 +51,11 @@ test("journey, messages and matches", { skip: !DB && "set TEST_DATABASE_URL" }, 
   let j = await X.addNote(pool, id, { text: " Prefers mornings " });
   assert.strictEqual(j.notes[0].text, "Prefers mornings");
   assert.strictEqual(j.messageCount, 5); // notes aren't messages
+  assert.deepStrictEqual(j.urgent, []);
+  await require("../server/talent").addActivity(pool, j.id, { type: "Note", summary: "Free from March only", pinned: true });
+  const uj = await X.journey(pool, j.id);
+  assert.deepStrictEqual(uj.urgent.map((n) => n.text), ["Free from March only"]);
+  await pool.query("delete from talent_activities where id = $1", [uj.urgent[0].id]);
   j = await X.setAbout(pool, id, { text: "Likes remote", was: "" });
   assert.strictEqual(j.about, "Likes remote");
   await assert.rejects(X.setAbout(pool, id, { text: "Old tab", was: "" }), { status: 409 }); // never over a colleague's edit
