@@ -184,3 +184,7 @@ select:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .tab-ug { background: #a02626; color: #fff; border-radius: 999px; padding: 9px 4px; font-size: 12px; letter-spacing: 0; }
 
 .key-line { display: flex; flex-wrap: wrap; gap: 2px 18px; margin: 2px 0; }
+.doc-n { flex: 1; }
+.doc-x { flex: none; border: 0; background: none; color: var(--ink-soft); cursor: pointer; font-size: 13px; width: 32px; height: 32px; border-radius: 8px; }
+.doc-x:hover { background: var(--surface-2); color: var(--critical); } .doc-x:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+.doc-n .doc-ask { margin-top: 4px; color: var(--ink); font-weight: 600; } .doc-ask .link { margin-left: 8px; } .doc-ask .doc-yes { color: var(--critical); }

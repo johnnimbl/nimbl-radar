@@ -435,7 +435,7 @@
     } catch (e) { r = null; }
     S.uploading = false;
     if (seq !== loadSeq) { render(); return; }
-    if (r && r.ok) { S.talent = r.data; if (forPdf) makePdf(S.pdfNamed); else flash(/^(CV|LinkedIn PDF)$/.test(r.data.savedAs) ? "Saved as their " + r.data.savedAs + "." : "Saved in Documents as " + (r.data.savedAs === "Other" ? "“Other”" : r.data.savedAs.toLowerCase()) + ".", true); if (/^(CV|LinkedIn PDF)$/.test(r.data.savedAs)) loadRoles(true); } else flash((r && r.error) || "Couldn't upload that file. Try again.", false);
+    if (r && r.ok) { S.talent = r.data; if (forPdf) makePdf(S.pdfNamed); else if (r.data.already) flash("That file is already here, so it wasn't added again.", true); else flash(/^(CV|LinkedIn PDF)$/.test(r.data.savedAs) ? "Saved as their " + r.data.savedAs + "." : "Saved in Documents as " + (r.data.savedAs === "Other" ? "“Other”" : r.data.savedAs.toLowerCase()) + ".", true); if (/^(CV|LinkedIn PDF)$/.test(r.data.savedAs)) loadRoles(true); } else flash((r && r.error) || "Couldn't upload that file. Try again.", false);
   }
   function onPersonPage() { return !!(S.page && S.page.type !== "other"); }
   // Signed in or out from the settings page or Radar: start fresh.
@@ -579,7 +579,7 @@
     const T = window.RadarTalent, t = S.talent, p = S.person, onProfile = S.page.type === "profile";
     const ctx = { radarUrl: S.radarUrl, me: S.me, busy: S.busy, onProfile, unsaved: unsaved(), sumAll: S.sumAll || S.wide, allMessages: S.allMessages || S.wide, allRoles: S.allRoles || S.wide, roles: S.roles, canMark: !!t,
       name: (t && t.name) || p.name, logOpen: S.logOpen, logDir: S.logDir, logText: S.logText,
-      noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, uploading: S.uploading, pdfOpen: S.pdfOpen, pdfBusy: S.pdfBusy, pdfNote: S.pdfNote, pdfMenu: S.pdfMenu, askHidden: !!(t && S.askHidden[t.id]) };
+      noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, uploading: S.uploading, fileAsk: S.fileAsk, pdfOpen: S.pdfOpen, pdfBusy: S.pdfBusy, pdfNote: S.pdfNote, pdfMenu: S.pdfMenu, askHidden: !!(t && S.askHidden[t.id]) };
     const who = '<div class="who-h"><div class="row"><span class="name">' + esc(ctx.name || "This person") + '</span><span class="chip ' + (t ? "teal" : "warn") + '">' + (t ? esc(t.stage) : "Not in Talent") + "</span>" + (t ? openIn(S.radarUrl + "/#talent/" + encodeURIComponent(t.id)) : "") + "</div>" +
       ((t ? t.headline : "") || p.title ? '<div class="sub">' + esc((t && t.headline) || p.title) + "</div>" : "") + (t ? T.pdfButtons(t, ctx) : "") + "</div>" + (t ? T.pdfBox(t, ctx) : "");
     if (!t) {
@@ -794,6 +794,16 @@
     if (act === "ask-hide") { S.askHidden[S.talent.id] = true; render(); return; }
     if (act === "ask-pick") { pick("ask", ".pdf,.docx"); return; }
     if (act === "pdf-pick") { pick("pdf", ".pdf"); return; }
+    if (act === "file-ask") { S.fileAsk = b.getAttribute("data-fid"); render(); const y = root.getElementById("rp-del-yes"); if (y) y.focus(); return; }
+    if (act === "file-keep") { S.fileAsk = ""; render(); return; }
+    if (act === "file-del") {
+      const fid = b.getAttribute("data-fid"), seq = loadSeq; if (!S.talent || S.busy) return;
+      S.busy = true; S.fileAsk = ""; render();
+      const r = await api("DELETE", "/talent/" + encodeURIComponent(S.talent.id) + "/files/" + encodeURIComponent(fid));
+      S.busy = false; if (seq !== loadSeq) { render(); return; }
+      if (r && r.ok) { S.talent = r.data; flash("Deleted.", true); } else flash((r && r.error) || "Couldn't delete it. Try again.", false);
+      return;
+    }
     if (act === "file-pick") { pick("", ".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.rtf"); return; }
     if (act === "msgs-all") { S.allMessages = true; render(); return; }
     if (act === "roles-all") { S.allRoles = true; render(); return; }

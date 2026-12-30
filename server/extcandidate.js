@@ -76,7 +76,12 @@ async function addFile(pool, id, f) {
   const out = await T.saveTalentFile(pool, { talentId: id, rawName: f.name, kind, body: f.body, uploadedBy: f.email });
   if (out.error) throw fail(out.status, out.error);
   await useWords(pool, id, kind, f.name, f.body);
-  return Object.assign(await journey(pool, id), { savedAs: kind });
+  return Object.assign(await journey(pool, id), { savedAs: kind, already: !!out.already });
+}
+async function deleteFile(pool, id, fileId) {
+  if (!(await pool.query("select 1 from talent_files where id = $1 and talent_id = $2", [String(fileId), String(id)])).rowCount) throw fail(404, "That file isn't in Radar any more. Press refresh.");
+  await T.deleteTalentFile(pool, fileId);
+  return journey(pool, id);
 }
 // Works out what a document is, so nobody has to choose. "auto": it was given as a CV or LinkedIn PDF,
 // so it's one of the two. "detect": it could be anything.
@@ -392,4 +397,4 @@ async function search(pool, text) {
   return { items: hits.slice(0, 20).map((h) => ({ kind: h.kind, id: h.id || "", leadId: h.leadId || "", name: h.name, sub: h.sub || "", linkedin: h.linkedin || "" })) };
 }
 
-module.exports = { setFileKind, fileKind, useWords, journey, addNote, setAbout, addFile, findByName, saveMessages, suggestRoles, markRole, home, search, readPerson, scoreRole, rank };
+module.exports = { setFileKind, fileKind, useWords, journey, addNote, setAbout, addFile, deleteFile, findByName, saveMessages, suggestRoles, markRole, home, search, readPerson, scoreRole, rank };

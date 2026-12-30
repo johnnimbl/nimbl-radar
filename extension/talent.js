@@ -124,8 +124,10 @@
   function documents(t, ctx) {
     if (!t.files) return "";
     const open = (path) => esc(ctx.radarUrl + path);
-    const line = (ext, name, sub) => '<li><span class="doc-ext">' + esc(ext || "file") + '</span><span class="doc-n">' + name + "<span>" + sub + "</span></span></li>";
-    const rows = t.files.map((f) => line(f.ext, '<a href="' + open("/api/talent-files/" + encodeURIComponent(f.id)) + '" target="_blank" rel="noopener">' + esc(f.name) + "</a>", kindPicker(t, f) + esc([day(f.date), nice(f.author)].filter(Boolean).map((x) => " · " + x).join(""))));
+    const line = (f, name, sub) => '<li><span class="doc-ext">' + esc(f.ext || "file") + '</span><span class="doc-n">' + name + "<span>" + sub + "</span>" +
+      (ctx.fileAsk === f.id ? '<span class="doc-ask">Delete this file for good? <button type="button" class="link doc-yes" id="rp-del-yes" data-act="file-del" data-fid="' + esc(f.id) + '">Delete</button> <button type="button" class="link" data-act="file-keep">Keep</button></span>' : "") + "</span>" +
+      (ctx.fileAsk === f.id ? "" : '<button type="button" class="doc-x" data-act="file-ask" data-fid="' + esc(f.id) + '" aria-label="Delete ' + esc(f.name) + '" title="Delete">✕</button>') + "</li>";
+    const rows = t.files.map((f) => line(f, '<a href="' + open("/api/talent-files/" + encodeURIComponent(f.id)) + '" target="_blank" rel="noopener">' + esc(f.name) + "</a>", kindPicker(t, f) + esc([day(f.date), nice(f.author)].filter(Boolean).map((x) => " · " + x).join(""))));
     return '<section class="box" data-drop><div class="box-h"><h2>Documents</h2></div>' + (rows.length ? '<ul class="docs">' + rows.join("") + "</ul>" : '<p class="note">No documents yet.</p>') +
       '<div class="row"><button type="button" class="btn" data-act="file-pick"' + (ctx.uploading ? " disabled" : "") + ">" + (ctx.uploading ? "Uploading…" : "+ Upload") + '</button><span class="note">or drop a file here. Radar works out what it is.</span></div></section>';
   }

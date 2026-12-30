@@ -287,6 +287,8 @@ async function saveTalentFile(pool, { talentId, rawName, kind, body, uploadedBy 
   if (body.length > files.MAX_FILE_BYTES) return { status: 413, error: "That file is over the 10 MB limit." };
   const t = await pool.query("select 1 from talent where id = $1", [String(talentId)]);
   if (!t.rowCount) return { status: 404, error: "That candidate no longer exists." };
+  // The very same file again (say, after an error): keep the one that's there.
+  if ((await pool.query("select 1 from talent_files where talent_id = $1 and size = $2 and data = $3 limit 1", [String(talentId), body.length, body])).rowCount) return { already: true, talent: await getTalent(pool, talentId) };
   const used = await pool.query("select (select coalesce(sum(size),0) from files) + (select coalesce(sum(size),0) from talent_files) as total");
   if (Number(used.rows[0].total) + body.length > files.MAX_TOTAL_BYTES) return { status: 507, error: "File storage is full. Delete some older files first." };
   const k = FILE_KINDS.includes(kind) ? kind : (/linkedin|profile/i.test(name) ? "LinkedIn PDF" : /cv|resume|curr/i.test(name) ? "CV" : "Other");

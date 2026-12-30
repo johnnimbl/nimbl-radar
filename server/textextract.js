@@ -7,8 +7,9 @@ function extOf(name) {
   return m ? m[1].toLowerCase() : "";
 }
 
+// Some PDFs hide control characters in their text, and the database refuses a null one, so they come out here.
 function tidy(s) {
-  return String(s || "").replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, MAX_CHARS);
+  return String(s || "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, MAX_CHARS);
 }
 
 async function pdfText(buf) {

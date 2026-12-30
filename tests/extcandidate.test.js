@@ -68,6 +68,15 @@ test("journey, messages and matches", { skip: !DB && "set TEST_DATABASE_URL" }, 
 
   const { nimblPdf } = require("../server/nimblcv"), { linkedinPdf } = require("./linkedin-pdf");
   assert.strictEqual((await nimblPdf(pool, id, {})).status, 422); // the CV above isn't a LinkedIn PDF
+  // A hidden null character (some CVs have them) used to stop the upload with an error.
+  await X.addFile(pool, id, { name: "odd.txt", kind: "CV", body: Buffer.from("Marketing Cloud\u0000 consultant. ".repeat(20)) });
+  assert.match((await pool.query("select source_text from talent where id = $1", [id])).rows[0].source_text, /^Marketing Cloud consultant/);
+  // The same file twice is kept once, and one can be deleted (only from the person it belongs to).
+  const same = { name: "odd (1).txt", kind: "CV", body: Buffer.from("Marketing Cloud\u0000 consultant. ".repeat(20)) }, twice = await X.addFile(pool, id, same);
+  assert.deepStrictEqual([twice.already, twice.files.filter((f) => /^odd/.test(f.name)).length], [true, 1]);
+  const odd = twice.files.find((f) => /^odd/.test(f.name)).id;
+  await assert.rejects(X.deleteFile(pool, "someone-else", odd), { status: 404 });
+  assert.ok(!(await X.deleteFile(pool, id, odd)).files.some((f) => f.id === odd));
   await X.addFile(pool, id, { name: "Profile.pdf", kind: "LinkedIn PDF", body: await linkedinPdf() });
   assert.match((await nimblPdf(pool, id, {})).error, /Jane Example's/); // somebody else's PDF is refused
   j = await X.addFile(pool, id, { name: "Profile (1).pdf", kind: "auto", body: await linkedinPdf({ name: "Zoë Test" + n }) });
