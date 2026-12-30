@@ -1943,7 +1943,7 @@
 
   // ---- Urgent notes: a square note over the page that has to be OK'd before anything else can be used.
   // It shows each time the page is opened. After OK, a thin line at the top keeps it to hand.
-  var urgentPage = null;              // the page being drawn: { key, notes: [{ text, meta, attrs }] }
+  var urgentPage = null;              // the page being drawn: { key, notes: [{ text, meta, keep, del }] }
   var urgentLast = "", urgentOk = {}; // which page was open last, and the notes already OK'd on this visit
   function urgentKey(key, text) { return key + "\n" + text; }
   function renderUrgentLines(key, notes) {
@@ -1951,7 +1951,7 @@
     if (!notes.length) return '';
     return '<section class="ug-lines" aria-label="Urgent notes">' + notes.map(function (n) {
       return '<div class="ug-line"><strong class="ug-tag">Urgent</strong><span class="ug-line-t">' + escapeHtml(n.text) + '</span>' +
-        (readOnly ? '' : '<button type="button" class="btn-link" ' + n.attrs + '>Remove</button>') + '</div>';
+        (readOnly ? '' : '<span class="ug-do"><button type="button" class="btn-link" ' + n.keep + '>Not urgent now</button>' + (n.del ? '<button type="button" class="btn-link" ' + n.del + '>Delete</button>' : '') + '</span>') + '</div>';
     }).join("") + '</section>';
   }
   function renderUrgentModal() {
@@ -1979,7 +1979,9 @@
   function noteMeta(date, author) { return [whoName(author), fmtDate(date)].filter(Boolean).join(" · "); }
   function renderTalentPins(t) {
     return renderUrgentLines("talent:" + t.id, (t.activities || []).filter(function (a) { return a.pinned; }).map(function (a) {
-      return { text: a.summary, meta: noteMeta(a.date, a.author), attrs: 'data-action="talent-act-pin" data-aid="' + escapeHtml(a.id) + '" data-on="0"' };
+      return { text: a.summary, meta: noteMeta(a.date, a.author), keep: 'data-action="talent-act-pin" data-aid="' + escapeHtml(a.id) + '" data-on="0"',
+        // A message or call marked urgent stays part of the history: only a written note can be deleted from here.
+        del: isNote(a.type) ? 'data-action="urgent-del" data-aid="' + escapeHtml(a.id) + '"' : '' };
     }));
   }
 
@@ -4161,7 +4163,8 @@
   }
   function renderPinnedNotes(l) {
     return renderUrgentLines("lead:" + l.id, (l.notes || []).map(function (n, i) { return { n: n, i: i }; }).filter(function (x) { return x.n.pinned; }).map(function (x) {
-      return { text: x.n.text, meta: noteMeta(x.n.date, x.n.author), attrs: 'data-action="note-pin" data-id="' + escapeHtml(l.id) + '" data-i="' + x.i + '"' };
+      return { text: x.n.text, meta: noteMeta(x.n.date, x.n.author), keep: 'data-action="note-pin" data-id="' + escapeHtml(l.id) + '" data-i="' + x.i + '"',
+        del: 'data-action="urgent-del" data-id="' + escapeHtml(l.id) + '" data-i="' + x.i + '"' };
     }));
   }
 
@@ -5505,6 +5508,13 @@
       if (ugLead) { ugLead.notes.push({ date: todayStr(), text: ugText, author: myEmail(), pinned: true }); persist(); }
       else if (ugKey.indexOf("talent:") === 0) talentApi("POST", "/api/talent/" + encodeURIComponent(ugId) + "/activities", { type: "Note", summary: ugText, pinned: true });
       toast("Saved. It will show first whenever this page is opened.");
+      return;
+    }
+    if (action === "urgent-del") {
+      if (!window.confirm("Delete this urgent note? This can't be undone.")) return;
+      var ugAid = t.getAttribute("data-aid"), ugL = ugAid ? null : findLead(id);
+      if (ugAid) talentApi("DELETE", "/api/talent-activities/" + encodeURIComponent(ugAid));
+      else if (ugL) { ugL.notes.splice(parseInt(t.getAttribute("data-i"), 10), 1); persist(); }
       return;
     }
     if (action === "note-pin") {

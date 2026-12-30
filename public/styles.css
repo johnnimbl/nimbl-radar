@@ -977,7 +977,9 @@ th.cl-col-last{white-space:nowrap;}
 .btn.ug-ok{background:#0d0129;color:#fff;border-color:#0d0129;min-width:104px;min-height:44px;justify-content:center;font-size:.95rem;}
 .ug-lines{display:flex;flex-direction:column;gap:6px;margin:4px 0 12px;}
 .ug-line{display:flex;align-items:baseline;gap:10px;background:#fbe49a;color:#0d0129;border-radius:6px;padding:8px 12px;font-size:.86rem;}
-.ug-line .btn-link{color:#0d0129;margin-left:auto;flex-shrink:0;}
+.ug-do{margin-left:auto;flex-shrink:0;display:flex;gap:14px;flex-wrap:wrap;justify-content:flex-end;}
+.ug-line .btn-link{color:#0d0129;}
+@media (max-width:600px){.ug-line{flex-wrap:wrap;}.ug-do{margin-left:0;width:100%;justify-content:flex-start;}}
 .ug-tag{color:#8c1d1d;flex-shrink:0;}
 .ug-line-t{min-width:0;overflow-wrap:anywhere;font-weight:600;}
 .pin-add-btn{flex-shrink:0;}
