@@ -1240,7 +1240,7 @@
   var talentLog = null;               // the "log a touch" form on a profile: { tid, type, direction, date, summary, leadId, nextCheckIn }
   var talentUploading = {};
   if (pendingTalentHash === "board") talentPage = "board"; else if (pendingTalentHash && !/^(screen|calendar|search$)/.test(pendingTalentHash)) talentId = pendingTalentHash;
-  var screenings = window.RadarScreening({ escapeHtml: escapeHtml, fmtDate: fmtDate, whoName: whoName, toast: toast, openTalent: openTalent, reloadTalent: loadTalent, talent: function () { return talent; },
+  var screenings = window.RadarScreening({ escapeHtml: escapeHtml, fmtDate: fmtDate, whoName: whoName, toast: toast, openTalent: openTalent, reloadTalent: loadTalent, reject: function (id) { hiring.reject(id); }, talent: function () { return talent; },
     fold: function (s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/gi, "l").toLowerCase(); },
     render: function () { if (screenings && screenings.active()) view = "talent"; render(); } });
 
@@ -3790,9 +3790,9 @@
     { k: "call", label: "Intro call held", how: "a meeting or call is logged",
       auto: function (l) { return (l.contacts || []).some(function (c) { return c.stage === "Meeting booked" || (c.activities || []).some(function (a) { return a.type === "Meeting" || a.type === "Call"; }); }); } },
     { k: "profiles", label: "Profiles shared", how: "a candidate's profile was sent",
-      auto: function (l) { return reached(l, "Sent to client"); } },
+      auto: function (l) { return reached(l, "Presented"); } },
     { k: "interview", label: "Interviewing", how: "a candidate reached the client interview",
-      auto: function (l) { return reached(l, "Client interview"); } },
+      auto: function (l) { return reached(l, "Interviewing"); } },
     { k: "placed", label: "First placement", how: "a candidate is Placed",
       auto: function (l) { return placedCandidates(l).length > 0; } }
   ];

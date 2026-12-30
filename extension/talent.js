@@ -12,9 +12,9 @@
     if (!t.jobStages) return t.applications.length ? '<ul class="plain-list">' + t.applications.map((a) => '<li><span class="lead"><strong>' + esc(a.company) + "</strong>" + (a.role ? ", " + esc(a.role) : "") + "</span><span>" + esc(a.stage) + "</span></li>").join("") + "</ul>" : "";
     if (!t.applications.length) return '<p class="note">Not on any job yet.</p>';
     return '<ul class="on-jobs">' + t.applications.map((a) => {
-      const end = a.stage === "Placed" || a.stage === "Not going ahead";
+      const end = a.stage === "Placed" || !t.jobStages.includes(a.stage);
       return '<li><div><strong>' + esc(a.role || "Job") + '</strong><span><a class="quiet" href="' + esc(ctx.radarUrl + "/#crm/" + encodeURIComponent(a.leadId)) + '" target="_blank" rel="noopener">' + esc(a.company) + "</a>" + (a.since ? " · since " + esc(day(a.since)) : "") + "</span></div>" +
-        (end ? '<span class="chip' + (a.stage === "Placed" ? " good" : "") + '">' + esc(a.stage) + "</span>" : '<select id="rp-j-' + esc(a.id) + '" data-jobstage="' + esc(a.id) + '" aria-label="Where they are with ' + esc(a.company) + '">' + t.jobStages.filter((s) => s !== "Placed" && s !== "Not going ahead").map((s) => "<option" + (s === a.stage ? " selected" : "") + ">" + esc(s) + "</option>").join("") + '<option value="end">Placed or not going ahead…</option></select>') + "</li>";
+        (end ? '<span class="chip' + (a.stage === "Placed" ? " good" : "") + '">' + esc(a.stage) + "</span>" : '<select id="rp-j-' + esc(a.id) + '" data-jobstage="' + esc(a.id) + '" aria-label="Where they are with ' + esc(a.company) + '">' + t.jobStages.filter((s) => s !== "Placed").map((s) => "<option" + (s === a.stage ? " selected" : "") + ">" + esc(s) + "</option>").join("") + '<option value="end">Placed or not going ahead…</option></select>') + "</li>";
     }).join("") + "</ul>";
   }
 

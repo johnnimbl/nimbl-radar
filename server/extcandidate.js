@@ -32,13 +32,13 @@ async function journey(pool, id) {
     pool.query(`select s.id, s.role_title, s.interviewer, s.call_date, s.call_time, s.status, s.outcome->>'recommendation' rec, l.company
                   from screenings s left join leads l on l.id = s.lead_id where s.talent_id = $1 order by s.call_date desc nulls first, s.created_at desc`, [t.id]),
     pool.query(`select m.id, m.stage, m.stage_at, m.job_title, l.id lead_id, l.company from talent_matches m join leads l on l.id = m.lead_id
-                 where m.talent_id = $1 and m.status = 'added' order by m.stage = 'Not going ahead', m.stage_at desc`, [t.id]),
+                 where m.talent_id = $1 and m.status = 'added' order by m.stage in ('Screen Rejected','Not Placed'), m.stage_at desc`, [t.id]),
   ]);
   const seen = tagging.read(t), tags = tagging.withEdits(seen.tags, (await tagging.edits(pool, "talent", t.id))[t.id]);
   const spoken = (await pool.query(tagging.CALLS + " where talent_id = $1 order by call_date desc nulls last, updated_at desc", [t.id])).rows;
   return {
     tags, allTags: TAGS, glance: tagging.glance(t, tags, seen.certs, acts.rows, spoken),
-    id: t.id, name: t.name, headline: t.headline, stage: T.stageName(t.stage), stages: T.STAGES.filter((s) => s !== "Not available"), jobStages: JS.STAGES,
+    id: t.id, name: t.name, headline: t.headline, stage: T.stageName(t.stage), stages: T.STAGES.filter((s) => s !== "Not available"), jobStages: JS.PATH,
     okToShare: !!t.ok_to_share, addedOn: day(t.created_at), addedBy: t.added_by || "", lastContacted: day(t.last_contacted), nextCheckIn: day(t.next_check_in),
     applications: cands.rows.map((c) => ({ id: c.id, leadId: c.lead_id, company: c.company, role: RO.cleanTitle(c.job_title || "") || c.job_title, stage: c.stage, since: day(c.stage_at) })),
     calls: calls.rows.map((s) => ({ id: s.id, role: s.role_title, company: s.company || "", interviewer: s.interviewer || "", status: s.status, date: day(s.call_date), time: s.call_time || "", recommendation: s.status === "reviewed" ? s.rec || "" : "" })),

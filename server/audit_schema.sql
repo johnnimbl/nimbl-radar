@@ -384,24 +384,28 @@ alter table match_log alter column author set default radar_actor();
 create or replace function match_stage() returns trigger language plpgsql set search_path = public as $$
 begin
   if new.status <> 'added' then new.stage := '';
-  elsif new.stage = '' then new.stage := 'Shortlisted'; end if;
+  elsif new.stage = '' then new.stage := 'Identified'; end if;
   if tg_op = 'INSERT' then new.stage_at := coalesce(new.stage_at, now());
   elsif new.stage is distinct from old.stage and new.stage_at is not distinct from old.stage_at then new.stage_at := now(); end if;
   return new;
 end $$;
 
 -- People already in a company's pipeline move over once, with their stage and their own notes.
-update talent_matches m set stage_at = m.updated_at, stage = case c.stage when 'Identified' then 'Shortlisted' when 'Call booked' then 'Screening call'
-    when 'Screen Approved' then 'Approved' when 'Presented' then 'Sent to client' when 'Interviewing' then 'Client interview' when 'Pre-Approved' then 'Offer'
-    when 'Placed' then 'Placed' when 'Not Placed' then 'Not going ahead' else 'Shortlisted' end,
+update talent_matches m set stage_at = m.updated_at, stage = case c.stage when 'Call booked' then 'Call Booked' when 'Pre-Approved' then 'Pre-approved'
+    when 'Screen Approved' then c.stage when 'Screen Rejected' then c.stage when 'Presented' then c.stage when 'Interviewing' then c.stage
+    when 'Placed' then c.stage when 'Not Placed' then c.stage else 'Identified' end,
     start_date = case when c.contractor->>'startDate' ~ '^\d{4}-\d{2}-\d{2}$' then (c.contractor->>'startDate')::date end,
     end_date = case when c.contractor->>'endDate' ~ '^\d{4}-\d{2}-\d{2}$' then (c.contractor->>'endDate')::date end
   from candidates c where c.id = m.candidate_id and m.status = 'added' and m.stage = '';
 insert into match_log (match_id, at, author, text)
   select m.id, coalesce(n.note_date::timestamptz, now()), '', n.text from talent_matches m join candidate_notes n on n.candidate_id = m.candidate_id
    where m.status = 'added' and n.text <> '' and n.text not like 'From Talent (match %' and not exists (select 1 from match_log x where x.match_id = m.id);
-update talent_matches set stage = 'Shortlisted', stage_at = updated_at where status = 'added' and stage = '';
+update talent_matches set stage = 'Identified', stage_at = updated_at where status = 'added' and stage = '';
 drop trigger if exists match_stage on talent_matches;
+-- The steps took Nimbl's own names on 30 Dec 2026. How long someone has been in a step stays as it was.
+drop trigger if exists match_person on talent_matches;
+update talent_matches set stage = case stage when 'Shortlisted' then 'Identified' when 'Screening call' then 'Call Booked' when 'Approved' then 'Screen Approved' when 'Sent to client' then 'Presented' when 'Client interview' then 'Interviewing' when 'Offer' then 'Pre-approved' when 'Not going ahead' then 'Not Placed' else stage end where stage in ('Shortlisted','Screening call','Approved','Sent to client','Client interview','Offer','Not going ahead');
+update match_log set from_stage = case from_stage when 'Shortlisted' then 'Identified' when 'Screening call' then 'Call Booked' when 'Approved' then 'Screen Approved' when 'Sent to client' then 'Presented' when 'Client interview' then 'Interviewing' when 'Offer' then 'Pre-approved' when 'Not going ahead' then 'Not Placed' else from_stage end, to_stage = case to_stage when 'Shortlisted' then 'Identified' when 'Screening call' then 'Call Booked' when 'Approved' then 'Screen Approved' when 'Sent to client' then 'Presented' when 'Client interview' then 'Interviewing' when 'Offer' then 'Pre-approved' when 'Not going ahead' then 'Not Placed' else to_stage end where from_stage in ('Shortlisted','Screening call','Approved','Sent to client','Client interview','Offer','Not going ahead') or to_stage in ('Shortlisted','Screening call','Approved','Sent to client','Client interview','Offer','Not going ahead');
 create trigger match_stage before insert or update on talent_matches for each row execute function match_stage();
 
 -- Where a person stands: what John chose (base_stage), unless a job says more. Stored names stay Sourced and
@@ -417,7 +421,7 @@ begin
   if tg_op = 'INSERT' then new.base_stage := case when new.stage in ('Sourced','Vetted','Hotlist','Parked') then new.stage else 'Vetted' end;
   elsif new.stage is distinct from old.stage and new.stage in ('Sourced','Vetted','Hotlist','Parked') then new.base_stage := new.stage; end if;
   new.stage := case when exists (select 1 from talent_matches where talent_id = new.id and status = 'added' and stage = 'Placed') then 'Placed'
-    when exists (select 1 from talent_matches where talent_id = new.id and status = 'added' and stage not in ('', 'Shortlisted', 'Placed', 'Not going ahead')) then 'In process'
+    when exists (select 1 from talent_matches where talent_id = new.id and status = 'added' and stage not in ('', 'Identified', 'Placed', 'Screen Rejected', 'Not Placed')) then 'In process'
     else new.base_stage end;
   return new;
 end $$;

@@ -21,7 +21,7 @@ async function write(pool, m, to, x = {}) {
   const r = await pool.query(
     `update talent_matches set status = 'added', stage = $2, start_date = coalesce($3::date, start_date), reason = $4, updated_at = now()
       where id = $1 and status = $5 and stage = $6 returning id`,
-    [m.id, to, to === "Placed" ? isoDate(x.startDate) : null, to === JS.OUT ? str(x.reason, 200) : "", m.status, m.stage]);
+    [m.id, to, to === "Placed" ? isoDate(x.startDate) : null, JS.isOut(to) ? str(x.reason, 200) : "", m.status, m.stage]);
   if (!r.rowCount) throw fail(409, "Someone else just moved " + (m.name || "them") + ". Refresh to see where they are.");
   if (from === to) return;
   await pool.query("insert into match_log (match_id, from_stage, to_stage, auto, text, screening_id) values ($1,$2,$3,$4,$5,$6)", [m.id, from, to, x.auto === true, str(x.note, 2000).trim(), str(x.sheetId, 80)]);
@@ -64,7 +64,7 @@ async function assign(pool, talentId, body) {
     }
   }
   const m = await one(pool, id);
-  if (m.status !== "added") await write(pool, m, "Shortlisted");
+  if (m.status !== "added") await write(pool, m, "Identified");
   return getTalent(pool, talentId);
 }
 
@@ -74,6 +74,7 @@ async function change(pool, id, body) {
   const m = await one(pool, id);
   if (m.status !== "added") throw fail(409, "They aren't on that job any more. Refresh the page.");
   if ("stage" in body) {
+    body = Object.assign({}, body, { stage: JS.now(body.stage) });
     if (JS.idx(body.stage) === -1) throw fail(400, "Radar doesn't know that stage.");
     await write(pool, m, body.stage, body);
   }
@@ -122,19 +123,27 @@ async function advance(pool, talentId, to, about = {}) {
   } catch (err) { console.error("Hiring step not moved:", err.message); return false; }
 }
 
+// The job a call sheet's "No" is about, if they haven't got past the call: the page then offers to mark them rejected.
+async function rejectable(pool, talentId, about) {
+  let rows = (await pool.query(SELECT + " where m.talent_id = $1 and m.status = 'added'", [String(talentId)])).rows.filter((m) => JS.live(m.stage) && JS.idx(m.stage) <= JS.idx("Call Booked"));
+  if (about.leadId) rows = rows.filter((m) => m.lead_id === String(about.leadId));
+  if (rows.length > 1) { const same = rows.filter((m) => RO.roleKey(m.job_title) === RO.roleKey(about.title)); if (same.length) rows = same; }
+  return rows.length === 1 ? rows[0].id : "";
+}
+
 // A call sheet was deleted before its call: undo the step that booking it caused. Only if nothing has moved
 // them since, and no other call is booked for the same job. Returns { stage, job } when it moved them.
 async function undoBooking(pool, sheet) {
   try {
-    const g = (await pool.query(`select g.* from match_log g where g.screening_id = $1 and g.auto and g.to_stage = 'Screening call' order by g.id desc limit 1`, [String(sheet.id)])).rows[0];
+    const g = (await pool.query(`select g.* from match_log g where g.screening_id = $1 and g.auto and g.to_stage = 'Call Booked' order by g.id desc limit 1`, [String(sheet.id)])).rows[0];
     if (!g || !g.from_stage) return null;
     const later = await pool.query("select 1 from match_log where match_id = $1 and id > $2 and to_stage is distinct from from_stage limit 1", [g.match_id, g.id]);
     const other = await pool.query("select 1 from screenings where talent_id = $1 and lead_id = $2 and id <> $3 and call_date is not null limit 1", [sheet.talent_id, sheet.lead_id, sheet.id]);
     const m = await one(pool, g.match_id);
-    if (later.rowCount || other.rowCount || m.status !== "added" || m.stage !== "Screening call") return null;
+    if (later.rowCount || other.rowCount || m.status !== "added" || m.stage !== "Call Booked") return null;
     await write(pool, m, g.from_stage, { auto: true, note: "The call sheet was deleted." });
     return { stage: g.from_stage, job: m.job_title || "" };
   } catch (err) { console.error("Hiring step not moved back:", err.message); return null; }
 }
 
-module.exports = { assign, change, note, unassign, advance, undoBooking };
+module.exports = { assign, change, note, unassign, advance, undoBooking, rejectable };

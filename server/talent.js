@@ -73,7 +73,7 @@ function matchJson(m) {
     source: m.source, status: m.status, createdAt: m.created_at.toISOString().slice(0, 10),
     stage: m.stage || "", stageAt: m.stage_at ? m.stage_at.toISOString() : "", startDate: dateStr(m.start_date), endDate: dateStr(m.end_date), reason: m.reason || "",
     // The furthest they got, so a profile that was sent still counts after a no.
-    reached: (m.log || []).map((x) => x.to).concat(m.stage || "").filter((s) => s !== JS.OUT).sort((a, b) => JS.idx(b) - JS.idx(a))[0] || "",
+    reached: (m.log || []).map((x) => x.to).concat(m.stage || "").filter((s) => !JS.isOut(s)).sort((a, b) => JS.idx(b) - JS.idx(a))[0] || "",
     log: m.log || [],
   };
 }
@@ -226,7 +226,7 @@ async function addActivity(pool, id, body) {
     await pool.query("update talent set last_contacted = greatest(coalesce(last_contacted, $2::date), $2::date), updated_at = now() where id = $1", [String(id), date]);
   }
   const about = { leadId: str(body.leadId, 80), date };
-  if (type === "Put forward") await require("./hiring").advance(pool, id, "Sent to client", about);
+  if (type === "Put forward") await require("./hiring").advance(pool, id, "Presented", about);
   else if (direction === "Outbound" && type !== "Note" && type !== "Client feedback") await require("./hiring").advance(pool, id, "Contacted", about);
   if ("nextCheckIn" in body) await pool.query("update talent set next_check_in = $2, updated_at = now() where id = $1", [String(id), isoDate(body.nextCheckIn)]);
   return getTalent(pool, id);

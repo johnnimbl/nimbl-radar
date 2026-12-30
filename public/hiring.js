@@ -32,9 +32,9 @@ window.RadarHiring = function (ctx) {
   }
   // { text, late }: one plain line on where this stands.
   function standing(x) {
-    var m = x.m, d = days(m), s = m.stage, c = s === "Screening call" ? call(x) : null;
+    var m = x.m, d = days(m), s = m.stage, c = s === "Call Booked" ? call(x) : null;
     if (s === "Placed") return { text: m.startDate ? (m.startDate > ctx.today() ? "Starts " : "Started ") + ctx.fmtDate(m.startDate) : "No start date yet", late: false };
-    if (s === J.OUT) return { text: m.reason || "No reason given", late: false };
+    if (J.isOut(s)) return { text: m.reason || "No reason given", late: false };
     var l = ctx.leads().filter(function (l) { return l.id === m.leadId; })[0], r = l && rolesOf(l).filter(function (r) { return isFor(m, r); })[0];
     if (r && r.closed) return { text: "This job is closed", late: true };
     if (c) {
@@ -42,7 +42,7 @@ window.RadarHiring = function (ctx) {
       return c.callDate >= ctx.today() ? { text: "Call " + when, late: false } : { text: "Call was " + when + ". Review it", late: true };
     }
     var ago = d === 0 ? "today" : plural(d, "day") + " ago", late = d >= J.WAIT[s];
-    return { text: s === "Contacted" ? "Asked " + ago : s === "Sent to client" ? (late ? "No answer in " + plural(d, "day") : "Sent " + ago) : s === "Approved" ? (late ? "Not sent yet, approved " + ago : "Approved " + ago) : (d === 0 ? "Since today" : plural(d, "day") + " here"), late: late };
+    return { text: s === "Contacted" ? "Asked " + ago : s === "Presented" ? (late ? "No answer in " + plural(d, "day") : "Sent " + ago) : s === "Screen Approved" ? (late ? "Not sent yet, approved " + ago : "Approved " + ago) : (d === 0 ? "Since today" : plural(d, "day") + " here"), late: late };
   }
   function waiting() { return all().filter(function (x) { return J.live(x.m.stage) && !dead(x) && standing(x).late; }).sort(function (a, b) { return J.idx(b.m.stage) - J.idx(a.m.stage) || days(b.m) - days(a.m); }); }
   function dead(x) { return ["Lost", "Not a Fit"].indexOf(x.m.leadStatus) !== -1; }
@@ -54,11 +54,11 @@ window.RadarHiring = function (ctx) {
     if (ctx.readOnly()) return '<span class="ts-pill">' + esc(x.m.stage) + '</span>';
     return '<select class="mini hi-stage" data-hi-stage="' + esc(x.m.id) + '" aria-label="Where ' + esc(first(x.t)) + ' is with this job">' + J.STAGES.map(function (s) { return '<option' + (s === x.m.stage ? " selected" : "") + '>' + s + '</option>'; }).join("") + '</select>';
   }
-  function clear(x) { return !x.t.okToShare && J.idx(x.m.stage) >= J.idx("Approved") && J.live(x.m.stage) ? '<span class="hi-late">Not cleared to share</span>' : ""; }
+  function clear(x) { return !x.t.okToShare && J.idx(x.m.stage) >= J.idx("Screen Approved") && J.live(x.m.stage) ? '<span class="hi-late">Not cleared to share</span>' : ""; }
   function line(x) { var s = standing(x); return '<span class="' + (s.late ? "hi-late" : "hi-when") + '">' + esc(s.text) + '</span>'; }
   function bar(m) {
-    var at = J.idx(m.stage === J.OUT ? m.reached : m.stage);
-    return '<div class="hi-bar' + (m.stage === J.OUT ? " hi-off" : "") + '" role="img" aria-label="' + esc(m.stage) + '">' + J.STAGES.slice(0, -1).map(function (s, i) { return '<i title="' + s + '"' + (i <= at ? ' class="on"' : "") + '></i>'; }).join("") + '</div>';
+    var at = J.idx(J.isOut(m.stage) ? m.reached : m.stage);
+    return '<div class="hi-bar' + (J.isOut(m.stage) ? " hi-off" : "") + '" role="img" aria-label="' + esc(m.stage) + '">' + J.PATH.map(function (s, i) { return '<i title="' + s + '"' + (i <= at ? ' class="on"' : "") + '></i>'; }).join("") + '</div>';
   }
   function history(x) {
     var log = x.m.log.map(function (g) {
@@ -77,7 +77,7 @@ window.RadarHiring = function (ctx) {
         '<div class="hi-sub">' + line(x) + clear(x) + '<button type="button" class="btn-link" data-hi="log" data-id="' + esc(x.m.id) + '" aria-expanded="' + open + '">' + (open ? "Hide" : "History and notes" + (n ? " (" + n + ")" : "")) + '</button></div></div>' +
       '<div class="hi-side">' + picker(x) + '</div>' + (open ? history(x) : "") + '</div>';
   }
-  function byStage(a, b) { return (a.m.stage === J.OUT) - (b.m.stage === J.OUT) || J.idx(b.m.stage) - J.idx(a.m.stage) || days(b.m) - days(a.m); }
+  function byStage(a, b) { return (J.isOut(a.m.stage)) - (J.isOut(b.m.stage)) || J.idx(b.m.stage) - J.idx(a.m.stage) || days(b.m) - days(a.m); }
 
   /* ---------------- on a profile ---------------- */
   function jobs(t) {
@@ -130,19 +130,19 @@ window.RadarHiring = function (ctx) {
     if (company && !cos[company]) company = "";
     names = Object.keys(cos).sort(function (a, b) { return cos[a].localeCompare(cos[b]); });
     if (company) list = list.filter(function (x) { return x.m.leadId === company; });
-    var out = list.filter(function (x) { return x.m.stage === J.OUT; }), late = waiting().filter(function (x) { return !company || x.m.leadId === company; });
+    var out = list.filter(function (x) { return J.isOut(x.m.stage); }), late = waiting().filter(function (x) { return !company || x.m.leadId === company; });
     var head = '<div class="hi-head"><div><h2>Hiring</h2><p class="help">Everyone being considered for a job, and where each one stands. Move someone here and it changes on their profile and the company too.</p></div><div class="hi-tools">' +
       (names.length > 1 ? '<select class="mini" data-hi-co aria-label="Company"><option value="">All companies</option>' + names.map(function (k) { return '<option value="' + esc(k) + '"' + (k === company ? " selected" : "") + '>' + esc(cos[k]) + '</option>'; }).join("") + '</select>' : "") +
       (ctx.readOnly() ? "" : '<button type="button" class="btn btn-primary btn-sm" data-hi="pick-both">+ Assign someone</button>') + '</div></div>';
     if (!list.length) return '<div class="hi">' + head + '<div class="empty"><strong>Nobody is on a job yet.</strong><br>Assign a candidate to a job here, from their profile, or from LinkedIn.</div></div>';
     return '<div class="hi">' + head +
       (late.length ? '<section class="hi-wait"><h3>Waiting too long</h3><ul>' + late.slice(0, 6).map(function (x) { return '<li>' + who(x.t) + ' <span>' + esc(x.m.stage) + ' at ' + esc(x.m.company) + '</span> ' + line(x) + '</li>'; }).join("") + '</ul>' + (late.length > 6 ? '<p class="help">And ' + (late.length - 6) + ' more below.</p>' : "") + '</section>' : "") +
-      '<div class="board hi-board">' + J.STAGES.slice(0, -1).map(function (s) {
+      '<div class="board hi-board">' + J.PATH.map(function (s) {
         var here = list.filter(function (x) { return x.m.stage === s; }).sort(function (a, b) { return standing(b).late - standing(a).late || days(b.m) - days(a.m); });
         return '<div class="board-col' + (here.length ? "" : " is-empty") + '" data-stage="' + s + '" data-board="hiring"><div class="board-head"><span title="' + esc(J.HINT[s]) + '">' + s + '</span><span class="mono">' + here.length + '</span></div><div class="board-body">' +
           (here.length ? here.map(card).join("") : '<div class="board-empty">' + esc(J.HINT[s]) + '</div>') + '</div></div>';
       }).join("") + '</div>' +
-      (out.length ? '<button type="button" class="btn-link" data-hi="out">' + (showOut ? "Hide" : "Show") + ' ' + out.length + ' not going ahead</button>' + (showOut ? '<div class="hi-outs">' + out.map(function (x) { return row(x, "job").replace('<div class="hi-top">', '<div class="hi-top">' + who(x.t) + ': '); }).join("") + '</div>' : "") : "") + '</div>';
+      (out.length ? '<button type="button" class="btn-link" data-hi="out">' + (showOut ? "Hide" : "Show") + ' ' + out.length + ' screen rejected or not placed</button>' + (showOut ? '<div class="hi-outs">' + out.map(function (x) { return row(x, "job").replace('<div class="hi-top">', '<div class="hi-top">' + who(x.t) + ': '); }).join("") + '</div>' : "") : "") + '</div>';
   }
 
   /* ---------------- moving, assigning ---------------- */
@@ -150,10 +150,12 @@ window.RadarHiring = function (ctx) {
   function move(id, stage) {
     var x = find(id);
     if (!x || x.m.stage === stage || J.idx(stage) === -1) { ctx.render(); return; }
-    if (stage === "Placed" || stage === J.OUT) { form = { kind: "end", id: id, stage: stage, start: ctx.today(), reason: "", note: "", close: false }; ctx.render(); return; }
+    if (stage === "Placed" || J.isOut(stage)) { form = { kind: "end", id: id, stage: stage, start: ctx.today(), reason: "", note: "", close: false }; ctx.render(); return; }
     x.m.stage = stage; x.m.stageAt = new Date().toISOString();
-    put(id, { stage: stage }, first(x.t) + " moved to " + stage + (stage === "Sent to client" && !x.t.okToShare ? ". They haven't been cleared to share yet: check that first." : "."));
+    put(id, { stage: stage }, first(x.t) + " moved to " + stage + (stage === "Presented" && !x.t.okToShare ? ". They haven't been cleared to share yet: check that first." : "."));
   }
+  // From a call sheet that ended in a no: the same question, with the reason started.
+  function reject(id) { if (find(id)) { form = { kind: "end", id: id, stage: "Screen Rejected", start: "", reason: "Not a fit", note: "", close: false }; ctx.render(); } }
   function openJobs() {
     var out = [];
     ctx.leads().forEach(function (l) { if (["Lost", "Not a Fit"].indexOf(l.status) === -1) rolesOf(l).forEach(function (r) { if (!r.closed) out.push({ l: l, r: r }); }); });
@@ -184,10 +186,10 @@ window.RadarHiring = function (ctx) {
     if (form.kind === "end") {
       var x = find(form.id); if (!x) { form = null; return ""; }
       var placed = form.stage === "Placed", l = ctx.leads().filter(function (l) { return l.id === x.m.leadId; })[0], r = l && rolesOf(l).filter(function (r) { return isFor(x.m, r) && !r.closed; })[0];
-      label = placed ? "Place " + first(x.t) : "Not going ahead";
-      h = '<h3>' + (placed ? esc(first(x.t)) + ' got the job' : esc(first(x.t)) + ' isn\'t going ahead') + '</h3><p class="help">' + esc(title(x.m.jobTitle)) + ' at ' + esc(x.m.company) + '</p>' +
+      label = placed ? "Place " + first(x.t) : form.stage;
+      h = '<h3>' + (placed ? esc(first(x.t)) + ' got the job' : esc(first(x.t)) + ': ' + form.stage) + '</h3><p class="help">' + esc(title(x.m.jobTitle)) + ' at ' + esc(x.m.company) + '</p>' +
         (placed ? '<label class="hi-f">Start date <input type="date" data-hi-f="start" value="' + esc(form.start) + '"></label>' + (r ? '<label class="hi-check"><input type="checkbox" data-hi-f="close"' + (form.close ? " checked" : "") + '> The job is filled, so mark it closed</label>' : "")
-          : '<label class="hi-f">Why? <select data-hi-f="reason"><option value="">Choose a reason</option>' + J.REASONS.map(function (s) { return '<option' + (s === form.reason ? " selected" : "") + '>' + s + '</option>'; }).join("") + '</select></label>') +
+          : '<label class="hi-f">Why? <select data-hi-f="reason"><option value="">Choose a reason</option>' + J.REASONS[form.stage].map(function (s) { return '<option' + (s === form.reason ? " selected" : "") + '>' + s + '</option>'; }).join("") + '</select></label>') +
         '<label class="hi-f">Note (optional) <textarea rows="2" data-hi-f="note">' + esc(form.note) + '</textarea></label>' +
         '<div class="panel-actions"><button type="button" class="btn btn-sm" data-hi="cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-hi="end">' + (placed ? "Mark as placed" : "Save") + '</button></div>';
     } else {
@@ -202,7 +204,7 @@ window.RadarHiring = function (ctx) {
   function pick(f) { form = Object.assign({ kind: "pick" }, f); q = ""; ctx.render(); var i = document.getElementById("hi-q"); if (i) i.focus(); }
   function assign(tid, body) {
     form = null;
-    ctx.talentApi("POST", "/api/talent/" + encodeURIComponent(tid) + "/jobs", body).then(function (t) { if (t) ctx.toast(first(t) + " is on the job, as Shortlisted."); });
+    ctx.talentApi("POST", "/api/talent/" + encodeURIComponent(tid) + "/jobs", body).then(function (t) { if (t) ctx.toast(first(t) + " is on the job, as Identified."); });
     ctx.render();
   }
 
@@ -227,12 +229,12 @@ window.RadarHiring = function (ctx) {
       if (!text) { ctx.toast("Write the note first."); return; }
       ctx.talentApi("POST", "/api/jobs/" + encodeURIComponent(id) + "/notes", { text: text });
     }
-    else if (a === "off") { x = find(id); if (x && window.confirm("Take " + (x.t.name || "them") + " off this job? If it didn't work out, choose Not going ahead instead, so you keep the reason.")) ctx.talentApi("DELETE", "/api/jobs/" + encodeURIComponent(id)); }
+    else if (a === "off") { x = find(id); if (x && window.confirm("Take " + (x.t.name || "them") + " off this job? If it didn't work out, choose Screen Rejected or Not Placed instead, so you keep the reason.")) ctx.talentApi("DELETE", "/api/jobs/" + encodeURIComponent(id)); }
     else if (a === "end") {
       var f = form; x = find(f.id);
-      if (f.stage === J.OUT && !f.reason) { ctx.toast("Choose a reason. It helps you see why people drop out."); return; }
+      if (J.isOut(f.stage) && !f.reason) { ctx.toast("Choose a reason. It helps you see why people drop out."); return; }
       form = null;
-      put(f.id, { stage: f.stage, startDate: f.start, reason: f.reason, note: f.note }, f.stage === "Placed" ? first(x.t) + " is placed at " + x.m.company + "." : "Saved.").then(function (t) {
+      put(f.id, { stage: f.stage, startDate: f.start, reason: f.reason, note: f.note }, f.stage === "Placed" ? first(x.t) + " is placed at " + x.m.company + "." : first(x.t) + " is marked " + f.stage + ".").then(function (t) {
         if (!t || !f.close || f.stage !== "Placed") return;
         var l = ctx.leads().filter(function (l) { return l.id === x.m.leadId; })[0], r = l && rolesOf(l).filter(function (r) { return isFor(x.m, r) && !r.closed; })[0];
         if (r) ctx.closeRole(l.id, r.id);
@@ -255,5 +257,5 @@ window.RadarHiring = function (ctx) {
   });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && form) { form = null; ctx.render(); } });
 
-  return { render: render, modal: modal, jobs: jobs, onCompany: onCompany, people: people, waiting: waiting, standing: standing, move: move, pick: pick, active: function () { return all().filter(function (x) { return J.live(x.m.stage); }).length; }, openForm: function () { return !!form; } };
+  return { render: render, modal: modal, jobs: jobs, onCompany: onCompany, people: people, waiting: waiting, standing: standing, move: move, reject: reject, pick: pick, active: function () { return all().filter(function (x) { return J.live(x.m.stage); }).length; }, openForm: function () { return !!form; } };
 };

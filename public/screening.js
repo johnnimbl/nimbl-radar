@@ -135,7 +135,7 @@ window.RadarScreening = function (ctx) {
     return hits.length ? hits.slice(0, 8).map(function (t) { return '<button type="button" data-sc="add-who" data-id="' + esc(t.id) + '"><strong>' + esc(t.name || "(no name)") + '</strong><span>' + esc([t.headline, onJobs(t).map(function (m) { return "on a job at " + m.company; })[0]].filter(Boolean).join(" · ")) + '</span></button>'; }).join("") +
       (hits.length > 8 ? '<p class="help">' + (hits.length - 8) + ' more. Type to narrow it down.</p>' : "") : '<p class="help">Nobody matches. Add them to Talent first.</p>';
   }
-  function onJobs(t) { return (t.matches || []).filter(function (m) { return m.status === "added" && m.stage !== "Placed" && m.stage !== "Not going ahead"; }); }
+  function onJobs(t) { return (t.matches || []).filter(function (m) { return m.status === "added" && window.RadarJobStages.live(m.stage); }); }
   function renderAdd() {
     var t = form && ctx.talent().filter(function (p) { return p.id === form.talentId; })[0];
     return '<section class="panel tp-panel scr-add"><h3>New call sheet' + (t ? " for " + esc(t.name) : "") + '</h3>' + (t ? '<button type="button" class="btn-link" data-sc="add-back">Choose someone else</button>' + renderForm(t)
@@ -404,7 +404,7 @@ window.RadarScreening = function (ctx) {
     else if (a === "q-add") { s.questions.push({ id: "q" + Date.now().toString(36), section: "Role", q: "", hint: "", must: false, quick: s.depth === "quick" }); ctx.render(); var all = document.querySelectorAll("[data-sc-q]"); all[all.length - 1].focus(); }
     else if (a === "q-del") { s.questions = s.questions.filter(function (q) { return q.id !== b.dataset.q; }); save(s.id, { questions: s.questions }, true); ctx.render(); }
     else if (a === "apply") { var off = picks[s.id] || {}; act(s, "/apply", { keys: Object.keys(s.suggestions).filter(function (k) { return off[k] !== false; }) }).then(function () { delete picks[s.id]; }); }
-    else if (a === "review") { act(s, "/review").then(function (n) { if (n) { ctx.reloadTalent(); ctx.toast("Reviewed. Added to " + n.talentName + "'s profile."); } }); }
+    else if (a === "review") { act(s, "/review").then(function (n) { if (n) { Promise.resolve(ctx.reloadTalent()).then(function () { if (n.rejectId) ctx.reject(n.rejectId); }); ctx.toast("Reviewed. Added to " + n.talentName + "'s profile."); } }); }
     else if (a === "reopen") act(s, "/reopen");
     else if (a === "pull") { b.disabled = true; flush().then(function () { return api("POST", "/api/screenings/" + s.id + "/transcript"); }).then(function (r) { sheets[s.id] = r.sheet; data = null; ctx.render(); if (r.said) ctx.toast(r.said); }).catch(function (e) { b.disabled = false; say(e); }); }
     else if (a === "forget") {

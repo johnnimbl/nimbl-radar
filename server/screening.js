@@ -151,7 +151,7 @@ async function create(pool, body, email) {
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
     [id, String(body.talentId), jd ? jd.lead_id : "", jd ? jd.id : "", title, str(body.interviewer, 80).trim(), date, str(body.callTime, 20),
       date ? "booked" : "prep", JSON.stringify(cleanBrief(base.brief)), JSON.stringify(withQuick(cleanQuestions(base.questions))), str(email, 200), DEPTHS.includes(body.depth) ? body.depth : "quick"]);
-  if (date) await hiring.advance(pool, body.talentId, "Screening call", { leadId: jd ? jd.lead_id : "", title, sheetId: id });
+  if (date) await hiring.advance(pool, body.talentId, "Call Booked", { leadId: jd ? jd.lead_id : "", title, sheetId: id });
   return get(pool, id);
 }
 
@@ -192,7 +192,7 @@ async function update(pool, id, body) {
   if (answers.length) sets.push("answers = " + expr);
   if (sets.length) await pool.query(`update screenings set ${sets.join(", ")}, updated_at = now() where id = $1`, vals);
   const now = await get(pool, id);
-  if (now.callDate && now.callDate !== (cur.call_date ? dateStr(cur.call_date) : "")) await hiring.advance(pool, now.talentId, "Screening call", { leadId: now.leadId, title: now.roleTitle, sheetId: now.id });
+  if (now.callDate && now.callDate !== (cur.call_date ? dateStr(cur.call_date) : "")) await hiring.advance(pool, now.talentId, "Call Booked", { leadId: now.leadId, title: now.roleTitle, sheetId: now.id });
   return now;
 }
 
@@ -229,8 +229,10 @@ async function review(pool, id, email) {
   const lines = ["Screening call: " + s.roleTitle, "Recommendation: " + s.outcome.recommendation];
   [["summary", "Summary"], ["presence", "How they came across"], ["english", "English"], ["usHours", "US hours"], ["notice", "Notice period"], ["salary", "Rate"], ["gaps", "Gaps"], ["samples", "Samples asked for"], ["nextStep", "Next step"]].forEach(([k, label]) => { if (s.outcome[k]) lines.push(label + ": " + s.outcome[k]); });
   await pool.query("insert into talent_activities (talent_id, type, direction, summary, activity_date, lead_id) values ($1,'Call','Outbound',$2,$3,$4)", [s.talentId, lines.join("\n"), date, s.leadId]);
-  if (s.outcome.recommendation === "Put forward") await hiring.advance(pool, s.talentId, "Approved", { leadId: s.leadId, title: s.roleTitle });
-  return get(pool, id);
+  if (s.outcome.recommendation === "Put forward") await hiring.advance(pool, s.talentId, "Screen Approved", { leadId: s.leadId, title: s.roleTitle });
+  const done = await get(pool, id);
+  if (s.outcome.recommendation === "Not a fit") done.rejectId = await hiring.rejectable(pool, s.talentId, { leadId: s.leadId, title: s.roleTitle });
+  return done;
 }
 async function reopen(pool, id) {
   await row(pool, id);

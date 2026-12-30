@@ -8,6 +8,7 @@ const crypto = require("crypto");
 // "Request pending": after an InMail to someone who never accepted, the last InMail is a week later.
 const CADENCE_DAYS = { "Connection sent": 4, "Request pending": 7, "Connected": 2, "Message sent": 5, "Replied": 2 };
 const STAGE_RANK = { "Not contacted": 0, "No response": 0, "Connection sent": 1, "Request pending": 1.5, "Connected": 2, "Message sent": 3, "Replied": 4, "Meeting booked": 5, "Not interested": 99 };
+const JS = require("../public/jobstages");
 const STATUS_ORDER = ["Not Started", "Researching", "Contacted", "Replied", "Meeting Booked", "Proposal Sent", "Won"];
 const STAGE_TO_STATUS = { "Connection sent": "Contacted", "Connected": "Contacted", "Message sent": "Contacted", "Replied": "Replied", "Meeting booked": "Meeting Booked" };
 
@@ -368,7 +369,7 @@ async function home(pool, opts = {}) {
       stages: STAGES.map((s) => ({ status: s, count: count(pipe, "status", s) })),
       closed: count(pipe, "status", "Lost") + count(pipe, "status", "Not a Fit"),
       jds: { ready: count(jds, "status", "ready"), waiting: count(jds, "status", "waiting") },
-      candidates: { inProgress: cands.filter((c) => !["Placed", "Not going ahead"].includes(c.stage)).reduce((a, c) => a + c.n, 0), placed: count(cands, "stage", "Placed") },
+      candidates: { inProgress: cands.filter((c) => !c.stage === "Placed" || JS.isOut(c.stage)).reduce((a, c) => a + c.n, 0), placed: count(cands, "stage", "Placed") },
       totals: totals[0] || { leads: 0, crm: 0 },
     },
   };

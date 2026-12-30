@@ -784,7 +784,7 @@
       b.disabled = true;
       const r = await api("POST", "/talent/" + encodeURIComponent(S.talent.id) + "/jobs", { matchId: x.matchId, leadId: x.leadId, url: x.url, jobTitle: x.jobTitle, score: x.score, reasons: x.why || x.good.join(", "), gaps: x.gap || x.check.join(". ") });
       if (seq !== loadSeq) return;
-      if (r && r.ok) { S.talent = r.data; S.homeAt = 0; S.roles.items = S.roles.items.filter((y) => y !== x); flash("On the job at " + x.company + ", as Shortlisted.", true); }
+      if (r && r.ok) { S.talent = r.data; S.homeAt = 0; S.roles.items = S.roles.items.filter((y) => y !== x); flash("On the job at " + x.company + ", as Identified.", true); }
       else { b.disabled = false; flash((r && r.error) || "Couldn't assign them.", false); }
       return;
     }
