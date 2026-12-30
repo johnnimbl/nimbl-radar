@@ -3065,6 +3065,14 @@
     }).join("") + '</div>';
   }
 
+  // The next step on a company's page: what to do, who with, why now, and the buttons to do it.
+  function nextCard(o) {
+    return '<section class="nx' + (o.quiet ? ' nx-quiet' : '') + '"' + (o.kind ? ' data-kind="' + o.kind + '"' : '') + ' aria-label="Next step"><div class="nx-row"><span class="nx-arrow" aria-hidden="true">→</span><div class="nx-main">' +
+      '<div class="nx-top"><span class="nx-l">Next step</span>' + (o.badge || '') + '</div><h3 class="nx-t">' + escapeHtml(o.title) + '</h3>' +
+      (o.sub ? '<p class="nx-sub">' + escapeHtml(o.sub) + '</p>' : '') + (o.why ? '<p class="nx-why">' + escapeHtml(o.why) + '</p>' : '') + (o.more || '') + '</div>' +
+      (o.btns ? '<div class="nx-btns">' + o.btns + '</div>' : '') + '</div>' + (o.panel || '') + '</section>';
+  }
+
   function renderMove(m, compact, inCard) {
     var hasPanel = (m.draft && m.contact) || (m.suggestions && m.suggestions.length);
     var open = !!draftOpen[m.key];
@@ -3080,6 +3088,11 @@
       logBtn = '<button class="btn btn-sm' + (hasPanel ? '' : ' btn-primary') + '" type="button" data-action="crm-log" data-id="' + m.lead.id + '" data-cid="' + m.contact.id + '">' + (t ? 'Log touch ' + t.n : m.logLabel || 'Log') + '</button>';
     }
     var panelBtn = hasPanel ? '<button class="btn btn-sm btn-primary" type="button" data-action="move-toggle" data-key="' + escapeHtml(m.key) + '" aria-expanded="' + open + '">' + (m.suggestions && m.suggestions.length ? (open ? 'Hide people' : 'See ' + m.suggestions.length + (m.suggestions.length === 1 ? ' person' : ' people')) : (open ? 'Hide draft' : 'Draft ready')) + '</button>' : '';
+    if (inCard) {
+      var body = m.draft && !open ? shortText(String(draftEdits[m.draft.id] !== undefined ? draftEdits[m.draft.id] : m.draft.body).replace(/\s+/g, " "), 150) : "";
+      return nextCard({ kind: m.kind, badge: m.badge, title: m.action, sub: m.contact && m.contact.title ? m.contact.title : "", why: m.why, more: (body ? '<div class="nx-quote">“' + escapeHtml(body) + '”</div>' : '') + agentStatus(m),
+        btns: panelBtn + logBtn, panel: open && hasPanel ? (m.suggestions && m.suggestions.length ? renderSuggestions(m) : renderDraftPanel(m)) : '' });
+    }
     return '' +
       '<div class="mv' + (open ? ' is-open' : '') + '" data-kind="' + m.kind + '">' +
         '<div class="mv-tag">' + ownerTag(m.owner) + '</div>' +
@@ -3090,7 +3103,7 @@
           (compact ? '' : agentStatus(m)) +
         '</div>' +
         '<div class="mv-btns">' + panelBtn + logBtn +
-          (inCard ? '' : '<button class="btn btn-sm" type="button" data-action="goto-lead" data-id="' + m.lead.id + '">Open</button>') +
+          '<button class="btn btn-sm" type="button" data-action="goto-lead" data-id="' + m.lead.id + '">Open</button>' +
         '</div>' +
         (open && hasPanel ? (m.suggestions && m.suggestions.length ? renderSuggestions(m) : renderDraftPanel(m)) : '') +
       '</div>';
@@ -3823,7 +3836,7 @@
       auto: function (l) { return (l.contacts || []).some(function (c) { return !!c.name; }); } },
     { k: "talk", label: "In conversation", how: "someone replied",
       auto: inConversation },
-    { k: "dm", label: "Decision-maker confirmed", how: "a contact is marked as the one who decides",
+    { k: "dm", label: "Decision-maker confirmed", short: "Decision-maker", how: "a contact is marked as the one who decides",
       auto: function (l) { return !!confirmedDecider(l); } },
     { k: "need", label: "Need confirmed", how: "", auto: null },
     { k: "call", label: "Intro call held", how: "a meeting or call is logged",
@@ -3844,12 +3857,12 @@
 
   function renderMilestones(l) {
     var n = milestoneCount(l);
-    return '<div class="ms"><div class="cc-lbl">Deal progress · ' + n + ' of ' + MILESTONES.length + '</div><div class="ms-strip">' +
+    return '<div class="deal-row deal-ms"><span class="deal-l">Deal progress<small>' + n + ' of ' + MILESTONES.length + '</small></span><div class="ms-line">' +
       MILESTONES.map(function (m) {
         var st = milestoneDone(l, m);
-        var title = st.auto ? "Ticked automatically: " + m.how : (st.done ? "Ticked by hand" + (st.date ? " on " + fmtDate(st.date) : "") + ". Click to untick." : "Click to tick" + (m.how ? " (or it ticks itself when " + m.how + ")" : ""));
-        return '<button type="button" class="ms-chip' + (st.done ? ' ms-done' : '') + (st.auto ? ' ms-auto' : '') + '" data-action="ms-toggle" data-id="' + l.id + '" data-key="' + m.k + '" title="' + escapeHtml(title) + '"' +
-          (readOnly || st.auto ? ' disabled' : '') + ' aria-pressed="' + st.done + '"><span aria-hidden="true">' + (st.done ? '✓' : '○') + '</span>' + escapeHtml(m.label) + '</button>';
+        var title = m.label + ". " + (st.auto ? "Ticked automatically: " + m.how : (st.done ? "Ticked by hand" + (st.date ? " on " + fmtDate(st.date) : "") + ". Click to untick." : "Click to tick" + (m.how ? " (or it ticks itself when " + m.how + ")" : "")));
+        return '<button type="button" class="ms-step' + (st.done ? ' on' : '') + '" data-action="ms-toggle" data-id="' + l.id + '" data-key="' + m.k + '" title="' + escapeHtml(title) + '"' +
+          (readOnly || st.auto ? ' disabled' : '') + ' aria-pressed="' + st.done + '"><i aria-hidden="true">' + (st.done ? '✓' : '') + '</i><span>' + escapeHtml(m.short || m.label) + '</span></button>';
       }).join("") + '</div></div>';
   }
 
@@ -4031,10 +4044,10 @@
       ["Closed", ["Lost", "Not a Fit"]]
     ];
     var statusHtml = statusGroups.map(function (g) {
-      return '<div class="seg-group"><span class="seg-label">' + g[0] + '</span><div class="seg">' + g[1].map(function (st) {
+      return '<div class="seg" role="group" aria-label="' + g[0] + '">' + g[1].map(function (st) {
         return '<button type="button" class="seg-btn ' + statusClass(st) + '" aria-pressed="' + (l.status === st) + '" data-action="card-status" data-id="' + l.id + '" data-value="' + escapeHtml(st) + '"' + d + '>' + escapeHtml(st) + '</button>';
-      }).join("") + '</div></div>';
-    }).join("");
+      }).join("") + '</div>';
+    }).join('<span class="deal-div" aria-hidden="true"></span>');
     var prioHtml = '<div class="seg">' + PRIORITIES.map(function (pr) {
       return '<button type="button" class="seg-btn seg-prio-' + pr.toLowerCase() + '" aria-pressed="' + (l.priority === pr) + '" data-action="card-priority" data-id="' + l.id + '" data-value="' + pr + '"' + d + '>' + pr + '</button>';
     }).join("") + '</div>';
@@ -4042,24 +4055,24 @@
     // Next step: the company's top move, with its reason and owner; falls back to the schedule.
     var topMove = DEAD_STATUSES.indexOf(l.status) === -1 ? nextMoves(crmContactsFor(l)).moves.filter(function (m) { return m.lead.id === l.id; })[0] : null;
     var ns = leadNextStep(l);
-    var nextHtml;
+    var next;
     if (topMove) {
-      nextHtml = '<div class="cc-move">' + renderMove(topMove, false, true) + '</div>';
+      next = renderMove(topMove, false, true);
     } else if (ns) {
       var nt = nextTouch(ns.contact);
-      nextHtml = '<span class="due-badge ' + dueClass(ns.days) + '">' + dueLabel(ns.days) + '</span>' +
-        '<div class="ns-main"><strong>' + escapeHtml(ns.contact.name || "(unnamed contact)") + '</strong>' + (ns.contact.title ? ' · ' + escapeHtml(ns.contact.title) : '') +
-        '<div class="ns-sub">' + (nt ? escapeHtml(touchShort(ns.contact, nt)) : escapeHtml(ns.contact.stage || "Not contacted")) + ' · ' + fmtDate(ns.contact.nextFollowUp) + '</div></div>' +
-        (readOnly ? "" : '<button type="button" class="btn btn-primary" data-action="crm-log" data-id="' + l.id + '" data-cid="' + ns.contact.id + '">' + (nt ? 'Log touch ' + nt.n : 'Log activity') + '</button>');
+      next = nextCard({ badge: '<span class="due-badge ' + dueClass(ns.days) + '">' + dueLabel(ns.days) + '</span>',
+        title: (nt ? touchShort(ns.contact, nt) + " to " : "Follow up with ") + (ns.contact.name || "(unnamed contact)"),
+        sub: [ns.contact.title, fmtDate(ns.contact.nextFollowUp)].filter(Boolean).join(" · "),
+        btns: readOnly ? "" : '<button type="button" class="btn btn-primary" data-action="crm-log" data-id="' + l.id + '" data-cid="' + ns.contact.id + '">' + (nt ? 'Log touch ' + nt.n : 'Log activity') + '</button>' });
     } else {
       var fc = firstContact(l);
       if (fc && (fc.stage || "Not contacted") === "Not contacted") {
-        nextHtml = '<span class="due-badge due-soon">Not started</span><div class="ns-main"><strong>Start with ' + escapeHtml(fc.name || "(unnamed contact)") + '</strong>' + (fc.title ? ' · ' + escapeHtml(fc.title) : '') +
-          '<div class="ns-sub">' + escapeHtml(nextTouch(fc) ? touchShort(fc, nextTouch(fc)) : "") + '</div></div>' +
-          (readOnly ? "" : '<button type="button" class="btn btn-primary" data-action="crm-log" data-id="' + l.id + '" data-cid="' + fc.id + '">Log touch 1</button>');
+        next = nextCard({ badge: '<span class="due-badge due-soon">Not started</span>', title: "Start with " + (fc.name || "(unnamed contact)"),
+          sub: [fc.title, nextTouch(fc) ? touchShort(fc, nextTouch(fc)) : ""].filter(Boolean).join(" · "),
+          btns: readOnly ? "" : '<button type="button" class="btn btn-primary" data-action="crm-log" data-id="' + l.id + '" data-cid="' + fc.id + '">Log touch 1</button>' });
       } else {
-        nextHtml = '<div class="ns-main"><strong>' + ((l.contacts || []).length ? 'No follow-up scheduled' : 'No contacts yet') + '</strong><div class="ns-sub">' +
-          ((l.contacts || []).length ? 'Log a touch, or set a follow-up date on a contact below.' : 'Add the person you will reach out to first.') + '</div></div>';
+        next = nextCard({ quiet: true, title: (l.contacts || []).length ? "No follow-up scheduled" : "No contacts yet",
+          sub: (l.contacts || []).length ? "Log a touch, or set a follow-up date on a contact below." : "Add the person you will reach out to first." });
       }
     }
 
@@ -4089,11 +4102,11 @@
     var people;
     try { people = renderContactsPanel(l).replace('<h4>Contacts</h4>', ''); } finally { inClientCard = false; }
     var sales = '' +
-        '<div class="cc-controls">' +
-          '<div class="cc-ctl"><div class="cc-lbl">Status</div><div class="seg-wrap">' + statusHtml + '</div></div>' +
-          '<div class="cc-ctl"><div class="cc-lbl">Priority</div>' + prioHtml + '</div>' +
-        '</div>' +
-        renderMilestones(l);
+        '<section class="deal" aria-label="Where this deal is">' +
+          '<div class="deal-row"><span class="deal-l">Status</span><div class="deal-st">' + statusHtml + '</div>' +
+            '<div class="deal-pr"><span class="deal-l">Priority</span>' + prioHtml + '</div></div>' +
+          renderMilestones(l) +
+        '</section>';
     var info = '<section class="cc-sec"><h3>Client info</h3>' + renderClientInfoPanel(l).replace('<h4>Client info</h4>', '') + '</section>' +
       '<section class="cc-sec"><h3>Documents</h3>' + renderDocumentsPanel(l).replace('<h4>Documents</h4>', '') + '</section>';
     var newRoles = (unseenAlerts(l).length ? '<section class="nr-panel" aria-label="New roles posted">' +
@@ -4115,7 +4128,7 @@
     if (isWon) {
       var open = !!salesOpen[l.id];
       return top +
-        (topMove && topMove.kind !== "alert" ? '<div class="cc-next"><div class="cc-lbl">Needs you</div><div class="ns-row">' + nextHtml + '</div></div>' : '') +
+        (topMove && topMove.kind !== "alert" ? next : '') +
         hiring.onCompany(l) + newRoles +
         renderAccountPanel(l) +
         '<div class="cc-grid">' +
@@ -4128,7 +4141,7 @@
       '</div>';
     }
     return top + newRoles + sales +
-        '<div class="cc-next"><div class="cc-lbl">Next step</div><div class="ns-row">' + nextHtml + '</div></div>' +
+        next +
         hiring.onCompany(l) +
         '<div class="cc-grid">' +
           '<div class="cc-main">' +

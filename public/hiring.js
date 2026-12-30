@@ -87,6 +87,7 @@ window.RadarHiring = function (ctx) {
     return '<section class="panel tp-panel"><div class="hi-h"><h3>Jobs</h3>' + (ctx.readOnly() ? "" : '<button type="button" class="btn btn-sm" data-hi="pick-job" data-tid="' + esc(t.id) + '">+ Assign to a job</button>') + '</div>' +
       mine.map(function (x) { return row(x, "job"); }).join("") + '<div id="hi-ideas">' + suggested(t) + '</div>' + ctx.notMatches(t) + '</section>';
   }
+  function fitOf(n) { return n >= 75 ? ["Strong fit", "3"] : n >= 62 ? ["Good fit", "2"] : ["Maybe", "1"]; }
   function onJob(t) { return t.matches.some(function (m) { return m.status === "added" && J.live(m.stage); }); }
   function loadIdeas(t) {
     var key = [t.stage, t.headline, t.skills.length, (t.files || []).length].concat(t.matches.map(function (m) { return m.id + m.status; })).join("|");
@@ -109,7 +110,7 @@ window.RadarHiring = function (ctx) {
     if (on && !ideasOpen[t.id]) return head;
     var shown = ideasAll[t.id] ? list : list.slice(0, 3);
     return head + '<ul class="hi-ideas">' + shown.map(function (x, i) {
-      var f = x.score >= 75 ? ["Strong fit", "3"] : x.score >= 62 ? ["Good fit", "2"] : ["Maybe", "1"], good = x.why || x.good.join(", "), check = x.gap || x.check.slice(0, 2).join(". ");
+      var f = fitOf(x.score), good = x.why || x.good.join(", "), check = x.gap || x.check.slice(0, 2).join(". ");
       var m = x.matchId ? t.matches.filter(function (m) { return m.id === x.matchId; })[0] : null;
       return '<li><div class="hi-top"><span class="hi-fit hi-fit-' + f[1] + '">' + f[0] + '</span>' + (/^https?:/.test(x.url) ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.title) + '</a>' : '<strong>' + esc(x.title) + '</strong>') + ' <span>at</span> ' + where(x) + '</div>' +
         (good ? '<p><b>Fits:</b> ' + esc(good) + '</p>' : "") + (check ? '<p><b>Check:</b> ' + esc(check) + '</p>' : "") +
@@ -140,16 +141,49 @@ window.RadarHiring = function (ctx) {
     });
     return rs;
   }
+  // Who in Talent could suit each open job (server/extcandidate.js suggestPeople). The first job without
+  // anyone shows its people; the rest wait behind a link so a company with ten jobs stays short.
+  var could = { lid: "", key: "", jobs: null, busy: false }, couldOpen = {}, couldAll = {};
+  function loadCould(l) {
+    var key = [l.status, rolesOf(l).map(function (r) { return r.id + r.closed; }).join(), ctx.talent().map(function (t) { return t.id + t.stage + t.matches.filter(function (m) { return m.leadId === l.id; }).map(function (m) { return m.id + m.status; }).join(); }).join()].join("|");
+    if (could.lid === l.id && could.key === key) return;
+    could = { lid: l.id, key: key, jobs: could.lid === l.id ? could.jobs : null, busy: true };
+    var mine = could;
+    fetch("/api/leads/" + encodeURIComponent(l.id) + "/people-ideas").then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (r) { mine.jobs = r.jobs; }).catch(function () { /* the jobs still show without suggestions */ })
+      .then(function () { mine.busy = false; if (mine === could) drawCould(); });
+  }
+  function drawCould() {
+    var el = document.querySelector(".hi-co"), l = ctx.leads().filter(function (x) { return x.id === could.lid; })[0];
+    if (el && l && el.getAttribute("data-lead") === l.id && !el.contains(document.activeElement && document.activeElement.tagName === "INPUT" ? document.activeElement : null)) el.outerHTML = onCompany(l);
+  }
+  function couldFor(l, g) {
+    var j = could.lid === l.id && could.jobs ? could.jobs.filter(function (j) { return j.roleId === g.id; })[0] : null;
+    return j ? j.items.filter(function (x) { return !g.on.some(function (o) { return o.t.id === x.talentId; }); }) : [];
+  }
+  function couldList(l, g, list, first) {
+    if (!list.length) return "";
+    var k = l.id + "|" + g.id, open = k in couldOpen ? couldOpen[k] : first, shown = couldAll[k] ? list : list.slice(0, 3);
+    return '<div class="hi-could"><button type="button" class="btn-link" data-hi="could-open" data-k="' + esc(k) + '" data-on="' + open + '" aria-expanded="' + open + '">' + (open ? "Hide suggestions" : plural(list.length, "person").replace("persons", "people") + " could suit this job") + '</button>' + (!open ? "" :
+      '<ul class="hi-ideas">' + shown.map(function (x) {
+        var t = ctx.talent().filter(function (t) { return t.id === x.talentId; })[0], f = fitOf(x.score), good = x.why || x.good.slice(0, 4).join(", "), check = x.gap || x.check[0] || "";
+        if (!t) return "";
+        return '<li><div class="hi-cand"><div class="hi-top"><span class="hi-fit hi-fit-' + f[1] + '">' + f[0] + '</span>' + who(t) + '</div><p>' + (good ? '<b>Fits:</b> ' + esc(good) + '. ' : "") + (check ? '<b>Check:</b> ' + esc(check) : "") + '</p></div>' +
+          (ctx.readOnly() ? "" : '<div class="hi-do"><button type="button" class="btn btn-sm" data-hi="could-take" data-lead="' + esc(l.id) + '" data-role="' + esc(g.id) + '" data-tid="' + esc(t.id) + '" aria-label="Assign ' + esc(t.name) + '">Assign</button><button type="button" class="btn-link" data-hi="could-drop" data-lead="' + esc(l.id) + '" data-role="' + esc(g.id) + '" data-tid="' + esc(t.id) + '" aria-label="' + esc(t.name) + ' is not a match">Not a match</button></div>') + '</li>';
+      }).join("") + '</ul>' + (list.length > 3 ? '<button type="button" class="btn-link" data-hi="could-all" data-k="' + esc(k) + '">' + (couldAll[k] ? "Show fewer" : "Show " + (list.length - 3) + " more") + '</button>' : "")) + '</div>';
+  }
   function onCompany(l) {
+    loadCould(l);
     var ro = ctx.readOnly(), gs = groups(l), add = function (r) { return ro || r.id === null ? "" : '<button type="button" class="btn btn-sm" data-hi="pick-person" data-lead="' + esc(l.id) + '" data-role="' + esc(r.id) + '">+ Add a candidate</button>'; };
-    var busy = gs.filter(function (g) { return g.on.length || (g.maybe.length && !g.closed); }).sort(function (a, b) { return b.on.length - a.on.length; }), quiet = gs.filter(function (g) { return !g.closed && busy.indexOf(g) === -1; });
-    return '<section class="cc-sec cc-wide hi-co"><h3>Candidates by job</h3>' + busy.map(function (g) {
+    gs.forEach(function (g) { g.could = g.closed || g.id === null ? [] : couldFor(l, g); });
+    var shownOne = false, live = gs.filter(function (g) { return g.on.length || !g.closed; });
+    live.sort(function (a, b) { return b.on.length - a.on.length || !!b.could.length - !!a.could.length; });
+    var empty = live.length && !live.some(function (g) { return g.on.length; }) && could.jobs && could.lid === l.id && !live.some(function (g) { return g.could.length; });
+    return '<section class="cc-sec cc-wide hi-co" data-lead="' + esc(l.id) + '"><h3>Candidates by job</h3>' + live.map(function (g) {
+      var first = !shownOne && !g.on.length && g.could.length > 0; if (first) shownOne = true;
       return '<div class="hi-job"><div class="hi-h"><h4>' + esc(title(g.title)) + (g.closed ? ' <span class="role-state role-closed">Closed</span>' : "") + '</h4>' + (g.closed ? "" : add(g)) + '</div>' +
-        g.on.sort(byStage).map(function (x) { return row(x, "person"); }).join("") +
-        (g.maybe.length && !g.closed ? '<div class="hi-maybe"><span class="hi-when">Saved or suggested:</span>' + g.maybe.sort(function (a, b) { return b.m.score - a.m.score; }).map(function (x) {
-          return '<span class="hi-chip">' + who(x.t) + (ro ? "" : '<button type="button" class="btn-link" data-hi="take" data-id="' + esc(x.m.id) + '">Assign</button><button type="button" class="act-del" data-action="match-set" data-tid="' + esc(x.t.id) + '" data-mid="' + esc(x.m.id) + '" data-how="dismissed" aria-label="' + esc(x.t.name) + ' is not a match" title="Not a match">✕</button>') + '</span>'; }).join("") + '</div>' : "") + '</div>';
-    }).join("") + (quiet.length ? '<div class="hi-job">' + (busy.length ? '<h4>Nobody yet</h4>' : "") + quiet.map(function (g) { return '<div class="hi-h hi-quiet"><span>' + esc(title(g.title)) + '</span>' + add(g) + '</div>'; }).join("") + '</div>' : "") +
-      (gs.length ? "" : '<div class="act-empty">Add a job to this company first.</div>') + '</section>';
+        g.on.sort(byStage).map(function (x) { return row(x, "person"); }).join("") + couldList(l, g, g.could, first) + '</div>';
+    }).join("") + (empty ? '<p class="hi-when">Nobody in Talent looks like a fit for these yet.</p>' : "") + (gs.length ? "" : '<div class="act-empty">Add a job to this company first.</div>') + '</section>';
   }
 
   /* ---------------- the Hiring page ---------------- */
@@ -265,6 +299,14 @@ window.RadarHiring = function (ctx) {
       ideas.items = ideas.items.filter(function (y) { return y !== x; }); // the list is fetched again once the change is saved
       if (a === "idea-take") { var ib = ideaBody(x); if (!ib.matchId) delete ib.matchId; assign(tid, ib); }
       else { ctx.talentApi("POST", "/api/talent/" + encodeURIComponent(tid) + "/job-ideas/not", ideaBody(x)).then(function (t) { if (t) ctx.toast("Radar won't suggest that job for " + first(t) + " again."); else { ideas.key = ""; drawIdeas(); } }); drawIdeas(); }
+    }
+    else if (a === "could-open") { couldOpen[b.getAttribute("data-k")] = b.getAttribute("data-on") !== "true"; drawCould(); }
+    else if (a === "could-all") { var ck = b.getAttribute("data-k"); couldAll[ck] = !couldAll[ck]; drawCould(); }
+    else if (a === "could-take" || a === "could-drop") {
+      var cj = (could.jobs || []).filter(function (j) { return j.roleId === b.getAttribute("data-role"); })[0], cx = cj && cj.items.filter(function (x) { return x.talentId === tid; })[0]; if (!cx) return;
+      cj.items = cj.items.filter(function (x) { return x !== cx; });
+      if (a === "could-take") assign(tid, cx.matchId ? { matchId: cx.matchId } : { leadId: could.lid, roleId: cj.roleId });
+      else { ctx.talentApi("POST", "/api/talent/" + encodeURIComponent(tid) + "/job-ideas/not", Object.assign(ideaBody(cx), { leadId: could.lid, url: cj.url, jobTitle: cj.title })).then(function (t) { if (t) ctx.toast("Radar won't suggest " + first(t) + " for this job again."); else { could.key = ""; drawCould(); } }); drawCould(); }
     }
     else if (a === "take") { x = find(id); if (x) assign(x.t.id, { matchId: id }); }
     else if (a === "note") {

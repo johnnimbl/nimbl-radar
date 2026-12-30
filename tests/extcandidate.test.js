@@ -68,6 +68,14 @@ test("journey, messages and matches", { skip: !DB && "set TEST_DATABASE_URL" }, 
 
   const { nimblPdf } = require("../server/nimblcv"), { linkedinPdf } = require("./linkedin-pdf");
   assert.strictEqual((await nimblPdf(pool, id, {})).status, 422); // the CV above isn't a LinkedIn PDF
+  // People who could suit a company's open jobs: a match shows, one marked "not a match" doesn't come back.
+  await pool.query("insert into leads (id, company, status, job_title, job_url, role_type, required_skills) values ($1,'Ideas Co','Contacted','Marketing Cloud Developer',$2,'Salesforce Developer','Marketing Cloud, AMPscript, SSJS')", ["ideas" + n, "https://j/ideas" + n]);
+  await pool.query("insert into talent (id, name, headline, location, stage) values ($1,'Ida Match','Salesforce Marketing Cloud Developer | AMPscript','Lima, Peru','Sourced')", ["ida" + n]);
+  const could = async () => { const j = (await X.suggestPeople(pool, "ideas" + n)).jobs; return [j.length, j[0].roleId, j[0].items.some((x) => x.talentId === "ida" + n)]; };
+  assert.deepStrictEqual(await could(), [1, "", true]);
+  await X.markRole(pool, "ida" + n, { how: "dismissed", leadId: "ideas" + n, url: "https://j/ideas" + n, jobTitle: "Marketing Cloud Developer", score: 80 });
+  assert.deepStrictEqual(await could(), [1, "", false]);
+  await pool.query("delete from talent where id = $1", ["ida" + n]); await pool.query("delete from leads where id = $1", ["ideas" + n]);
   // A hidden null character (some CVs have them) used to stop the upload with an error.
   await X.addFile(pool, id, { name: "odd.txt", kind: "CV", body: Buffer.from("Marketing Cloud\u0000 consultant. ".repeat(20)) });
   assert.match((await pool.query("select source_text from talent where id = $1", [id])).rows[0].source_text, /^Marketing Cloud consultant/);

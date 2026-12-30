@@ -273,7 +273,7 @@ async function openRoles(pool) {
     select l.id, l.company, l.status, a.id, a.job_title, a.job_url, coalesce(nullif(a.role_type, ''), l.role_type), a.date_posted, coalesce(a.note, '')
       from role_alerts a join leads l on l.id = a.lead_id
      where a.job_title <> '' and a.closed_at is null and a.promoted_at is null and l.status not in ('Lost','Not a Fit')`)).rows;
-  return rows.map((r) => ({ leadId: r.lead_id, company: r.company, status: r.status, title: r.title, url: r.url || "", roleType: r.role_type || "", posted: day(r.date_posted), text: (r.text || "") + " " + (jdText[r.lead_id + "|" + r.alert] || "") }));
+  return rows.map((r) => ({ roleId: r.alert, leadId: r.lead_id, company: r.company, status: r.status, title: r.title, url: r.url || "", roleType: r.role_type || "", posted: day(r.date_posted), text: (r.text || "") + " " + (jdText[r.lead_id + "|" + r.alert] || "") }));
 }
 
 function rank(person, roles, stored, today) {
@@ -297,6 +297,7 @@ function rank(person, roles, stored, today) {
   }).slice(0, 10);
 }
 
+const personOf = (t) => { const p = t.profile || {}; return readPerson({ headline: t.headline, location: t.location, skills: (t.skills || []).concat(p.skills || []), certifications: t.certifications || [], text: [ownText(t.source_text), t.summary].filter(Boolean).join(" ") }); };
 // body: { talentId } for someone in Talent, plus what their open profile says. The profile text is
 // only used for this answer: nothing is stored.
 async function suggestRoles(pool, body) {
@@ -316,6 +317,27 @@ async function suggestRoles(pool, body) {
   });
   const roles = await openRoles(pool);
   return { items: rank(person, roles, stored, new Date().toISOString().slice(0, 10)), known: !!person.practice, checked: roles.length };
+}
+
+// The other way round: people in Talent who could suit each open job at a company (same rules).
+async function suggestPeople(pool, leadId) {
+  const roles = (await openRoles(pool)).filter((r) => r.leadId === String(leadId));
+  if (!roles.length) return { jobs: [] };
+  const people = (await pool.query("select id, name, headline, location, stage, skills, certifications, source_text, summary, profile, updated_at from talent where stage not in ('Placed','Not available')")).rows;
+  const had = (await pool.query("select id, talent_id, lead_id, job_title, job_url, score, reasons, gaps, status from talent_matches where lead_id = $1", [String(leadId)])).rows;
+  const today = new Date().toISOString().slice(0, 10), read = people.map((t) => [t, personOf(t)]);
+  return { jobs: roles.map((r) => {
+    const items = [];
+    read.forEach(([t, person]) => {
+      const m = had.find((x) => x.talent_id === t.id && ((r.url && x.job_url === r.url) || RO.roleKey(x.job_title) === RO.roleKey(r.title)));
+      if (m && m.status !== "suggested") return;
+      const s = scoreRole(person, r, today);
+      if (!m && (!s || s.score < MIN_SCORE)) return;
+      items.push({ talentId: t.id, name: t.name, headline: shortHeadline(t.headline), matchId: m ? m.id : "", score: m ? m.score : s.score, saved: !!m, why: m && m.reasons ? m.reasons : "", gap: m && m.gaps ? m.gaps : "", good: s ? s.good.filter((x) => x !== "Already a client") : [], check: s ? s.check.filter((x) => !/^(Radar only has a short|Posted )/.test(x)) : [] });
+    });
+    items.sort((a, b) => b.saved - a.saved || b.score - a.score || String(a.name).localeCompare(String(b.name)));
+    return { roleId: r.roleId, title: r.title, url: r.url, total: items.length, items: items.slice(0, 10) };
+  }) };
 }
 
 // Keep a suggested role as a match in Radar, or mark it as not a match so it isn't suggested again.
@@ -397,4 +419,4 @@ async function search(pool, text) {
   return { items: hits.slice(0, 20).map((h) => ({ kind: h.kind, id: h.id || "", leadId: h.leadId || "", name: h.name, sub: h.sub || "", linkedin: h.linkedin || "" })) };
 }
 
-module.exports = { setFileKind, fileKind, useWords, journey, addNote, setAbout, addFile, deleteFile, findByName, saveMessages, suggestRoles, markRole, home, search, readPerson, scoreRole, rank };
+module.exports = { setFileKind, fileKind, useWords, journey, addNote, setAbout, addFile, deleteFile, findByName, saveMessages, suggestRoles, suggestPeople, markRole, home, search, readPerson, scoreRole, rank };

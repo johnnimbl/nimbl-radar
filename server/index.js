@@ -630,6 +630,7 @@ app.get("/api/talent/:id/job-ideas", ensureAuthenticated, async (req, res) => {
   try { res.json(await extCandidate.suggestRoles(pool, { talentId: req.params.id })); }
   catch (err) { if (!err.status) console.error(err); res.status(err.status || 500).json({ error: err.status ? err.message : "Couldn't look for jobs." }); }
 });
+app.get("/api/leads/:id/people-ideas", ensureAuthenticated, tagged((req) => extCandidate.suggestPeople(pool, req.params.id)));
 app.post("/api/talent/:id/job-ideas/not", ensureAuthenticated, tagged(async (req, db) => { await extCandidate.markRole(db, req.params.id, { ...req.body, how: "dismissed" }); return talent.getTalent(db, req.params.id); }));
 app.put("/api/jobs/:id", ensureAuthenticated, tagged((req, db) => hiring.change(db, req.params.id, req.body)));
 app.post("/api/jobs/:id/notes", ensureAuthenticated, tagged((req, db) => hiring.note(db, req.params.id, req.body)));
