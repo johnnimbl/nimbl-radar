@@ -2035,7 +2035,7 @@
             '<div class="tal-links">' + (/^https?:\/\//.test(t.linkedin) ? '<a href="' + escapeHtml(t.linkedin) + '" target="_blank" rel="noopener">LinkedIn ↗</a>' : '') +
               (t.email ? '<a href="mailto:' + escapeHtml(t.email) + '">' + escapeHtml(t.email) + '</a>' : '') + (t.phone ? '<span>' + escapeHtml(t.phone) + '</span>' : '') +
               '<span class="tal-muted">Added ' + fmtDate(t.createdAt) + (whoName(t.addedBy) ? ' by ' + escapeHtml(whoName(t.addedBy)) : '') + '</span></div>' +
-          '</div>' +
+          '</div>' + find.facts(t) +
           '<div class="tal-flags">' +
             '<label class="tp-stage"><span>Status</span><select class="mini" data-action="talent-stage" data-tid="' + t.id + '"' + d + '>' + TALENT_STAGES.map(function (s) { return '<option' + (t.stage === s ? ' selected' : '') + '>' + s + '</option>'; }).join("") + '</select></label>' +
             '<label class="tal-check' + (t.okToShare ? ' on' : '') + '"><input type="checkbox" data-action="talent-bool" data-tid="' + t.id + '" data-key="okToShare"' + (t.okToShare ? ' checked' : '') + d + '> OK to share</label>' +

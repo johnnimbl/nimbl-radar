@@ -73,7 +73,7 @@ window.RadarFind = function (ctx) {
       var p = g.parts, any = p.lead || p.about || p.good.length || p.check.length;
       h = any ? (p.lead ? '<p class="sum-lead">' + esc(p.lead) + '</p>' : "") + (p.about ? '<p class="sum-auto">' + esc(p.about) + '</p>' : "") : '<p class="tal-muted">Nothing to go on yet. Add their CV or LinkedIn PDF, or write a line yourself.</p>';
       if (g.text && !g.written) h += '<p class="sum-auto">Put together from their profile.</p>';
-      h += factsRow(g) + (p.good.length || p.check.length ? '<div class="sum-two">' + points("Strengths", "good", p.good) + points("To check", "check", p.check) + '</div>' : "");
+      h += (p.good.length || p.check.length ? '<div class="sum-two">' + points("Strengths", "good", p.good) + points("To check", "check", p.check) + '</div>' : "");
     }
     if (c) h += '<div class="sum-call"><strong>From the call</strong> <span class="tal-muted">' + esc([c.who, c.date ? ctx.fmtDate(c.date) : "", c.role].filter(Boolean).join(" · ")) + (c.checked ? "" : " · not reviewed yet") + '</span>' +
       (c.recommendation ? '<p><b>' + esc(c.recommendation) + '</b></p>' : "") + (c.text ? '<p>' + esc(c.text) + '</p>' : "") + (c.gaps ? '<p><b>Gaps:</b> ' + esc(c.gaps) + '</p>' : "") + '<button type="button" class="btn-link" data-sc="open" data-id="' + esc(c.id) + '">Open the call sheet</button></div>';
@@ -206,6 +206,6 @@ window.RadarFind = function (ctx) {
   }, true);
 
   api("GET", "/api/tags").then(function (r) { leadEdits = r.leads; if (Object.keys(leadEdits).length) ctx.render(); }).catch(function () { /* tags still work without the hand-made changes */ });
-  return { active: function () { return !!route(); }, render: render, chips: chips, summary: summary, forRole: forRole, leadTags: leadTags,
+  return { active: function () { return !!route(); }, render: render, chips: chips, summary: summary, facts: function (t) { return t.glance ? factsRow(t.glance) : ""; }, forRole: forRole, leadTags: leadTags,
     leadChips: function (l, edit, max) { return chips("lead", l.id, leadTags(l), edit && !ctx.readOnly(), max); } };
 };

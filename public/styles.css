@@ -1408,3 +1408,8 @@ button.cal-ev:focus-visible,.cal-ev.sel{outline:2px solid var(--teal);z-index:2;
 .sum-col li::before{position:absolute;left:0;top:0;font-weight:700;} .sum-good li::before{content:"✓";color:var(--good);} .sum-check li::before{content:"?";color:var(--warn);left:3px;}
 .sum-f{display:block;margin-top:10px;} .sum-f span{font-size:.78rem;font-weight:600;color:var(--ink-soft);} .sum .sum-f textarea{margin-top:4px;}
 .sum > .tags{margin-top:14px;} .sum-fact small::first-letter{text-transform:uppercase;}
+.tp-head{gap:10px;} .tp-top{align-items:flex-start;flex-wrap:nowrap;} .tp-id{flex:0 1 auto;} .tp-top .tal-flags{flex:none;} .tp-id .tal-links{margin-top:3px;}
+.tp-top .sum-facts{flex:1 1 0;min-width:0;margin:0;justify-content:flex-start;} .tp-top .sum-fact{min-width:0;max-width:230px;padding:7px 11px;}
+.tp-head .sum{margin-top:0;padding-top:12px;} .tp-head .sum .sum-lead{margin-top:2px;} .tp-head .sum-two{margin:8px 0 0;} .tp-head .sum-col ul{gap:3px;} .tp-head .sum-col h4{margin-bottom:3px;} .tp-head .sum > .tags{margin-top:10px;} .tp-head .tp-facts{padding-top:10px;}
+@media (max-width:1000px){.tp-top{flex-wrap:wrap;} .tp-top .sum-facts{flex-basis:100%;order:3;}}
+@media (min-width:1001px){.tp-top:has(.sum-facts) .tp-id{max-width:46%;}} .tp-head .cv-ask{margin-top:0;}
