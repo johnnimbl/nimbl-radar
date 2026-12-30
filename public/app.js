@@ -1194,15 +1194,9 @@
   function scoreClass(n) { return n >= 80 ? "tm-hi" : n >= 60 ? "tm-mid" : "tm-lo"; }
 
   function renderMatchRow(t, m) {
-    var l = findLead(m.leadId);
-    var td = talentDraft(m);
-    var key = "talent-" + m.id;
-    var open = !!draftOpen[key];
     var chip = m.source === "market" ? '<span class="tm-src tm-new">New on the market</span>' : (m.inCrm ? '<span class="tm-src">In your CRM</span>' : '<span class="tm-src">In Radar</span>');
     var dead = DEAD_STATUSES.indexOf(m.leadStatus) !== -1;
-    var acts = readOnly ? "" : (m.status === "dismissed" ? '<button type="button" class="btn-link" data-action="match-set" data-tid="' + t.id + '" data-mid="' + m.id + '" data-how="suggested">Restore</button>' :
-      '<button type="button" class="btn btn-sm btn-primary" data-hi="take" data-id="' + escapeHtml(m.id) + '">Assign to this job</button>' +
-      '<button type="button" class="btn-link" data-action="match-set" data-tid="' + t.id + '" data-mid="' + m.id + '" data-how="dismissed">Not a match</button>');
+    var acts = readOnly ? "" : '<button type="button" class="btn-link" data-action="match-set" data-tid="' + t.id + '" data-mid="' + m.id + '" data-how="suggested">Restore</button>';
     return '<div class="tm-row' + (m.status === "dismissed" ? ' tm-dismissed' : '') + '" data-match="' + escapeHtml(m.id) + '">' +
       '<div class="tm-score ' + scoreClass(m.score) + '" title="Match score out of 100">' + m.score + '</div>' +
       '<div class="tm-main">' +
@@ -1211,11 +1205,16 @@
           (dead ? ' <span class="tm-src tm-dead">' + escapeHtml(m.leadStatus) + '</span>' : '') + '</div>' +
         (m.reasons ? '<div class="tm-why"><span class="cc-lbl">Why</span> ' + escapeHtml(m.reasons) + '</div>' : '') +
         (m.gaps ? '<div class="tm-why"><span class="cc-lbl">Gaps</span> ' + escapeHtml(m.gaps) + '</div>' : '') +
-        (td && m.status !== "dismissed" ? '<div class="tm-draft"><button type="button" class="btn btn-sm" data-action="move-toggle" data-key="' + key + '" aria-expanded="' + open + '">' + (open ? 'Hide draft' : 'Draft for ' + escapeHtml(td.contact ? (td.contact.name || "the contact") : "the contact")) + '</button></div>' +
-          (open ? renderDraftPanel({ key: key, kind: "talent", lead: td.lead, contact: td.contact, draft: td.draft }) : '') : '') +
       '</div>' +
       '<div class="tm-acts">' + acts + '</div>' +
     '</div>';
+  }
+
+  // A message about this person already drafted for the company, shown with the suggested job.
+  function renderMatchDraft(m) {
+    var td = talentDraft(m), key = "talent-" + m.id, open = !!draftOpen[key];
+    return !td ? '' : '<div class="tm-draft"><button type="button" class="btn-link" data-action="move-toggle" data-key="' + key + '" aria-expanded="' + open + '">' + (open ? 'Hide draft' : 'Draft for ' + escapeHtml(td.contact ? (td.contact.name || "the contact") : "the contact")) + '</button>' +
+      (open ? renderDraftPanel({ key: key, kind: "talent", lead: td.lead, contact: td.contact, draft: td.draft }) : '') + '</div>';
   }
 
   // ---- Talent: home dashboard, stage board and a profile page per person ----
@@ -1252,7 +1251,7 @@
   var hiring = window.RadarHiring({ escapeHtml: escapeHtml, fmtDate: fmtDate, toast: toast, whoName: whoName, talentApi: talentApi, today: todayStr,
     talent: function () { return talent; }, leads: function () { return state.leads; }, calls: function () { return screenings.items(); }, readOnly: function () { return readOnly; },
     fold: function (s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/gi, "l").toLowerCase(); },
-    closeRole: function (leadId, key) { setRoleClosed(leadId, key, true); }, render: function () { render(); } });
+    closeRole: function (leadId, key) { setRoleClosed(leadId, key, true); }, notMatches: renderNotMatches, matchDraft: renderMatchDraft, render: function () { render(); } });
 
   // The Calendar page (calendar.js).
   var calendar = window.RadarCalendar({ escapeHtml: escapeHtml, toast: toast, user: function () { return currentUser; }, talent: function () { return talent; },
@@ -1634,15 +1633,21 @@
     });
   }
 
-  function renderTalentMatches(t) {
-    if (t.stage === "Placed") return ""; // working: nothing to suggest
-    var open = t.matches.filter(function (m) { return m.status === "suggested"; });
+  // Jobs marked "not a match", folded away at the bottom of the Jobs box.
+  function renderNotMatches(t) {
     var gone = t.matches.filter(function (m) { return m.status === "dismissed"; });
-    return '<section class="panel tp-panel"><h3>Suggested jobs <span class="mono th-count">' + open.length + '</span></h3>' +
-      (open.length ? open.map(function (m) { return renderMatchRow(t, m); }).join("") : '<div class="act-empty">No open matches. Ask Claude to look again when new roles come in.</div>') +
-      (gone.length ? '<button type="button" class="btn-link" data-action="talent-gone" data-tid="' + t.id + '">' + (talentOpen[t.id] ? 'Hide' : 'Show') + ' ' + gone.length + ' marked not a match</button>' +
-        (talentOpen[t.id] ? gone.map(function (m) { return renderMatchRow(t, m); }).join("") : '') : '') +
-    '</section>';
+    return !gone.length ? '' : '<div class="hi-gone"><button type="button" class="btn-link" data-action="talent-gone" data-tid="' + t.id + '" aria-expanded="' + !!talentOpen[t.id] + '">' + (talentOpen[t.id] ? 'Hide' : 'Show') + ' ' + gone.length + ' marked not a match</button>' +
+      (talentOpen[t.id] ? gone.map(function (m) { return renderMatchRow(t, m); }).join("") : '') + '</div>';
+  }
+  // Skills and certificates beyond the tags: one line under the summary, opened when wanted.
+  var skillsOpen = {};
+  function renderSkills(t) {
+    var n = t.skills.length + t.certifications.length, open = !!skillsOpen[t.id];
+    if (!n) return '';
+    var what = [t.skills.length ? t.skills.length + (t.skills.length === 1 ? " skill" : " skills") : "", t.certifications.length ? t.certifications.length + (t.certifications.length === 1 ? " certificate" : " certificates") : ""].filter(Boolean).join(" and ");
+    return '<div class="tp-skills"><button type="button" class="btn-link" data-action="skills-toggle" data-tid="' + escapeHtml(t.id) + '" aria-expanded="' + open + '">' + (open ? "Hide " : "Show ") + what + '</button>' +
+      (open ? '<div class="tal-skills">' + t.skills.map(function (s) { return '<span class="tal-skill">' + escapeHtml(s) + '</span>'; }).join("") +
+        t.certifications.map(function (s) { return '<span class="tal-skill tal-cert" title="Certificate">' + escapeHtml(s) + '</span>'; }).join("") + '</div>' : '') + '</div>';
   }
 
   // ---- Reading pasted screening-call notes ----
@@ -2079,7 +2084,7 @@
             '<label class="tal-check' + (t.okToShare ? ' on' : '') + '"><input type="checkbox" data-action="talent-bool" data-tid="' + t.id + '" data-key="okToShare"' + (t.okToShare ? ' checked' : '') + d + '> OK to share</label>' +
           '</div>' +
         '</div>' +
-        find.summary(t) +
+        find.summary(t) + renderSkills(t) +
         '<div class="tp-facts">' +
           '<label>Available from <input type="text" value="' + escapeHtml(t.availability) + '" placeholder="e.g. January 2027" data-action="talent-text" data-tid="' + t.id + '" data-key="availability"' + d + '></label>' +
           '<label>Rate <input type="text" value="' + escapeHtml(t.rate) + '" placeholder="e.g. $45/h" data-action="talent-text" data-tid="' + t.id + '" data-key="rate"' + d + '></label>' +
@@ -2090,15 +2095,12 @@
         renderCvAsk(t) +
       '</section>' +
       '<div class="tp-grid">' +
-        '<div class="tp-col">' + hiring.jobs(t) + renderTalentTimeline(t) + renderTalentMatches(t) + '</div>' +
-        '<div class="tp-col">' + screenings.profilePanel(t) + renderScreening(t) + renderTalentPrivacy(t) + renderTalentDocs(t) +
-          '<section class="panel tp-panel"><h3>Skills and certifications</h3>' +
-            (t.skills.length || t.certifications.length ? '<div class="tal-skills">' + t.skills.map(function (s) { return '<span class="tal-skill">' + escapeHtml(s) + '</span>'; }).join("") +
-              t.certifications.map(function (s) { return '<span class="tal-skill tal-cert" title="Certification">' + escapeHtml(s) + '</span>'; }).join("") + '</div>' : '<div class="act-empty">None recorded.</div>') +
-          '</section>' +
+        '<div class="tp-col">' + hiring.jobs(t) + renderTalentTimeline(t) + '</div>' +
+        '<div class="tp-col">' +
           '<section class="panel tp-panel"><h3>Notes</h3>' +
-            '<label class="sc-f sc-wide"><span>Your notes</span><textarea rows="4" data-action="talent-text" data-tid="' + t.id + '" data-key="notes"' + d + '>' + escapeHtml(t.notes || "") + '</textarea></label>' +
+            '<textarea class="tp-notes" rows="4" aria-label="Notes about ' + escapeHtml(talentFirst(t)) + '" placeholder="Anything worth remembering about ' + escapeHtml(talentFirst(t)) + '. It saves by itself." data-action="talent-text" data-tid="' + t.id + '" data-key="notes"' + d + '>' + escapeHtml(t.notes || "") + '</textarea>' +
           '</section>' +
+          screenings.profilePanel(t) + renderScreening(t) + renderTalentDocs(t) + renderTalentPrivacy(t) +
         '</div>' +
       '</div>' +
     '</div>';
@@ -5642,6 +5644,7 @@
       if (again) again.focus({ preventScroll: true });
       return;
     }
+    if (action === "skills-toggle") { var skid = t.getAttribute("data-tid"); skillsOpen[skid] = !skillsOpen[skid]; render(); return; }
     if (action === "talent-gone") { var gid = t.getAttribute("data-tid"); talentOpen[gid] = !talentOpen[gid]; render(); return; }
     if (action === "dm-set") { setDecider(id, cid); return; }
     if (action === "tpl-use") {

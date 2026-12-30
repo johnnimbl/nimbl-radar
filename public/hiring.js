@@ -79,11 +79,46 @@ window.RadarHiring = function (ctx) {
   function byStage(a, b) { return (J.isOut(a.m.stage)) - (J.isOut(b.m.stage)) || J.idx(b.m.stage) - J.idx(a.m.stage) || days(b.m) - days(a.m); }
 
   /* ---------------- on a profile ---------------- */
+  // One box: the jobs they're on, and jobs that could suit them. Someone not on a job sees the
+  // suggestions straight away; for someone who is, they wait behind a link.
+  var ideas = { tid: "", key: "", items: null, busy: false, error: false, known: true }, ideasOpen = {}, ideasAll = {};
   function jobs(t) {
     var mine = t.matches.filter(function (m) { return m.status === "added"; }).map(function (m) { return { t: t, m: m }; }).sort(byStage);
     return '<section class="panel tp-panel"><div class="hi-h"><h3>Jobs</h3>' + (ctx.readOnly() ? "" : '<button type="button" class="btn btn-sm" data-hi="pick-job" data-tid="' + esc(t.id) + '">+ Assign to a job</button>') + '</div>' +
-      (mine.length ? mine.map(function (x) { return row(x, "job"); }).join("") : '<div class="act-empty">Not on any job yet.</div>') + '</section>';
+      mine.map(function (x) { return row(x, "job"); }).join("") + '<div id="hi-ideas">' + suggested(t) + '</div>' + ctx.notMatches(t) + '</section>';
   }
+  function onJob(t) { return t.matches.some(function (m) { return m.status === "added" && J.live(m.stage); }); }
+  function loadIdeas(t) {
+    var key = [t.stage, t.headline, t.skills.length, (t.files || []).length].concat(t.matches.map(function (m) { return m.id + m.status; })).join("|");
+    if (ideas.tid === t.id && ideas.key === key) return;
+    ideas = { tid: t.id, key: key, items: ideas.tid === t.id ? ideas.items : null, busy: true, error: false, known: ideas.known };
+    var mine = ideas;
+    fetch("/api/talent/" + encodeURIComponent(t.id) + "/job-ideas").then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (r) { mine.items = r.items; mine.known = r.known; }).catch(function () { mine.error = true; })
+      .then(function () { mine.busy = false; if (mine === ideas) drawIdeas(); });
+  }
+  function drawIdeas() { var el = document.getElementById("hi-ideas"), t = ctx.talent().filter(function (p) { return p.id === ideas.tid; })[0]; if (el && t) el.innerHTML = suggested(t); }
+  function suggested(t) {
+    if (t.stage === "Placed" || t.stage === "Not available") return onJob(t) || t.matches.some(function (m) { return m.status === "added"; }) ? "" : '<div class="act-empty">Not on any job yet.</div>';
+    loadIdeas(t);
+    var on = onJob(t), name = esc(first(t)), none = on ? "" : '<p class="hi-none">' + name + " isn't on a job right now.", list = ideas.items;
+    if (!list) return on ? "" : none + (ideas.error ? ' Couldn\'t look for jobs that fit. <button type="button" class="btn-link" data-hi="ideas-retry">Try again</button>' : " Looking through your open jobs…") + '</p>';
+    if (!list.length) return on ? "" : none + (ideas.known ? " None of your open jobs looks like a fit." : " Add their CV or LinkedIn PDF and Radar can suggest some.") + '</p>';
+    var head = on ? '<button type="button" class="btn-link hi-other" data-hi="ideas-open" data-tid="' + esc(t.id) + '" aria-expanded="' + !!ideasOpen[t.id] + '">' + (ideasOpen[t.id] ? "Hide other jobs" : list.length === 1 ? "1 other job could suit " + name : list.length + " other jobs could suit " + name) + '</button>'
+      : none + (list.length === 1 ? " This one could suit them:" : " These could suit them:") + '</p>';
+    if (on && !ideasOpen[t.id]) return head;
+    var shown = ideasAll[t.id] ? list : list.slice(0, 3);
+    return head + '<ul class="hi-ideas">' + shown.map(function (x, i) {
+      var f = x.score >= 75 ? ["Strong fit", "3"] : x.score >= 62 ? ["Good fit", "2"] : ["Maybe", "1"], good = x.why || x.good.join(", "), check = x.gap || x.check.slice(0, 2).join(". ");
+      var m = x.matchId ? t.matches.filter(function (m) { return m.id === x.matchId; })[0] : null;
+      return '<li><div class="hi-top"><span class="hi-fit hi-fit-' + f[1] + '">' + f[0] + '</span>' + (/^https?:/.test(x.url) ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.title) + '</a>' : '<strong>' + esc(x.title) + '</strong>') + ' <span>at</span> ' + where(x) + '</div>' +
+        (good ? '<p><b>Fits:</b> ' + esc(good) + '</p>' : "") + (check ? '<p><b>Check:</b> ' + esc(check) + '</p>' : "") +
+        (ctx.readOnly() ? "" : '<div class="hi-do"><button type="button" class="btn btn-sm" data-hi="idea-take" data-tid="' + esc(t.id) + '" data-i="' + i + '" aria-label="Assign to ' + esc(x.title) + '">Assign to this job</button><button type="button" class="btn-link" data-hi="idea-drop" data-tid="' + esc(t.id) + '" data-i="' + i + '">Not a match</button></div>') +
+        (m ? ctx.matchDraft(m) : "") + '</li>';
+    }).join("") + '</ul>' + (list.length > 3 ? '<button type="button" class="btn-link" data-hi="ideas-all" data-tid="' + esc(t.id) + '">' + (ideasAll[t.id] ? "Show fewer" : "Show " + (list.length - 3) + " more") + '</button>' : "");
+  }
+  // What the server needs to know about a suggested job to assign it or rule it out.
+  function ideaBody(x) { return { matchId: x.matchId, leadId: x.leadId, url: x.url, jobTitle: x.jobTitle, score: x.score, reasons: x.why || x.good.join(", "), gaps: x.gap || x.check.join(". ") }; }
 
   /* ---------------- on a company ---------------- */
   function rolesOf(l) {
@@ -222,6 +257,15 @@ window.RadarHiring = function (ctx) {
       if (r) pick({ job: { lead: l.id, r: r } });
     }
     else if (a === "do") assign(form.tid || tid, form.job ? { leadId: form.job.lead, roleId: form.job.r.id } : { leadId: b.getAttribute("data-lead"), roleId: b.getAttribute("data-role") });
+    else if (a === "ideas-retry") { ideas.key = ""; drawIdeas(); }
+    else if (a === "ideas-open") { ideasOpen[tid] = !ideasOpen[tid]; drawIdeas(); }
+    else if (a === "ideas-all") { ideasAll[tid] = !ideasAll[tid]; drawIdeas(); }
+    else if (a === "idea-take" || a === "idea-drop") {
+      x = ideas.tid === tid && ideas.items && ideas.items[+b.getAttribute("data-i")]; if (!x) return;
+      ideas.items = ideas.items.filter(function (y) { return y !== x; }); // the list is fetched again once the change is saved
+      if (a === "idea-take") { var ib = ideaBody(x); if (!ib.matchId) delete ib.matchId; assign(tid, ib); }
+      else { ctx.talentApi("POST", "/api/talent/" + encodeURIComponent(tid) + "/job-ideas/not", ideaBody(x)).then(function (t) { if (t) ctx.toast("Radar won't suggest that job for " + first(t) + " again."); else { ideas.key = ""; drawIdeas(); } }); drawIdeas(); }
+    }
     else if (a === "take") { x = find(id); if (x) assign(x.t.id, { matchId: id }); }
     else if (a === "note") {
       var i = document.getElementById("hi-note-" + id), text = i ? i.value.trim() : "";

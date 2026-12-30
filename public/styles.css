@@ -1425,3 +1425,18 @@ button.cal-ev:focus-visible,.cal-ev.sel{outline:2px solid var(--teal);z-index:2;
 @media (max-width:1000px){.tp-top{flex-wrap:wrap;} .tp-top .sum-facts{flex-basis:100%;order:3;}}
 @media (min-width:1001px){.tp-top:has(.sum-facts) .tp-id{max-width:46%;}} .tp-head .cv-ask{margin-top:0;}
 .tp-do{display:flex;gap:8px;align-items:center;} .menu-list a{display:flex;flex-direction:column;gap:2px;padding:9px 10px;border-radius:8px;color:var(--ink);text-decoration:none;} .menu-list a strong{font-size:.86rem;} .menu-list a span{font-size:.76rem;color:var(--ink-soft);} .menu-list a:hover,.menu-list a:focus-visible{background:var(--surface-2);} .menu-list p{margin:4px 0 0;padding:8px 10px 6px;font-size:.76rem;line-height:1.45;color:var(--ink-soft);} .menu-list a + p{border-top:1px solid var(--hair);} .menu-list .file-btn{margin:0 10px 8px;}
+
+/* Jobs box on a profile: suggestions live under the jobs they're on */
+.hi-none{font-size:.84rem;color:var(--ink-soft);margin:0 0 8px;}
+.hi-ideas{list-style:none;margin:0;padding:0;}
+.hi-ideas li{border-top:1px solid var(--hair,rgba(13,1,41,.14));padding:10px 0;display:flex;flex-direction:column;gap:5px;}
+.hi-ideas li:first-child{border-top:0;padding-top:2px;}
+.hi-ideas p{margin:0;font-size:.8rem;line-height:1.45;color:var(--ink-soft);}
+.hi-ideas p b{color:var(--ink);}
+.hi-ideas .hi-top a{color:var(--ink);font-weight:700;}
+.hi-top .hi-fit{border-radius:6px;padding:2px 8px;font-size:.72rem;font-weight:700;color:#0d0129;background:#ece9e2;margin-right:4px;}
+.hi-fit-3{background:#cfe6d6;} .hi-fit-2{background:var(--yellow);color:#0d0129;}
+.hi-do{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:2px;}
+.hi-other{margin-top:8px;} .hi-gone{margin-top:8px;}
+.tp-skills{margin-top:2px;} .tp-skills .tal-skills{margin-top:6px;}
+.tp-notes{width:100%;box-sizing:border-box;border:1px solid var(--edge);border-radius:8px;background:var(--surface);color:var(--ink);padding:8px 10px;font:inherit;font-size:.86rem;line-height:1.45;resize:vertical;}

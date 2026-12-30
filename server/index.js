@@ -624,6 +624,12 @@ app.post("/api/talent-matches/:id/:how(suggested|added|dismissed)", ensureAuthen
 });
 // People on jobs (server/hiring.js). Each answers with the person as they now stand.
 app.post("/api/talent/:id/jobs", ensureAuthenticated, tagged((req, db) => hiring.assign(db, req.params.id, req.body)));
+// Open jobs that could suit them, worked out on the spot (the same rules as the Chrome extension).
+app.get("/api/talent/:id/job-ideas", ensureAuthenticated, async (req, res) => {
+  try { res.json(await extCandidate.suggestRoles(pool, { talentId: req.params.id })); }
+  catch (err) { if (!err.status) console.error(err); res.status(err.status || 500).json({ error: err.status ? err.message : "Couldn't look for jobs." }); }
+});
+app.post("/api/talent/:id/job-ideas/not", ensureAuthenticated, tagged(async (req, db) => { await extCandidate.markRole(db, req.params.id, { ...req.body, how: "dismissed" }); return talent.getTalent(db, req.params.id); }));
 app.put("/api/jobs/:id", ensureAuthenticated, tagged((req, db) => hiring.change(db, req.params.id, req.body)));
 app.post("/api/jobs/:id/notes", ensureAuthenticated, tagged((req, db) => hiring.note(db, req.params.id, req.body)));
 app.delete("/api/jobs/:id", ensureAuthenticated, tagged((req, db) => hiring.unassign(db, req.params.id)));
