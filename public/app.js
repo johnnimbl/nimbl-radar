@@ -2035,7 +2035,7 @@
     var c = talentCheckIn(t);
     return '<div class="tp">' +
       '<div class="tp-topbar"><button type="button" class="btn-link tp-back" data-action="talent-page" data-page="' + talentPage + '">← ' + (talentPage === "board" ? "Board" : "Talent home") + '</button>' +
-        '<div class="tp-do">' + (readOnly ? '' : '<button type="button" class="btn btn-sm" data-action="talent-pin-open" data-tid="' + escapeHtml(t.id) + '">+ Pin a note</button>') + renderNimblPdf(t) + '</div></div>' +
+        '<div class="tp-do">' + (readOnly ? '' : '<button type="button" class="btn btn-sm" data-action="talent-pin-open" data-tid="' + escapeHtml(t.id) + '">+ Pin a note</button>') + renderNimblPdf(t) + '</div></div>' + renderTalentPins(t) +
       '<section class="panel tp-head">' +
         '<div class="tp-top">' +
           '<div class="tp-id"><h2>' + escapeHtml(t.name || "(no name)") + '</h2>' +
@@ -2060,7 +2060,6 @@
         (!t.okToShare ? '<div class="tal-warn">Not cleared to share yet. Tick "OK to share" once ' + escapeHtml(talentFirst(t)) + ' has agreed to be put forward, even anonymously.</div>' : '') +
         renderCvAsk(t) +
       '</section>' +
-      renderTalentPins(t) +
       '<div class="tp-grid">' +
         '<div class="tp-col">' + hiring.jobs(t) + renderTalentTimeline(t) + renderTalentMatches(t) + '</div>' +
         '<div class="tp-col">' + screenings.profilePanel(t) + renderScreening(t) + renderTalentPrivacy(t) + renderTalentDocs(t) +
