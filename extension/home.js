@@ -7,7 +7,7 @@
   const fmtDay = (iso) => {
     if (!iso) return "";
     const d = new Date(iso + "T12:00:00");
-    return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    return d.toLocaleDateString("en-GB", Object.assign({ day: "numeric", month: "short" }, d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }));
   };
 
   // ---------- the two sides of the job: finding clients and finding people ----------

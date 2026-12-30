@@ -733,10 +733,12 @@
     return '<span class="due-badge ' + dueClass(days) + '">' + dueLabel(days) + '</span>';
   }
 
+  // Timelines and notes are message bubbles: theirs on the left, ours on the right, notes full width.
+  function bub(type, direction) { return type === "Note" || type === "Client feedback" ? "bub bub-note" : direction === "Inbound" ? "bub bub-in" : "bub bub-out"; }
   function renderActivity(l, c, a) {
     var inbound = a.direction === "Inbound";
     return '' +
-      '<div class="activity">' +
+      '<div class="activity ' + bub(a.type, a.direction) + '">' +
         '<div class="act-top">' +
           '<span class="act-type">' + escapeHtml(a.type) + '</span>' +
           (a.type === "Note" ? "" : '<span class="act-dir ' + (inbound ? "act-in" : "act-out") + '">' + (inbound ? "↙ In" : "↗ Out") + '</span>') +
@@ -1594,7 +1596,7 @@
     return '<section class="panel tp-panel"><h3>Timeline</h3>' + renderTalentLogForm(t) +
       (acts.length ? '<div class="tp-tl">' + acts.map(function (a) {
         var l = a.leadId ? findLead(a.leadId) : null;
-        return '<div class="tp-tl-item">' +
+        return '<div class="tp-tl-item ' + bub(a.type, a.direction) + '">' +
           '<div class="tp-tl-head"><strong>' + escapeHtml(a.type) + '</strong>' + (a.direction === "Inbound" ? ' <span class="tm-src">from ' + escapeHtml(talentFirst(t)) + '</span>' : '') +
             (l ? ' <span class="tm-src">' + escapeHtml(l.company) + '</span>' : '') +
             '<span class="th-sub">' + fmtDate(a.date) + (whoName(a.author) ? ' · ' + escapeHtml(whoName(a.author)) : '') + '</span>' +
@@ -3684,7 +3686,7 @@
     var shown = items.slice(0, tlLimit);
     var rows = shown.map(function (it) {
       var dirHtml = it.type === "Note" ? "" : '<span class="act-dir ' + (it.dir === "Inbound" ? "act-in" : "act-out") + '">' + (it.dir === "Inbound" ? "↙ In" : "↗ Out") + '</span>';
-      return '<div class="tl-item"><div class="tl-date">' + fmtDate(it.date) + '</div><div class="tl-main"><div class="tl-head"><span class="tl-who' + (it.company ? " tl-co" : "") + '">' + escapeHtml(it.who) + '</span><span class="tl-type">' + escapeHtml(it.type) + '</span>' + dirHtml + byHtml(it.by) +
+      return '<div class="tl-item ' + bub(it.type, it.dir) + '"><div class="tl-main"><div class="tl-head"><span class="tl-who' + (it.company ? " tl-co" : "") + '">' + (!it.company && it.type !== "Note" && it.dir !== "Inbound" ? "To " : "") + escapeHtml(it.who) + '</span><span class="tl-type">' + escapeHtml(it.type) + '</span>' + dirHtml + '<span class="tl-date">' + fmtDate(it.date) + '</span>' + byHtml(it.by) +
         (readOnly || !it.company ? "" : '<button type="button" class="btn-link tl-pin" data-action="note-pin" data-id="' + l.id + '" data-i="' + it.i + '">' + (it.pinned ? 'Unpin' : 'Pin to top') + '</button>') +
         (readOnly || !it.aid ? "" : '<button type="button" class="act-del" data-action="remove-activity" data-id="' + l.id + '" data-cid="' + it.cid + '" data-aid="' + escapeHtml(it.aid) + '" aria-label="Delete activity">✕</button>') + '</div>' +
         (it.text ? '<div class="tl-text">' + escapeHtml(it.text) + '</div>' : '') + '</div></div>';

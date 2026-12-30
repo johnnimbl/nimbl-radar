@@ -57,7 +57,10 @@
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // "kai@nimbl.ai" -> " · by Kai" (who logged it in Radar; older entries have no author)
-  const byWho = (e) => { e = String(e || ""); if (!e) return ""; const n = e.includes("@") ? e.split("@")[0].split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") : e; return " · by " + esc(n); };
+  // One entry as a message bubble: theirs on the left, ours on the right, notes full width (as on the Talent side).
+  const bubble = (cls, who, date, extra, text) => '<li class="' + cls + '"><div class="m-meta">' + (who ? "<strong>" + esc(who) + "</strong> " : "") + esc(window.RadarHome.fmtDay(date)) + (extra ? " · " + esc(extra) : "") + '</div><div class="m-text">' + esc(text) + "</div></li>";
+  const nice = (e) => { e = String(e || ""); return e.includes("@") ? e.split("@")[0].split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") : e; };
+  const whoWrote = (e) => S.me && e && String(e).toLowerCase() === String(S.me.email).toLowerCase() ? "You" : nice(e) || "Nimbl";
   // Reloading or updating the extension cuts off the copy already running in open tabs: Chrome then
   // refuses every call it makes. Stop quietly and ask for a page refresh instead of throwing errors.
   let timer = null;
@@ -603,9 +606,10 @@
     h += '<p class="note">Logging a touch updates the stage and next follow-up in Radar. You always press Send on LinkedIn yourself.</p></div>';
     const acts = c.activities || [];
     const timeline = acts.length
-      ? '<div class="sec"><h3>' + (S.wide ? "Timeline with " + esc(c.name.split(" ")[0]) : "Recent") + '</h3><ul class="acts">' + acts.slice(0, S.wide ? 25 : 3).map((a) => {
+      ? '<div class="sec"><h3>' + (S.wide ? "Timeline with " + esc(c.name.split(" ")[0]) : "Recent") + '</h3><ul class="msgs">' + acts.slice(0, S.wide ? 25 : 3).map((a) => {
           const full = S.wide ? (a.summary || "") : (a.summary || "").slice(0, 160) + (a.summary && a.summary.length > 160 ? "…" : "");
-          return '<li><div class="meta">' + esc(window.RadarHome.fmtDay(a.date)) + " · " + esc(a.type) + (a.direction === "Inbound" ? " · from them" : "") + byWho(a.author) + '</div><div class="act-text">' + esc(full) + "</div></li>";
+          const note = a.type === "Note", inbound = a.direction === "Inbound";
+          return bubble(note ? "m-note" : inbound ? "m-in" : "m-out", inbound && !note ? c.name.split(" ")[0] : note || String(a.author).includes("@") ? whoWrote(a.author) : "Nimbl", a.date, a.type, full);
         }).join("") + "</ul></div>"
       : "";
     if (!S.wide) {
@@ -670,7 +674,7 @@
     }
     const notes = card.notes || [];
     if (notes.length) {
-      h += '<div class="sec"><h3>Notes</h3><ul class="acts">' + notes.map((n) => '<li><div class="meta">' + esc(n.date) + byWho(n.author) + '</div><div class="act-text">' + esc(n.text) + "</div></li>").join("") + "</ul></div>";
+      h += '<div class="sec"><h3>Notes</h3><ul class="msgs">' + notes.map((n) => bubble("m-note", whoWrote(n.author), n.date, "", n.text)).join("") + "</ul></div>";
     }
     return h;
   }

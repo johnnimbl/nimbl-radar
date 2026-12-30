@@ -2,7 +2,7 @@
 // and the open jobs in Radar that could suit them. Pure rendering; content.js does the work.
 (() => {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const day = (d) => (d ? window.RadarHome.fmtDay(d) + (d.slice(0, 4) !== String(new Date().getFullYear()) ? " " + d.slice(0, 4) : "") : "");
+  const day = (d) => window.RadarHome.fmtDay(d);
   const nice = (e) => { e = String(e || ""); return e.includes("@") ? e.split("@")[0].split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") : e; };
   const first = (n) => String(n || "").trim().split(/\s+/)[0] || "them";
   const box = (title, right, body) => '<section class="box"><div class="box-h"><h2>' + title + "</h2>" + (right || "") + "</div>" + body + "</section>";
@@ -56,7 +56,7 @@
       if (!ctx.allMessages && (all.length > 3 || shown.some((m) => m.text.length > 260))) h += '<button type="button" class="link" data-act="msgs-all">Show ' + (all.length > 3 ? (t.messageCount > all.length ? "the last " : "all ") + all.length : "in full") + "</button>";
       h += '<ul class="msgs">' + shown.slice().reverse().map((m) => {
         const inbound = m.direction === "Inbound", note = m.type === "Note" || m.type === "Client feedback";
-        const who = note ? m.type : inbound ? them : m.author && ctx.me && m.author.toLowerCase() === String(ctx.me.email).toLowerCase() ? "You" : nice(m.author) || "Nimbl";
+        const who = note ? m.type : inbound ? them : m.author && ctx.me && m.author.toLowerCase() === String(ctx.me.email).toLowerCase() ? "You" : String(m.author).includes("@") ? nice(m.author) : "Nimbl";
         const long = m.text.length > 260 && !ctx.allMessages;
         return '<li class="' + (note ? "m-note" : inbound ? "m-in" : "m-out") + '"><div class="m-meta"><strong>' + esc(who) + "</strong> " + esc(day(m.date)) + (m.type !== "LinkedIn message" && !note ? " · " + esc(m.type) : "") + '</div><div class="m-text">' + esc(long ? m.text.slice(0, 250).trim() + "…" : m.text) + "</div></li>";
       }).join("") + "</ul>";
@@ -97,9 +97,9 @@
     if (ctx.noteOpen) h += '<div class="stack"><textarea id="rp-note" data-note rows="3" aria-label="New note" placeholder="Write a note…">' + esc(ctx.noteText) + '</textarea><div class="row"><button type="button" class="btn btn-primary" data-act="note-save"' + (ctx.busy ? " disabled" : "") + '>Save note</button><button type="button" class="btn" data-act="note-cancel">Cancel</button></div></div>';
     if (ctx.aboutOpen) h += '<div class="stack"><textarea id="rp-about" data-about rows="5" aria-label="General note">' + esc(ctx.aboutText) + '</textarea><div class="row"><button type="button" class="btn btn-primary" data-act="about-save"' + (ctx.busy ? " disabled" : "") + '>Save</button><button type="button" class="btn" data-act="about-cancel">Cancel</button></div></div>';
     const shown = ctx.allNotes ? t.notes : t.notes.slice(0, 3), items = [];
-    if (t.about && !ctx.aboutOpen) items.push('<li><div class="m-meta"><strong>General note</strong> <button type="button" class="link" data-act="about-open">Edit</button></div><div class="m-text">' + esc(t.about) + "</div></li>");
-    shown.forEach((n) => items.push('<li><div class="m-meta"><strong>' + esc(nice(n.author) || "Nimbl") + "</strong> " + esc(day(n.date)) + (n.type === "Note" ? "" : " · " + esc(n.type)) + (n.pinned ? " · Pinned" : "") + '</div><div class="m-text">' + esc(n.text) + "</div></li>"));
-    if (items.length) h += '<ul class="notes">' + items.join("") + "</ul>";
+    if (t.about && !ctx.aboutOpen) items.push('<li class="m-note"><div class="m-meta"><strong>General note</strong> <button type="button" class="link" data-act="about-open">Edit</button></div><div class="m-text">' + esc(t.about) + "</div></li>");
+    shown.forEach((n) => items.push('<li class="m-note"><div class="m-meta"><strong>' + esc(nice(n.author) || "Nimbl") + "</strong> " + esc(day(n.date)) + (n.type === "Note" ? "" : " · " + esc(n.type)) + (n.pinned ? " · Pinned" : "") + '</div><div class="m-text">' + esc(n.text) + "</div></li>"));
+    if (items.length) h += '<ul class="msgs notes">' + items.join("") + "</ul>";
     else if (!ctx.noteOpen && !ctx.aboutOpen) h += '<p class="note">No notes yet.</p>';
     if (t.notes.length > shown.length) h += '<button type="button" class="link" data-act="notes-all">Show ' + (t.notes.length - shown.length) + " more</button>";
     return box("Notes", ctx.noteOpen ? "" : '<button type="button" class="link" data-act="note-open">Add a note</button>', h);
