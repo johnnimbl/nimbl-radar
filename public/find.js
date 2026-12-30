@@ -48,13 +48,27 @@ window.RadarFind = function (ctx) {
   /* ---------------- the summary ---------------- */
   function points(title, cls, list) { return list.length ? '<div class="sum-col sum-' + cls + '"><h4>' + title + '</h4><ul>' + list.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join("") + '</ul></div>' : ""; }
   // The rate and start date have their own fields just below, so only what a call added is repeated here.
+  // Notice, English and US hours always have a box: the answer, a guess with its reason, or "Not known".
+  // Clicking one goes to where it's filled in (Screening).
+  var ALWAYS = [["Notice", "notice"], ["English", "english"], ["US hours", "usHours"]];
+  function factBox(label, value, note, cls, key) {
+    var inner = '<em>' + esc(label) + (cls === "guess" ? ' <i class="sum-g">Guess</i>' : "") + '</em><strong>' + esc(value) + '</strong>' + (note ? '<small>' + note + '</small>' : "");
+    return key && !ctx.readOnly() ? '<button type="button" class="sum-fact ' + cls + '" data-find="fact" data-key="' + key + '" title="Fill this in">' + inner + '</button>' : '<div class="sum-fact ' + cls + '">' + inner + '</div>';
+  }
   function factsRow(g) {
-    var h = g.facts.filter(function (f) { return f.call || (f.label !== "Rate" && f.label !== "Available"); }).map(function (f) {
-      var m = /^([^;.(]{2,40}?)\s*[;.(]\s*(.+)$/.exec(f.value), more = [m && f.label !== "Rate" ? m[2].replace(/^([^(]*)\)/, "$1") : "", f.call ? "from the call" : f.profile ? "on their profile" : ""].filter(Boolean).join(" · ");
-      return '<div class="sum-fact"><em>' + esc(f.label) + '</em><strong>' + esc(m && f.label !== "Rate" ? m[1] : f.value) + '</strong>' + (more ? '<small>' + esc(more) + '</small>' : "") + '</div>';
-    }).join("");
+    var known = {}; g.facts.forEach(function (f) { known[f.label] = f; });
+    function answer(f, key) {
+      var m = /^([^;.(]{2,40}?)\s*[;.(]\s*(.+)$/.exec(f.value), split = m && f.label !== "Rate";
+      var more = [split ? m[2].replace(/^([^(]*)\)/, "$1") : "", f.call ? "from the call" : f.profile ? "on their profile" : ""].filter(Boolean).join(" · ");
+      return factBox(f.label, split ? m[1] : f.value, esc(more), "", key);
+    }
+    var h = ALWAYS.map(function (a) {
+      if (known[a[0]]) return answer(known[a[0]], a[1]);
+      var x = (g.guesses || {})[a[0]];
+      return x ? factBox(a[0], x.value, x.quote ? '“' + esc(x.quote) + '” · their message, ' + ctx.fmtDate(x.date) : esc(x.why), "guess", a[1]) : factBox(a[0], "Not known", "", "none", a[1]);
+    }).join("") + g.facts.filter(function (f) { return f.call && (f.label === "Rate" || f.label === "Available"); }).map(function (f) { return answer(f); }).join("");
     if (g.rateHint) h += '<div class="sum-fact"><em>Money mentioned</em><small>“' + esc(g.rateHint.text) + '” · their message, ' + ctx.fmtDate(g.rateHint.date) + '</small></div>';
-    return h ? '<div class="sum-facts">' + h + '</div>' : "";
+    return '<div class="sum-facts">' + h + '</div>';
   }
   function sumField(key, label, rows, ph) { return '<label class="sum-f"><span>' + label + '</span><textarea rows="' + rows + '" data-sum="' + key + '" placeholder="' + ph + '">' + esc(editing[key]) + '</textarea></label>'; }
   // The way server/summary.js reads it back.
@@ -189,6 +203,7 @@ window.RadarFind = function (ctx) {
     e.stopPropagation();
     if (a === "tag") go(b.getAttribute("data-tag"));
     else if (a === "page") go("");
+    else if (a === "fact") { var fld = document.querySelector('[data-action="talent-screen"][data-key="' + key + '"]'); if (fld) { fld.scrollIntoView({ block: "center" }); fld.focus({ preventScroll: true }); } }
     else if (a === "roles-edit") { changing = !changing; adding = ""; draw(); var again = document.querySelector('[data-find="roles-edit"]'); if (again) again.focus(); }
     else if (a === "role-off") keep(mine().map(function (x) { return x.q; }).filter(function (x) { return !same(x, b.getAttribute("data-q")); }));
     else if (a === "role-on") keep(mine().map(function (x) { return x.q; }).concat(b.getAttribute("data-q")));

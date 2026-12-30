@@ -1440,3 +1440,9 @@ button.cal-ev:focus-visible,.cal-ev.sel{outline:2px solid var(--teal);z-index:2;
 .hi-other{margin-top:8px;} .hi-gone{margin-top:8px;}
 .tp-skills{margin-top:2px;} .tp-skills .tal-skills{margin-top:6px;}
 .tp-notes{width:100%;box-sizing:border-box;border:1px solid var(--edge);border-radius:8px;background:var(--surface);color:var(--ink);padding:8px 10px;font:inherit;font-size:.86rem;line-height:1.45;resize:vertical;}
+
+/* Boxes beside the name: a solid edge is an answer, a dashed one is a guess or not known */
+button.sum-fact{background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;} button.sum-fact:hover{border-color:var(--edge);}
+.sum-fact.guess,.sum-fact.none{border-style:dashed;border-color:var(--muted);}
+.sum-fact.none strong{color:var(--ink-soft);font-weight:500;}
+.sum-g{font-style:normal;font-weight:700;font-size:.66rem;background:var(--yellow);color:#0d0129;border-radius:5px;padding:1px 6px;margin-left:4px;}

@@ -3,6 +3,7 @@
 // takes off by hand is stored (table tag_edits), and that always wins.
 const { parse } = require("./summary");
 const T = require("../public/tags");
+const { guesses } = require("./guess");
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const day = (d) => (d ? (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10)) : "");
@@ -86,7 +87,7 @@ function glance(r, tags, certs, acts, calls) {
   add("US hours", o.usHours || s.usHours, !!o.usHours);
   add("Available", r.availability);
   return {
-    text, parts, written: !!(r.summary || "").trim(), facts,
+    text, parts, written: !!(r.summary || "").trim(), facts, guesses: guesses(r, acts, new Set(facts.map((f) => f.label))),
     call: c && (o.summary || o.recommendation) ? { id: c.id, date: day(c.call_date), who: c.interviewer || "", role: c.role_title || "", text: o.summary || "", recommendation: o.recommendation || "", gaps: o.gaps || "", checked: c.status === "reviewed" } : null,
     rateHint: blank(r.rate || o.salary) ? rateHint(acts) : null,
   };
