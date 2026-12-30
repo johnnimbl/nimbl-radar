@@ -1435,7 +1435,7 @@ button.cal-ev:focus-visible,.cal-ev.sel{outline:2px solid var(--teal);z-index:2;
 .hi-ideas p b{color:var(--ink);}
 .hi-ideas .hi-top a{color:var(--ink);font-weight:700;}
 .hi-top .hi-fit{border-radius:6px;padding:2px 8px;font-size:.72rem;font-weight:700;color:#0d0129;background:#ece9e2;margin-right:4px;}
-.hi-fit-3{background:#cfe6d6;} .hi-fit-2{background:var(--yellow);color:#0d0129;}
+.hi-top .hi-fit-3{background:#cfe6d6;} .hi-top .hi-fit-2{background:var(--yellow);color:#0d0129;}
 .hi-do{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:2px;}
 .hi-other{margin-top:8px;} .hi-gone{margin-top:8px;}
 .tp-skills{margin-top:2px;} .tp-skills .tal-skills{margin-top:6px;}
