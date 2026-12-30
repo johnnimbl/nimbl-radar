@@ -432,3 +432,21 @@ end $$;
 drop trigger if exists match_person on talent_matches;
 create trigger match_person after insert or update or delete on talent_matches for each row execute function match_person();
 update talent set base_stage = base_stage where stage not in ('Sourced','Vetted','Hotlist','Parked','In process','Placed');
+
+-- What people search Talent for (server/searches.js).
+create table if not exists talent_searches (
+  id bigserial primary key,
+  author text not null,
+  q text not null,
+  key text not null,
+  found integer not null default 0,
+  at timestamptz not null default now()
+);
+create index if not exists talent_searches_author_idx on talent_searches(author, at desc);
+alter table talent_searches enable row level security;
+create table if not exists talent_saved (
+  author text primary key,
+  items jsonb not null default '[]'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table talent_saved enable row level security;

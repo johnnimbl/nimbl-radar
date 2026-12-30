@@ -63,3 +63,20 @@ test("search, edits and summaries against a database", { skip: !DB && "set TEST_
   assert.deepStrictEqual(p.glance.facts.slice(0, 2), [{ label: "Rate", value: "$50/h", call: true }, { label: "Notice", value: "2 weeks", call: true }]);
   await talent.eraseTalent(pool, a); assert.strictEqual((await pool.query("select 1 from tag_edits where item_id = $1", [a])).rowCount, 0);
 });
+
+test("recent searches, your roles and what the team looks for", { skip: !DB && "set TEST_DATABASE_URL" }, async (t) => {
+  const { Pool } = require("pg"), { ensureSchema } = require("../server/ext"), S = require("../server/searches"), fs = require("fs"), path = require("path");
+  const pool = new Pool({ connectionString: DB }), x = "s" + Date.now(), me = x + "@nimbl.ai", kai = x + "k@nimbl.ai";
+  t.after(async () => { await pool.query("delete from talent_searches where author like $1", [x + "%"]); await pool.query("delete from talent_saved where author like $1", [x + "%"]); await pool.end(); });
+  await pool.query(fs.readFileSync(path.join(__dirname, "../db/schema.sql"), "utf8")); await ensureSchema(pool);
+  await S.log(pool, me, "CPQ " + x, 3); await S.log(pool, me.toUpperCase(), "  cpq  " + x, 4); await S.log(pool, me, "LWC " + x, 1);
+  let l = await S.list(pool, me);
+  assert.deepStrictEqual(l.recent.map((r) => [r.q, r.found]), [["LWC " + x, 1], ["CPQ " + x, 4]]); assert.strictEqual(l.saved, null);
+  assert.ok(!l.team.some((r) => r.q.includes(x)), "a refresh isn't a second search");
+  await S.log(pool, kai, "cpq " + x, 4); l = await S.list(pool, kai);
+  assert.deepStrictEqual(l.recent.map((r) => r.q), ["cpq " + x], "only their own"); assert.strictEqual(l.team.find((r) => r.q.includes(x)).n, 2);
+  l = await S.save(pool, me, ["CPQ " + x, "cpq  " + x, "", 5, "Data Engineer"]); assert.deepStrictEqual(l.saved, [{ q: "CPQ " + x, found: 4 }, { q: "Data Engineer", found: null }]);
+  assert.strictEqual((await S.list(pool, kai)).saved, null); await assert.rejects(S.save(pool, me, "x"), { status: 400 });
+  assert.deepStrictEqual((await S.forget(pool, me, "lwc " + x)).recent.map((r) => r.q), ["CPQ " + x]); assert.strictEqual((await S.forget(pool, me, "")).recent.length, 0);
+  assert.strictEqual((await S.list(pool, kai)).recent.length, 1);
+});

@@ -1245,7 +1245,7 @@
     render: function () { if (screenings && screenings.active()) view = "talent"; render(); } });
 
   // Tags, summaries and searching Talent in plain words (find.js).
-  var find = window.RadarFind({ escapeHtml: escapeHtml, fmtDate: fmtDate, toast: toast, talentApi: talentApi, stagePill: stagePill, talent: function () { return talent; }, readOnly: function () { return readOnly; },
+  var find = window.RadarFind({ escapeHtml: escapeHtml, fmtDate: fmtDate, toast: toast, talentApi: talentApi, stagePill: stagePill, talent: function () { return talent; }, leads: function () { return state.leads; }, readOnly: function () { return readOnly; },
     render: function () { if (find && find.active()) view = "talent"; render(); } });
 
   // People on jobs: the Hiring page, and the Jobs parts of profiles and companies (hiring.js).

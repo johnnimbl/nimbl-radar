@@ -8,7 +8,8 @@ const { flat } = T;
 
 const day = (d) => (d ? (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10)) : "");
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const word = (s) => new RegExp("(^|[^a-z0-9])" + esc(s) + "(?![a-z0-9])");
+// "architects" also finds an architect.
+const word = (s) => new RegExp("(^|[^a-z0-9])" + (/[^su]s$/.test(s) && s.length > 4 ? esc(s.slice(0, -1)) + "s?" : esc(s)) + "(?![a-z0-9])");
 const REGIONS = {
   "Latin America": /argentina|bolivia|brazil|brasil|buenos aires|sao paulo|chile|colombia|costa rica|dominican|ecuador|el salvador|guatemala|honduras|mexico|nicaragua|panama|paraguay|peru|uruguay|venezuela/,
   "Europe": /spain|portugal|poland|romania|bulgaria|croatia|czech|slovakia|nitra|hungary|serbia|albania|lithuania|latvia|estonia|ireland|united kingdom|england|scotland|germany|france|italy|netherlands|belgium|greece|slovenia|macedonia|bosnia|montenegro|ukraine|austria|sweden|norway|denmark|finland/,

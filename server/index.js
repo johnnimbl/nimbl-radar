@@ -23,6 +23,7 @@ const backup = require("./backup");
 const calendar = require("./calendar");
 const tagging = require("./tags");
 const talentSearch = require("./talentsearch");
+const searches = require("./searches");
 const ext = require("./ext");
 const crypto = require("crypto");
 const { configurePassport, ensureAuthenticated, googleLoginEnabled, ALLOWED_DOMAIN, isAllowedEmail } = require("./auth");
@@ -588,7 +589,15 @@ app.get("/api/talent", ensureAuthenticated, async (req, res) => {
 const tagged = (fn) => async (req, res) => {
   try { res.json(await fn(req, actorPool(pool, emailOf(req)))); } catch (err) { if (!err.status) console.error(err); res.status(err.status || 500).json({ error: err.status ? err.message : "Something went wrong. Try again." }); }
 };
-app.post("/api/talent/search", ensureAuthenticated, tagged((req) => talentSearch.find(pool, req.body, emailOf(req))));
+app.post("/api/talent/search", ensureAuthenticated, tagged(async (req) => {
+  const r = await talentSearch.find(pool, req.body, emailOf(req)), q = (req.body || {}).q;
+  // Keeping the list of recent searches must never get in the way of the search.
+  if (q && !Array.isArray(req.body.filters) && r.filters.length) await searches.log(pool, emailOf(req), q, r.items.length).catch((err) => console.error("Search not remembered:", err.message));
+  return r;
+}));
+app.get("/api/talent-searches", ensureAuthenticated, tagged((req) => searches.list(pool, emailOf(req))));
+app.put("/api/talent-searches/saved", ensureAuthenticated, tagged((req) => searches.save(pool, emailOf(req), (req.body || {}).items)));
+app.delete("/api/talent-searches", ensureAuthenticated, tagged((req) => searches.forget(pool, emailOf(req), (req.body || {}).q || "")));
 app.get("/api/tags", ensureAuthenticated, tagged(async () => ({ leads: await tagging.edits(pool, "lead") })));
 app.put("/api/tags/talent/:id", ensureAuthenticated, tagged(async (req, db) => { await tagging.setTag(db, "talent", req.params.id, req.body); return talent.getTalent(pool, req.params.id); }));
 app.put("/api/tags/lead/:id", ensureAuthenticated, tagged(async (req, db) => { await tagging.setTag(db, "lead", req.params.id, req.body); return { leads: await tagging.edits(pool, "lead") }; }));
