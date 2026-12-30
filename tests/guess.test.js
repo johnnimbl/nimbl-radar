@@ -23,10 +23,10 @@ test("Notice: their words, then a job that ended lately", () => {
   assert.match(from("", { pdf: pdf("November 2026 (7 years)") }).Notice.why, /ended in November 2026/);
   assert.strictEqual(n("", { pdf: pdf("July 2021 (2 years)") }), ""); assert.strictEqual(n("", { pdf: pdf("Present (7 years)") }), "");
 });
-test("US hours: their words, then where they live", () => {
+test("US hours: only their words", () => {
   const u = (s, location) => v(from(s, { location }), "US hours");
   assert.strictEqual(u("I'm looking for roles aligned with European / CET working hours rather than US time zones.", "Colombia"), "Wants European hours");
   assert.strictEqual(u("I don't work US hours, sorry.", "Peru"), "Probably not");
-  assert.strictEqual(u("", "Bogotá D.C. Metropolitan Area"), "Probably yes"); assert.strictEqual(u("", "Greater Nitra Area"), "Partly"); assert.strictEqual(u("", ""), "");
+  assert.strictEqual(u("", "Bogotá D.C. Metropolitan Area"), ""); // never from where they live
 });
 test("nothing is guessed once it's known", () => assert.deepStrictEqual(from("My notice period is 30 days", { location: "Peru", known: ["Notice", "English", "US hours"] }), {}));

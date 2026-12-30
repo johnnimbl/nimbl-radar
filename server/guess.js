@@ -1,5 +1,5 @@
 // Best guesses for the boxes beside someone's name (Notice, English, US hours) while nobody has checked them.
-// Plain rules over what they wrote to us, then their LinkedIn PDF or where they live. Always shown as a
+// Plain rules over what they wrote to us, then their LinkedIn PDF. Always shown as a
 // guess with its reason, never saved, and dropped as soon as the real answer is filled in.
 const day = (d) => (d ? (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10)) : "");
 const DAY = 86400000;
@@ -63,22 +63,15 @@ function notice(list, r, today) {
   return ago >= 0 && ago <= 12 ? { value: "Maybe free now", why: "Their last job on LinkedIn ended in " + NAMES[ends[1]] + " " + ends[0] } : null;
 }
 
-const flat = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-const NEAR = /argentin|buenos aires|brazil|brasil|sao paulo|rio de janeiro|colombia|bogota|medellin|mexic|guatemala|peru|\blima\b|chile|santiago de|uruguay|montevideo|paraguay|asuncion|bolivia|ecuador|venezuela|costa rica|panama|salvador|honduras|nicaragua|dominican|puerto rico|canada|united states/;
-const EUROPE = /spain|espana|portugal|poland|polska|slovak|bratislava|nitra|czech|croatia|zagreb|serbia|belgrade|romania|bulgaria|hungary|lithuania|latvia|estonia|slovenia|macedonia|bosnia|albania|ireland|united kingdom|england|germany|italy|france|netherlands|austria|greece|ukraine|belarus|barcelona|madrid|warsaw/;
-function usHours(list, r) {
-  const g = first(list, (s) => {
+// Only when they've brought it up: it doesn't matter for every job.
+function usHours(list) {
+  return first(list, (s) => {
     if (/\b(?:european|europe|cet)\b.{0,20}\b(?:working )?hours\b/i.test(s)) return "Wants European hours";
     if (/(?:rather than|instead of|not|no|avoid|n't)\b.{0,25}\b(?:us|american|est) (?:time|hours|working)/i.test(s)) return "Probably not";
     if (/\b(?:work|working|worked)\b.{0,30}\b(?:us|u\.s\.|american) (?:company|client|clients|team|teams|hours|time)/i.test(s)) return "Probably yes";
     if (/\b(?:us|american) (?:time ?zones?|hours|working hours)\b/i.test(s)) return "Seems open to it";
     return "";
   }, /europ|\bcet\b|\bus\b|u\.s\.|american|\best\b/i);
-  if (g) return g;
-  const l = flat(r.location);
-  if (NEAR.test(l)) return { value: "Probably yes", why: "They live close to US time. Not asked yet" };
-  if (EUROPE.test(l)) return { value: "Partly", why: "Europe is 5 to 7 hours ahead of New York. Not asked yet" };
-  return null;
 }
 
 // acts newest first. Only what's missing gets a guess.
@@ -86,7 +79,7 @@ function guesses(r, acts, known, today) {
   const list = sentences(acts), out = {}, day0 = today || new Date().toISOString().slice(0, 10);
   if (!known.has("Notice")) out.Notice = notice(list, r, day0);
   if (!known.has("English")) out.English = english(list);
-  if (!known.has("US hours")) out["US hours"] = usHours(list, r);
+  if (!known.has("US hours")) out["US hours"] = usHours(list);
   Object.keys(out).forEach((k) => { if (!out[k]) delete out[k]; });
   return out;
 }
