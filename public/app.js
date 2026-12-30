@@ -2038,7 +2038,6 @@
           '</div>' +
           '<div class="tal-flags">' +
             '<label class="tp-stage"><span>Status</span><select class="mini" data-action="talent-stage" data-tid="' + t.id + '"' + d + '>' + TALENT_STAGES.map(function (s) { return '<option' + (t.stage === s ? ' selected' : '') + '>' + s + '</option>'; }).join("") + '</select></label>' +
-            '<label class="tal-check' + (t.vetted ? ' on' : '') + '"><input type="checkbox" data-action="talent-bool" data-tid="' + t.id + '" data-key="vetted"' + (t.vetted ? ' checked' : '') + d + '> Vetted</label>' +
             '<label class="tal-check' + (t.okToShare ? ' on' : '') + '"><input type="checkbox" data-action="talent-bool" data-tid="' + t.id + '" data-key="okToShare"' + (t.okToShare ? ' checked' : '') + d + '> OK to share</label>' +
           '</div>' +
         '</div>' +
