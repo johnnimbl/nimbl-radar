@@ -58,7 +58,7 @@
         const inbound = m.direction === "Inbound", note = m.type === "Note" || m.type === "Client feedback";
         const who = note ? m.type : inbound ? them : m.author && ctx.me && m.author.toLowerCase() === String(ctx.me.email).toLowerCase() ? "You" : String(m.author).includes("@") ? nice(m.author) : "Nimbl";
         const long = m.text.length > 260 && !ctx.allMessages;
-        return '<li class="' + (note ? "m-note" : inbound ? "m-in" : "m-out") + '"><div class="m-meta"><strong>' + esc(who) + "</strong> " + esc(day(m.date)) + (m.type !== "LinkedIn message" && !note ? " · " + esc(m.type) : "") + '</div><div class="m-text">' + esc(long ? m.text.slice(0, 250).trim() + "…" : m.text) + "</div></li>";
+        return '<li class="' + (note ? "m-note" : inbound ? "m-in" : who === "You" || who === "Nimbl" ? "m-out" : "m-out m-team") + '"><div class="m-meta"><strong>' + esc(who) + "</strong> " + esc(day(m.date)) + (m.type !== "LinkedIn message" && !note ? " · " + esc(m.type) : "") + '</div><div class="m-text">' + esc(long ? m.text.slice(0, 250).trim() + "…" : m.text) + "</div></li>";
       }).join("") + "</ul>";
     } else if (!(ctx.unsaved && ctx.unsaved.length)) {
       h += '<p class="note">Nothing saved yet. ' + (ctx.onProfile ? "Click Message on their profile to open your chat" : "Open your chat with " + esc(them)) + ", then save it here in one click.</p>";

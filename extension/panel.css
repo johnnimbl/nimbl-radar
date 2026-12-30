@@ -109,6 +109,7 @@ details p { margin: 6px 0 0; }
 .msgs { gap: 10px; }
 .msgs li { max-width: 90%; background: var(--surface); border: 1px solid var(--hair); border-radius: 12px; padding: 8px 11px; }
 .msgs .m-out { align-self: flex-end; background: var(--surface-2); border-color: transparent; }
+.msgs .m-team { background: #dce9e4; }
 .msgs .m-in { align-self: flex-start; }
 .msgs .m-note { align-self: stretch; max-width: none; }
 .m-meta { font-size: 11.5px; color: var(--ink-soft); margin-bottom: 2px; }

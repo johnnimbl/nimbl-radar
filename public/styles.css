@@ -1387,3 +1387,7 @@ button.cal-ev:focus-visible,.cal-ev.sel{outline:2px solid var(--teal);z-index:2;
 .scr-del{font-size:.82rem;}
 .bub{max-width:90%;min-width:min(260px,100%);border:1px solid var(--hair);border-radius:12px;padding:10px 14px;background:var(--surface);overflow-wrap:anywhere;}
 .bub-in{align-self:flex-start;} .bub-out{align-self:flex-end;background:var(--surface-2);border-color:transparent;} .bub-note{align-self:stretch;max-width:none;}
+.bub-team{background:color-mix(in srgb,var(--teal) 15%,var(--surface));}
+.tp-tabs{display:flex;flex-wrap:wrap;gap:4px;margin-top:14px;} .subtab[aria-pressed="true"]{background:var(--yellow);color:var(--ink);} .tp-n{font-weight:500;opacity:.7;}
+.tp-tl-do{margin-left:auto;display:flex;align-items:center;gap:8px;} .tp-none{margin-top:12px;} .tp-more{margin-top:12px;}
+.tp-scroll{max-height:560px;overflow-y:auto;overscroll-behavior:contain;padding:12px;border:1px solid var(--hair);border-radius:12px;} .tp-scroll>*{flex-shrink:0;} .tp-scroll:focus-visible{outline:2px solid var(--teal);outline-offset:2px;}

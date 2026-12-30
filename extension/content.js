@@ -609,7 +609,7 @@
       ? '<div class="sec"><h3>' + (S.wide ? "Timeline with " + esc(c.name.split(" ")[0]) : "Recent") + '</h3><ul class="msgs">' + acts.slice(0, S.wide ? 25 : 3).map((a) => {
           const full = S.wide ? (a.summary || "") : (a.summary || "").slice(0, 160) + (a.summary && a.summary.length > 160 ? "…" : "");
           const note = a.type === "Note", inbound = a.direction === "Inbound";
-          return bubble(note ? "m-note" : inbound ? "m-in" : "m-out", inbound && !note ? c.name.split(" ")[0] : note || String(a.author).includes("@") ? whoWrote(a.author) : "Nimbl", a.date, a.type, full);
+          return bubble(note ? "m-note" : inbound ? "m-in" : String(a.author).includes("@") && whoWrote(a.author) !== "You" ? "m-out m-team" : "m-out", inbound && !note ? c.name.split(" ")[0] : note || String(a.author).includes("@") ? whoWrote(a.author) : "Nimbl", a.date, a.type, full);
         }).join("") + "</ul></div>"
       : "";
     if (!S.wide) {

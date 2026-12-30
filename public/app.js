@@ -733,12 +733,18 @@
     return '<span class="due-badge ' + dueClass(days) + '">' + dueLabel(days) + '</span>';
   }
 
-  // Timelines and notes are message bubbles: theirs on the left, ours on the right, notes full width.
-  function bub(type, direction) { return type === "Note" || type === "Client feedback" ? "bub bub-note" : direction === "Inbound" ? "bub bub-in" : "bub bub-out"; }
+  // Timelines and notes are message bubbles: theirs on the left, ours on the right (yours cream, a teammate's
+  // green), notes full width.
+  function isNote(type) { return type === "Note" || type === "Client feedback"; }
+  function bub(type, direction, author) {
+    return isNote(type) ? "bub bub-note" : direction === "Inbound" ? "bub bub-in" : "bub bub-out" + (sender(author) !== "You" && sender(author) !== "Nimbl" ? " bub-team" : "");
+  }
+  // Who on our side sent it. Claude and the daily scan log things for people, so theirs just says Nimbl.
+  function sender(author) { var n = String(author || "").indexOf("@") === -1 ? "" : whoName(author); return n === "you" ? "You" : n || "Nimbl"; }
   function renderActivity(l, c, a) {
     var inbound = a.direction === "Inbound";
     return '' +
-      '<div class="activity ' + bub(a.type, a.direction) + '">' +
+      '<div class="activity ' + bub(a.type, a.direction, a.author) + '">' +
         '<div class="act-top">' +
           '<span class="act-type">' + escapeHtml(a.type) + '</span>' +
           (a.type === "Note" ? "" : '<span class="act-dir ' + (inbound ? "act-in" : "act-out") + '">' + (inbound ? "↙ In" : "↗ Out") + '</span>') +
@@ -1591,20 +1597,40 @@
     '</div>';
   }
 
+  // Messages read like a chat, latest at the bottom. Calls and notes, and everything together, are newest first.
+  var TL_SHOW = 4, tlTab = {}, tlOpen = {}, keptScroll = {};
+  function isMessage(a) { return a.type === "LinkedIn message" || a.type === "Email" || a.type === "WhatsApp"; }
   function renderTalentTimeline(t) {
-    var acts = t.activities || [];
-    return '<section class="panel tp-panel"><h3>Timeline</h3>' + renderTalentLogForm(t) +
-      (acts.length ? '<div class="tp-tl">' + acts.map(function (a) {
-        var l = a.leadId ? findLead(a.leadId) : null;
-        return '<div class="tp-tl-item ' + bub(a.type, a.direction) + '">' +
-          '<div class="tp-tl-head"><strong>' + escapeHtml(a.type) + '</strong>' + (a.direction === "Inbound" ? ' <span class="tm-src">from ' + escapeHtml(talentFirst(t)) + '</span>' : '') +
-            (l ? ' <span class="tm-src">' + escapeHtml(l.company) + '</span>' : '') +
-            '<span class="th-sub">' + fmtDate(a.date) + (whoName(a.author) ? ' · ' + escapeHtml(whoName(a.author)) : '') + '</span>' +
-            (readOnly ? '' : '<button type="button" class="btn-link tl-pin" data-action="talent-act-pin" data-aid="' + escapeHtml(a.id) + '" data-on="' + (a.pinned ? '0' : '1') + '">' + (a.pinned ? 'Unpin' : 'Pin to top') + '</button>' +
-              '<button type="button" class="act-del" data-action="talent-act-del" data-aid="' + escapeHtml(a.id) + '" aria-label="Delete this entry">✕</button>') + '</div>' +
-          '<div class="tp-tl-body">' + escapeHtml(a.summary) + '</div></div>';
-      }).join("") + '</div>' : '<div class="act-empty">Nothing logged yet. Log your first call or message so Radar knows when to remind you.</div>') +
+    var acts = t.activities || [], msgs = acts.filter(isMessage), rest = acts.filter(function (a) { return !isMessage(a); });
+    var tab = tlTab[t.id] || (msgs.length || !rest.length ? "messages" : "notes");
+    var items = tab === "messages" ? msgs : tab === "notes" ? rest : acts, open = !!tlOpen[t.id] && items.length > TL_SHOW;
+    var shown = open ? items : items.slice(0, TL_SHOW), what = tab === "messages" ? "messages" : tab === "notes" ? "calls and notes" : "entries";
+    if (tab === "messages") shown = shown.slice().reverse();
+    var tabs = '<div class="tp-tabs" role="group" aria-label="What to show">' + [["messages", "Messages", msgs.length], ["notes", "Calls and notes", rest.length], ["all", "Everything", acts.length]].map(function (x) {
+      return '<button type="button" class="subtab" data-action="ttl-tab" data-tid="' + escapeHtml(t.id) + '" data-v="' + x[0] + '" aria-pressed="' + (tab === x[0]) + '">' + x[1] + ' <span class="tp-n">' + x[2] + '</span></button>';
+    }).join("") + '</div>';
+    var more = items.length > TL_SHOW ? '<button type="button" class="btn btn-sm tp-more" data-action="ttl-more" data-tid="' + escapeHtml(t.id) + '" aria-expanded="' + open + '">' + (open ? "Show only the latest" : "Show all " + items.length + " " + what) + '</button>' : "";
+    var list = shown.map(function (a) {
+      var l = a.leadId ? findLead(a.leadId) : null, inbound = a.direction === "Inbound" && !isNote(a.type);
+      var extra = [fmtDate(a.date), a.type === "LinkedIn message" && tab === "messages" ? "" : a.type, l ? l.company : ""].filter(Boolean).map(escapeHtml).join(" · ");
+      return '<div class="tp-tl-item ' + bub(a.type, a.direction, a.author) + '"><div class="tp-tl-head"><strong>' + escapeHtml(inbound ? talentFirst(t) : isNote(a.type) && whoName(a.author) === "Claude" ? "Claude" : sender(a.author)) + '</strong><span class="th-sub">' + extra + '</span>' +
+        (readOnly ? '' : '<span class="tp-tl-do"><button type="button" class="btn-link tl-pin" data-action="talent-act-pin" data-aid="' + escapeHtml(a.id) + '" data-on="' + (a.pinned ? '0' : '1') + '">' + (a.pinned ? 'Unpin' : 'Pin to top') + '</button>' +
+          '<button type="button" class="act-del" data-action="talent-act-del" data-aid="' + escapeHtml(a.id) + '" aria-label="Delete this entry">✕</button></span>') + '</div>' +
+        '<div class="tp-tl-body">' + escapeHtml(a.summary) + '</div></div>';
+    }).join("");
+    var key = t.id + "/" + tab;
+    return '<section class="panel tp-panel"><h3>Timeline</h3>' + renderTalentLogForm(t) + (acts.length ? tabs : "") +
+      (list ? '<div class="tp-tl' + (open ? ' tp-scroll" tabindex="0" role="region" aria-label="All ' + what + '" data-scroll="' + escapeHtml(key) + '" data-end="' + (tab === "messages" ? 1 : 0) : '') + '">' + list + '</div>' + more
+        : '<div class="act-empty tp-none">' + (!acts.length ? "Nothing logged yet. Log your first call or message so Radar knows when to remind you." : tab === "messages" ? "No messages saved yet." : "No calls or notes yet.") + '</div>') +
     '</section>';
+  }
+  // The page is redrawn often; a scrolled list stays where it was. A chat opens at its latest message.
+  document.addEventListener("scroll", function (e) { var k = e.target.getAttribute && e.target.getAttribute("data-scroll"); if (k) keptScroll[k] = e.target.scrollTop; }, true);
+  function keepScroll() {
+    [].forEach.call(document.querySelectorAll("[data-scroll]"), function (el) {
+      var k = el.getAttribute("data-scroll");
+      el.scrollTop = k in keptScroll ? keptScroll[k] : el.getAttribute("data-end") === "1" ? el.scrollHeight : 0;
+    });
   }
 
   function renderTalentMatches(t) {
@@ -3685,8 +3711,7 @@
     items.sort(function (a, b) { var dc = b.date.localeCompare(a.date); return dc !== 0 ? dc : b.i - a.i; });
     var shown = items.slice(0, tlLimit);
     var rows = shown.map(function (it) {
-      var dirHtml = it.type === "Note" ? "" : '<span class="act-dir ' + (it.dir === "Inbound" ? "act-in" : "act-out") + '">' + (it.dir === "Inbound" ? "↙ In" : "↗ Out") + '</span>';
-      return '<div class="tl-item ' + bub(it.type, it.dir) + '"><div class="tl-main"><div class="tl-head"><span class="tl-who' + (it.company ? " tl-co" : "") + '">' + (!it.company && it.type !== "Note" && it.dir !== "Inbound" ? "To " : "") + escapeHtml(it.who) + '</span><span class="tl-type">' + escapeHtml(it.type) + '</span>' + dirHtml + '<span class="tl-date">' + fmtDate(it.date) + '</span>' + byHtml(it.by) +
+      return '<div class="tl-item ' + bub(it.type, it.dir, it.by) + '"><div class="tl-main"><div class="tl-head"><span class="tl-who' + (it.company ? " tl-co" : "") + '">' + (!it.company && it.type !== "Note" && it.dir !== "Inbound" ? escapeHtml(sender(it.by)) + " to " : "") + escapeHtml(it.who) + '</span><span class="tl-type">' + escapeHtml(it.type) + '</span><span class="tl-date">' + fmtDate(it.date) + '</span>' + (it.type === "Note" ? byHtml(it.by) : "") +
         (readOnly || !it.company ? "" : '<button type="button" class="btn-link tl-pin" data-action="note-pin" data-id="' + l.id + '" data-i="' + it.i + '">' + (it.pinned ? 'Unpin' : 'Pin to top') + '</button>') +
         (readOnly || !it.aid ? "" : '<button type="button" class="act-del" data-action="remove-activity" data-id="' + l.id + '" data-cid="' + it.cid + '" data-aid="' + escapeHtml(it.aid) + '" aria-label="Delete activity">✕</button>') + '</div>' +
         (it.text ? '<div class="tl-text">' + escapeHtml(it.text) + '</div>' : '') + '</div></div>';
@@ -4818,6 +4843,7 @@
       (pitch ? renderPitchModal() : "") +
       (replyForm ? renderReplyModal() : "") + hiring.modal();
     document.getElementById("app").innerHTML = html;
+    keepScroll();
   }
 
   /* ---------------- persistence ---------------- */
@@ -5566,6 +5592,15 @@
       var tfn = t.closest(".file-item");
       if (!window.confirm("Delete " + (tfn ? tfn.querySelector(".file-name").textContent : "this file") + "? This can't be undone.")) return;
       talentApi("DELETE", "/api/talent-files/" + encodeURIComponent(t.getAttribute("data-fid")));
+      return;
+    }
+    if (action === "ttl-tab" || action === "ttl-more") {
+      var tlId = t.getAttribute("data-tid");
+      if (action === "ttl-tab") tlTab[tlId] = t.getAttribute("data-v"); else tlOpen[tlId] = !tlOpen[tlId];
+      Object.keys(keptScroll).forEach(function (k) { if (k.indexOf(tlId + "/") === 0) delete keptScroll[k]; });
+      render();
+      var again = [].filter.call(document.querySelectorAll('[data-action="' + action + '"]'), function (b) { return b.getAttribute("data-v") === t.getAttribute("data-v"); })[0];
+      if (again) again.focus({ preventScroll: true });
       return;
     }
     if (action === "talent-gone") { var gid = t.getAttribute("data-tid"); talentOpen[gid] = !talentOpen[gid]; render(); return; }
