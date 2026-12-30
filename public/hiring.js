@@ -67,14 +67,13 @@ window.RadarHiring = function (ctx) {
     }).join("");
     return '<div class="hi-log">' + (x.m.reasons ? '<p><b>Fits:</b> ' + esc(x.m.reasons) + '</p>' : "") + (x.m.gaps ? '<p><b>Check:</b> ' + esc(x.m.gaps) + '</p>' : "") +
       (log ? '<ul>' + log + '</ul>' : "") +
-      (ctx.readOnly() ? "" : '<div class="hi-note"><input type="text" id="hi-note-' + esc(x.m.id) + '" placeholder="Add a note about this job" aria-label="Note about this job"><button type="button" class="btn btn-sm" data-hi="note" data-id="' + esc(x.m.id) + '">Add</button></div>' +
-        '<button type="button" class="btn-link jd-del" data-hi="off" data-id="' + esc(x.m.id) + '">Take off this job</button>') + '</div>';
+      (ctx.readOnly() ? "" : '<div class="hi-note"><input type="text" id="hi-note-' + esc(x.m.id) + '" placeholder="Add a note about this job" aria-label="Note about this job"><button type="button" class="btn btn-sm" data-hi="note" data-id="' + esc(x.m.id) + '">Add</button></div>') + '</div>';
   }
   // side "person": on a company's job. side "job": on a profile.
   function row(x, side) {
     var open = !!openLog[x.m.id], n = x.m.log.filter(function (g) { return g.text; }).length;
     return '<div class="hi-row"><div class="hi-main"><div class="hi-top">' + (side === "person" ? who(x.t) : "<strong>" + esc(title(x.m.jobTitle)) + "</strong> <span>at</span> " + where(x.m)) + '</div>' + bar(x.m) +
-        '<div class="hi-sub">' + line(x) + clear(x) + '<button type="button" class="btn-link" data-hi="log" data-id="' + esc(x.m.id) + '" aria-expanded="' + open + '">' + (open ? "Hide" : "History and notes" + (n ? " (" + n + ")" : "")) + '</button></div></div>' +
+        '<div class="hi-sub">' + line(x) + clear(x) + '<button type="button" class="btn-link" data-hi="log" data-id="' + esc(x.m.id) + '" aria-expanded="' + open + '">' + (open ? "Hide" : "History and notes" + (n ? " (" + n + ")" : "")) + '</button>' + (ctx.readOnly() ? "" : '<button type="button" class="btn-link jd-del" data-hi="off" data-id="' + esc(x.m.id) + '">Take off this job</button>') + '</div></div>' +
       '<div class="hi-side">' + picker(x) + '</div>' + (open ? history(x) : "") + '</div>';
   }
   function byStage(a, b) { return (J.isOut(a.m.stage)) - (J.isOut(b.m.stage)) || J.idx(b.m.stage) - J.idx(a.m.stage) || days(b.m) - days(a.m); }
@@ -229,7 +228,7 @@ window.RadarHiring = function (ctx) {
       if (!text) { ctx.toast("Write the note first."); return; }
       ctx.talentApi("POST", "/api/jobs/" + encodeURIComponent(id) + "/notes", { text: text });
     }
-    else if (a === "off") { x = find(id); if (x && window.confirm("Take " + (x.t.name || "them") + " off this job? If it didn't work out, choose Screen Rejected or Not Placed instead, so you keep the reason.")) ctx.talentApi("DELETE", "/api/jobs/" + encodeURIComponent(id)); }
+    else if (a === "off") { x = find(id); if (x && window.confirm("Take " + (x.t.name || "them") + " off this job? If it didn't work out, choose Screen Rejected or Not Placed instead, so you keep the reason.")) ctx.talentApi("DELETE", "/api/jobs/" + encodeURIComponent(id)).then(function (t) { if (t) ctx.toast(first(t) + " is off the " + title(x.m.jobTitle) + " job."); }); }
     else if (a === "end") {
       var f = form; x = find(f.id);
       if (J.isOut(f.stage) && !f.reason) { ctx.toast("Choose a reason. It helps you see why people drop out."); return; }
