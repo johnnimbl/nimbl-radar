@@ -963,16 +963,23 @@ th.cl-col-last{white-space:nowrap;}
 .won-badge{font-weight:700;border:1px solid var(--good);background:var(--good-bg);color:var(--good);border-radius:999px;padding:2px 10px;}
 .won-when{color:var(--ink-soft);}
 
-/* ---- Pinned notes (company card and Talent profile) ---- */
+/* ---- Urgent notes (company card and Talent profile) ---- */
 .cc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;}
-.pins{display:flex;flex-wrap:wrap;gap:16px;padding:10px 4px 6px;}
-.pin-note{position:relative;flex:1 1 260px;max-width:560px;min-width:0;background:var(--yellow);border:1px solid var(--edge);border-radius:3px 3px 22px 3px;padding:20px 20px 12px;box-shadow:0 8px 16px rgba(13,1,41,.2);transform:rotate(-.6deg);display:flex;flex-direction:column;gap:10px;}
-.pin-note:nth-child(even){transform:rotate(.6deg);} .pin-note.pin-new{transform:none;}
-.pin-note::before{content:"";position:absolute;top:-8px;left:50%;width:17px;height:17px;margin-left:-9px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#e88b8b 0 18%,var(--critical) 55%);border:1px solid var(--edge);box-shadow:0 3px 4px rgba(13,1,41,.3);}
-.pin-text{font-size:1.08rem;font-weight:700;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;}
-.pin-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.76rem;color:var(--ink);margin-top:auto;}
-.pin-meta .btn-link{margin-left:auto;color:var(--ink);padding-right:8px;}
-.pin-new textarea{width:100%;border:1px solid var(--edge);border-radius:8px;padding:7px 9px;font:inherit;font-size:.84rem;resize:vertical;background:var(--surface);color:var(--ink);}
+.ug-back{position:fixed;inset:0;z-index:60;background:rgba(13,1,41,.62);display:flex;align-items:center;justify-content:center;padding:20px;}
+.ug-note{box-sizing:border-box;width:min(380px,100%);aspect-ratio:1;max-height:calc(100vh - 40px);background:#fbe49a;color:#0d0129;border-radius:2px;padding:26px 26px 22px;box-shadow:0 24px 48px rgba(0,0,0,.38);display:flex;flex-direction:column;gap:14px;}
+.ug-h{margin:0;font-size:.95rem;font-weight:800;color:#8c1d1d;}
+.ug-text{flex:1;min-height:0;overflow-y:auto;font-size:1.45rem;font-weight:700;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere;outline-offset:4px;}
+.ug-text.ug-long{font-size:1.08rem;line-height:1.45;}
+.ug-input{flex:1;min-height:0;resize:none;border:1px solid #0d0129;border-radius:6px;background:#fffdf5;color:#0d0129;padding:10px 12px;font:inherit;font-size:1.05rem;line-height:1.4;}
+.ug-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.ug-foot .btn-link{color:#0d0129;}
+.ug-meta{font-size:.78rem;line-height:1.4;}
+.btn.ug-ok{background:#0d0129;color:#fff;border-color:#0d0129;min-width:104px;min-height:44px;justify-content:center;font-size:.95rem;}
+.ug-lines{display:flex;flex-direction:column;gap:6px;margin:4px 0 12px;}
+.ug-line{display:flex;align-items:baseline;gap:10px;background:#fbe49a;color:#0d0129;border-radius:6px;padding:8px 12px;font-size:.86rem;}
+.ug-line .btn-link{color:#0d0129;margin-left:auto;flex-shrink:0;}
+.ug-tag{color:#8c1d1d;flex-shrink:0;}
+.ug-line-t{min-width:0;overflow-wrap:anywhere;font-weight:600;}
 .pin-add-btn{flex-shrink:0;}
 .tl-pin{font-size:.7rem;}
 

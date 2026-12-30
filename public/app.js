@@ -1615,7 +1615,7 @@
       var l = a.leadId ? findLead(a.leadId) : null, inbound = a.direction === "Inbound" && !isNote(a.type);
       var extra = [fmtDate(a.date), a.type === "LinkedIn message" && tab === "messages" ? "" : a.type, l ? l.company : ""].filter(Boolean).map(escapeHtml).join(" · ");
       return '<div class="tp-tl-item ' + bub(a.type, a.direction, a.author) + '"><div class="tp-tl-head"><strong>' + escapeHtml(inbound ? talentFirst(t) : isNote(a.type) && whoName(a.author) === "Claude" ? "Claude" : sender(a.author)) + '</strong><span class="th-sub">' + extra + '</span>' +
-        (readOnly ? '' : '<span class="tp-tl-do"><button type="button" class="btn-link tl-pin" data-action="talent-act-pin" data-aid="' + escapeHtml(a.id) + '" data-on="' + (a.pinned ? '0' : '1') + '">' + (a.pinned ? 'Unpin' : 'Pin to top') + '</button>' +
+        (readOnly ? '' : '<span class="tp-tl-do"><button type="button" class="btn-link tl-pin" data-action="talent-act-pin" data-aid="' + escapeHtml(a.id) + '" data-on="' + (a.pinned ? '0' : '1') + '">' + (a.pinned ? 'Not urgent' : 'Make urgent') + '</button>' +
           '<button type="button" class="act-del" data-action="talent-act-del" data-aid="' + escapeHtml(a.id) + '" aria-label="Delete this entry">✕</button></span>') + '</div>' +
         '<div class="tp-tl-body">' + escapeHtml(a.summary) + '</div></div>';
     }).join("");
@@ -1941,19 +1941,46 @@
       '<label class="btn btn-sm btn-primary file-btn' + (busy ? ' is-busy' : '') + '">' + (busy ? 'Uploading…' : 'Choose a file') + '<input type="file" class="file-input" accept=".pdf,.docx" data-action="talent-file" data-kind="auto" data-tid="' + escapeHtml(t.id) + '"' + (busy ? ' disabled' : '') + '></label></div>';
   }
 
+  // ---- Urgent notes: a square note over the page that has to be OK'd before anything else can be used.
+  // It shows each time the page is opened. After OK, a thin line at the top keeps it to hand.
+  var urgentPage = null;              // the page being drawn: { key, notes: [{ text, meta, attrs }] }
+  var urgentLast = "", urgentOk = {}; // which page was open last, and the notes already OK'd on this visit
+  function urgentKey(key, text) { return key + "\n" + text; }
+  function renderUrgentLines(key, notes) {
+    urgentPage = { key: key, notes: notes };
+    if (!notes.length) return '';
+    return '<section class="ug-lines" aria-label="Urgent notes">' + notes.map(function (n) {
+      return '<div class="ug-line"><strong class="ug-tag">Urgent</strong><span class="ug-line-t">' + escapeHtml(n.text) + '</span>' +
+        (readOnly ? '' : '<button type="button" class="btn-link" ' + n.attrs + '>Remove</button>') + '</div>';
+    }).join("") + '</section>';
+  }
+  function renderUrgentModal() {
+    var pg = urgentPage;
+    if (!pg) { urgentLast = ""; urgentOk = {}; return ''; }
+    if (pg.key !== urgentLast) { urgentLast = pg.key; urgentOk = {}; }
+    if (pinOpen === pg.key) {
+      return '<div class="ug-back"><div class="ug-note" role="dialog" aria-modal="true" aria-labelledby="ug-h"><h2 class="ug-h" id="ug-h">Urgent note</h2>' +
+        '<textarea id="ug-input" class="ug-input" maxlength="240" aria-label="Urgent note" placeholder="What must people know before they do anything here?"></textarea>' +
+        '<div class="ug-foot"><button type="button" class="btn-link" data-action="pin-cancel">Cancel</button><button type="button" class="btn ug-ok" data-action="urgent-save">Save</button></div></div></div>';
+    }
+    var left = pg.notes.filter(function (n) { return !urgentOk[urgentKey(pg.key, n.text)]; });
+    if (!left.length) return '';
+    return '<div class="ug-back"><div class="ug-note" role="alertdialog" aria-modal="true" aria-labelledby="ug-h" aria-describedby="ug-t"><h2 class="ug-h" id="ug-h">Read this first</h2>' +
+      '<div class="ug-text' + (left[0].text.length > 110 ? ' ug-long' : '') + '" id="ug-t" tabindex="0">' + escapeHtml(left[0].text) + '</div>' +
+      '<div class="ug-foot"><span class="ug-meta">' + escapeHtml(left[0].meta) + (left.length > 1 ? '<br>' + (left.length - 1) + ' more after this' : '') + '</span>' +
+      '<button type="button" class="btn ug-ok" data-action="urgent-ok">OK</button></div></div></div>';
+  }
+  // While the note is up, the rest of the page can't be clicked or tabbed into.
+  function holdPage() {
+    var app = document.getElementById("app"), up = app.querySelector(".ug-back");
+    Array.prototype.forEach.call(app.children, function (el) { if (up && el !== up) el.setAttribute("inert", ""); else el.removeAttribute("inert"); });
+    if (up && !up.contains(document.activeElement)) { var f = up.querySelector("#ug-input") || up.querySelector(".ug-ok"); if (f) f.focus({ preventScroll: true }); }
+  }
+  function noteMeta(date, author) { return [whoName(author), fmtDate(date)].filter(Boolean).join(" · "); }
   function renderTalentPins(t) {
-    var pinned = (t.activities || []).filter(function (a) { return a.pinned; });
-    var adding = pinOpen === "talent:" + t.id;
-    if (!pinned.length && !adding) return '';
-    return '<section class="pins" aria-label="Pinned notes">' +
-      pinned.map(function (a) {
-        return '<div class="pin-note"><div class="pin-text">' + escapeHtml(a.summary) + '</div>' +
-          '<div class="pin-meta">' + escapeHtml(a.type) + ' · ' + fmtDate(a.date) + (whoName(a.author) ? ' · ' + escapeHtml(whoName(a.author)) : '') +
-          (readOnly ? '' : '<button type="button" class="btn-link" data-action="talent-act-pin" data-aid="' + escapeHtml(a.id) + '" data-on="0">Unpin</button>') + '</div></div>';
-      }).join("") +
-      (adding ? '<div class="pin-note pin-new"><textarea id="tpin-input" rows="3" placeholder="A note to keep at the top of ' + escapeHtml(talentFirst(t)) + '\'s profile"></textarea>' +
-        '<div class="pin-meta"><button type="button" class="btn btn-sm btn-primary" data-action="talent-pin-save" data-tid="' + escapeHtml(t.id) + '">Pin</button><button type="button" class="btn-link" data-action="pin-cancel">Cancel</button></div></div>' : '') +
-    '</section>';
+    return renderUrgentLines("talent:" + t.id, (t.activities || []).filter(function (a) { return a.pinned; }).map(function (a) {
+      return { text: a.summary, meta: noteMeta(a.date, a.author), attrs: 'data-action="talent-act-pin" data-aid="' + escapeHtml(a.id) + '" data-on="0"' };
+    }));
   }
 
   // ---- Add a candidate by hand: drop a CV or LinkedIn PDF to fill the form, or type it ----
@@ -2035,7 +2062,7 @@
     var c = talentCheckIn(t);
     return '<div class="tp">' +
       '<div class="tp-topbar"><button type="button" class="btn-link tp-back" data-action="talent-page" data-page="' + talentPage + '">← ' + (talentPage === "board" ? "Board" : "Talent home") + '</button>' +
-        '<div class="tp-do">' + (readOnly ? '' : '<button type="button" class="btn btn-sm" data-action="talent-pin-open" data-tid="' + escapeHtml(t.id) + '">+ Pin a note</button>') + renderNimblPdf(t) + '</div></div>' + renderTalentPins(t) +
+        '<div class="tp-do">' + (readOnly ? '' : '<button type="button" class="btn btn-sm" data-action="talent-pin-open" data-tid="' + escapeHtml(t.id) + '">+ Urgent note</button>') + renderNimblPdf(t) + '</div></div>' + renderTalentPins(t) +
       '<section class="panel tp-head">' +
         '<div class="tp-top">' +
           '<div class="tp-id"><h2>' + escapeHtml(t.name || "(no name)") + '</h2>' +
@@ -3719,7 +3746,7 @@
     var shown = items.slice(0, tlLimit);
     var rows = shown.map(function (it) {
       return '<div class="tl-item ' + bub(it.type, it.dir, it.by) + '"><div class="tl-main"><div class="tl-head"><span class="tl-who' + (it.company ? " tl-co" : "") + '">' + (!it.company && it.type !== "Note" && it.dir !== "Inbound" ? escapeHtml(sender(it.by)) + " to " : "") + escapeHtml(it.who) + '</span><span class="tl-type">' + escapeHtml(it.type) + '</span><span class="tl-date">' + fmtDate(it.date) + '</span>' + (it.type === "Note" ? byHtml(it.by) : "") +
-        (readOnly || !it.company ? "" : '<button type="button" class="btn-link tl-pin" data-action="note-pin" data-id="' + l.id + '" data-i="' + it.i + '">' + (it.pinned ? 'Unpin' : 'Pin to top') + '</button>') +
+        (readOnly || !it.company ? "" : '<button type="button" class="btn-link tl-pin" data-action="note-pin" data-id="' + l.id + '" data-i="' + it.i + '">' + (it.pinned ? 'Not urgent' : 'Make urgent') + '</button>') +
         (readOnly || !it.aid ? "" : '<button type="button" class="act-del" data-action="remove-activity" data-id="' + l.id + '" data-cid="' + it.cid + '" data-aid="' + escapeHtml(it.aid) + '" aria-label="Delete activity">✕</button>') + '</div>' +
         (it.text ? '<div class="tl-text">' + escapeHtml(it.text) + '</div>' : '') + '</div></div>';
     }).join("");
@@ -4078,7 +4105,7 @@
         '<header class="cc-head">' +
           '<div><h2>' + escapeHtml(l.company) + '</h2><div class="cc-sub">Saved ' + fmtDate(l.crmSavedAt) + (l.estSize ? ' · ' + escapeHtml(shortText(l.estSize, 40)) : '') + (companyLinkedin(l) ? ' · ' + linkedinLink(l) : '') + (isWon ? '' : ' ' + painChip(l)) + '</div>' +
             (l.status === "Won" ? renderWonBy(l) : '') + '</div>' +
-          (readOnly ? '' : '<button type="button" class="btn btn-sm pin-add-btn" data-action="pin-open" data-id="' + l.id + '">+ Pin a note</button>') +
+          (readOnly ? '' : '<button type="button" class="btn btn-sm pin-add-btn" data-action="pin-open" data-id="' + l.id + '">+ Urgent note</button>') +
         '</header>';
     // A client: their jobs and people first. How they were won folds away at the bottom.
     if (isWon) {
@@ -4133,18 +4160,9 @@
       (readOnly ? '' : '<button type="button" class="btn-link" data-action="won-edit" data-id="' + l.id + '">' + (who ? 'Change' : 'Add who won it') + '</button>') + '</div>';
   }
   function renderPinnedNotes(l) {
-    var pinned = (l.notes || []).map(function (n, i) { return { n: n, i: i }; }).filter(function (x) { return x.n.pinned; });
-    var adding = pinOpen === "lead:" + l.id;
-    if (!pinned.length && !adding) return '';
-    return '<section class="pins" aria-label="Pinned notes">' +
-      pinned.map(function (x) {
-        return '<div class="pin-note"><div class="pin-text">' + escapeHtml(x.n.text) + '</div>' +
-          '<div class="pin-meta">' + fmtDate(x.n.date) + (whoName(x.n.author) ? ' · ' + escapeHtml(whoName(x.n.author)) : '') +
-          (readOnly ? '' : '<button type="button" class="btn-link" data-action="note-pin" data-id="' + l.id + '" data-i="' + x.i + '">Unpin</button>') + '</div></div>';
-      }).join("") +
-      (adding ? '<div class="pin-note pin-new"><textarea id="pin-input-' + escapeHtml(l.id) + '" rows="3" placeholder="A note to keep at the top of this card"></textarea>' +
-        '<div class="pin-meta"><button type="button" class="btn btn-sm btn-primary" data-action="pin-save" data-id="' + l.id + '">Pin</button><button type="button" class="btn-link" data-action="pin-cancel">Cancel</button></div></div>' : '') +
-    '</section>';
+    return renderUrgentLines("lead:" + l.id, (l.notes || []).map(function (n, i) { return { n: n, i: i }; }).filter(function (x) { return x.n.pinned; }).map(function (x) {
+      return { text: x.n.text, meta: noteMeta(x.n.date, x.n.author), attrs: 'data-action="note-pin" data-id="' + escapeHtml(l.id) + '" data-i="' + x.i + '"' };
+    }));
   }
 
   function renderCrmModal() {
@@ -4830,6 +4848,7 @@
   }
 
   function render() {
+    urgentPage = null;
     var html = '' +
       home.header() +
       (readOnly ? '<div class="readonly-note">This view is read-only — open the artifact in claude.ai as its owner to edit statuses, notes, and contacts.</div>' : '') +
@@ -4849,7 +4868,9 @@
       ((view === "pipeline" || view === "crm" || (activityForm && !(view === "leads" && expandedId === activityForm.leadId))) ? renderCrmModal() : "") +
       (pitch ? renderPitchModal() : "") +
       (replyForm ? renderReplyModal() : "") + hiring.modal();
+    html += renderUrgentModal();
     document.getElementById("app").innerHTML = html;
+    holdPage();
     keepScroll();
   }
 
@@ -5466,15 +5487,24 @@
     if (action === "card-status") { setStatus(id, t.getAttribute("data-value")); return; }
     if (action === "won-edit") { wonEdit = id; render(); var wi = document.querySelector('input[data-action="won-by"]'); if (wi) { wi.focus(); wi.select(); } return; }
     if (action === "won-cancel") { wonEdit = null; render(); return; }
-    if (action === "pin-open") { var pl = findLead(id); pinOpen = "lead:" + id; render(); var pi = document.getElementById("pin-input-" + id); if (pi) pi.focus(); else if (pl) window.scrollTo(0, 0); return; }
+    if (action === "pin-open") { pinOpen = "lead:" + id; render(); return; }
+    if (action === "talent-pin-open") { pinOpen = "talent:" + t.getAttribute("data-tid"); render(); return; }
     if (action === "pin-cancel") { pinOpen = null; render(); return; }
-    if (action === "pin-save") {
-      var pinL = findLead(id), pinEl = document.getElementById("pin-input-" + id);
-      var pinText = pinEl ? pinEl.value.trim() : "";
-      if (!pinL || !pinText) { toast("Write the note first."); return; }
+    if (action === "urgent-ok") {
+      var ugN = urgentPage && urgentPage.notes.filter(function (n) { return !urgentOk[urgentKey(urgentPage.key, n.text)]; })[0];
+      if (ugN) urgentOk[urgentKey(urgentPage.key, ugN.text)] = true;
+      render();
+      return;
+    }
+    if (action === "urgent-save") {
+      var ugEl = document.getElementById("ug-input"), ugText = ugEl ? ugEl.value.trim() : "", ugKey = pinOpen || "";
+      if (!ugText) { toast("Write the note first."); return; }
+      var ugId = ugKey.slice(ugKey.indexOf(":") + 1), ugLead = ugKey.indexOf("lead:") === 0 ? findLead(ugId) : null;
       pinOpen = null;
-      pinL.notes.push({ date: todayStr(), text: pinText, author: myEmail(), pinned: true });
-      persist();
+      urgentOk[urgentKey(ugKey, ugText)] = true;   // whoever wrote it has read it
+      if (ugLead) { ugLead.notes.push({ date: todayStr(), text: ugText, author: myEmail(), pinned: true }); persist(); }
+      else if (ugKey.indexOf("talent:") === 0) talentApi("POST", "/api/talent/" + encodeURIComponent(ugId) + "/activities", { type: "Note", summary: ugText, pinned: true });
+      toast("Saved. It will show first whenever this page is opened.");
       return;
     }
     if (action === "note-pin") {
@@ -5482,7 +5512,7 @@
       if (!npN) return;
       npN.pinned = !npN.pinned;
       persist();
-      toast(npN.pinned ? "Pinned to the top of the card." : "Unpinned.");
+      toast(npN.pinned ? "Marked as urgent." : "No longer urgent. It's still in the timeline.");
       return;
     }
     if (action === "sticky-edit") { stickyEdit[cid] = true; render(); var se = document.getElementById("sticky-" + cid); if (se) se.focus(); return; }
@@ -5536,14 +5566,6 @@
     if (action === "tadd-cancel") { talentAdd = null; render(); return; }
     if (action === "tadd-backdrop") { if (e.target === t) { talentAdd = null; render(); } return; }
     if (action === "tadd-save") { saveTalentAdd(); return; }
-    if (action === "talent-pin-open") { pinOpen = "talent:" + t.getAttribute("data-tid"); render(); var tp = document.getElementById("tpin-input"); if (tp) tp.focus(); return; }
-    if (action === "talent-pin-save") {
-      var tpEl = document.getElementById("tpin-input"), tpText = tpEl ? tpEl.value.trim() : "";
-      if (!tpText) { toast("Write the note first."); return; }
-      pinOpen = null;
-      talentApi("POST", "/api/talent/" + encodeURIComponent(t.getAttribute("data-tid")) + "/activities", { type: "Note", summary: tpText, pinned: true });
-      return;
-    }
     if (action === "talent-act-pin") { talentApi("PUT", "/api/talent-activities/" + encodeURIComponent(t.getAttribute("data-aid")), { pinned: t.getAttribute("data-on") === "1" }); return; }
     if (action === "theme-toggle") { window.RadarTheme.toggle(); return; }
     if (action === "talent-page") { talentNav(t.getAttribute("data-page")); return; }
