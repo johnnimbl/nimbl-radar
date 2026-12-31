@@ -83,6 +83,11 @@ async function deleteFile(pool, id, fileId) {
   await T.deleteTalentFile(pool, fileId);
   return journey(pool, id);
 }
+async function deleteNote(pool, id, noteId) {
+  if (!(await pool.query("select 1 from talent_activities where id::text = $1 and talent_id = $2 and type in " + NOTES, [String(noteId), String(id)])).rowCount) throw fail(404, "That note isn't in Radar any more. Press refresh.");
+  await T.deleteActivity(pool, noteId);
+  return journey(pool, id);
+}
 // Works out what a document is, so nobody has to choose. "auto": it was given as a CV or LinkedIn PDF,
 // so it's one of the two. "detect": it could be anything.
 const CV_HEADS = [/^\W*(work |professional |career |employment )?(experience|history)\W*$|^\W*experiencia( laboral| profesional)?\W*$|^\W*do[sś]wiadczenie/im, /^\W*(education|academic background|educaci[oó]n|formaci[oó]n( acad[eé]mica)?|wykszta[lł]cenie)\W*$/im,
@@ -419,4 +424,4 @@ async function search(pool, text) {
   return { items: hits.slice(0, 20).map((h) => ({ kind: h.kind, id: h.id || "", leadId: h.leadId || "", name: h.name, sub: h.sub || "", linkedin: h.linkedin || "" })) };
 }
 
-module.exports = { setFileKind, fileKind, useWords, journey, addNote, setAbout, addFile, deleteFile, findByName, saveMessages, suggestRoles, suggestPeople, markRole, home, search, readPerson, scoreRole, rank };
+module.exports = { setFileKind, fileKind, useWords, journey, addNote, setAbout, addFile, deleteFile, deleteNote, findByName, saveMessages, suggestRoles, suggestPeople, markRole, home, search, readPerson, scoreRole, rank };

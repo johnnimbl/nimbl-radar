@@ -579,7 +579,7 @@
     const T = window.RadarTalent, t = S.talent, p = S.person, onProfile = S.page.type === "profile";
     const ctx = { radarUrl: S.radarUrl, me: S.me, busy: S.busy, onProfile, unsaved: unsaved(), sumAll: S.sumAll || S.wide, allMessages: S.allMessages || S.wide, allRoles: S.allRoles || S.wide, roles: S.roles, canMark: !!t,
       name: (t && t.name) || p.name, logOpen: S.logOpen, logDir: S.logDir, logText: S.logText,
-      noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, uploading: S.uploading, fileAsk: S.fileAsk, pdfOpen: S.pdfOpen, pdfBusy: S.pdfBusy, pdfNote: S.pdfNote, pdfMenu: S.pdfMenu, askHidden: !!(t && S.askHidden[t.id]) };
+      noteOpen: S.noteOpen, noteText: S.noteText, aboutOpen: S.aboutOpen, aboutText: S.aboutText, allNotes: S.allNotes || S.wide, uploading: S.uploading, fileAsk: S.fileAsk, noteAsk: S.noteAsk, pdfOpen: S.pdfOpen, pdfBusy: S.pdfBusy, pdfNote: S.pdfNote, pdfMenu: S.pdfMenu, askHidden: !!(t && S.askHidden[t.id]) };
     const who = '<div class="who-h"><div class="row"><span class="name">' + esc(ctx.name || "This person") + '</span><span class="chip ' + (t ? "teal" : "warn") + '">' + (t ? esc(t.stage) : "Not in Talent") + "</span>" + (t ? openIn(S.radarUrl + "/#talent/" + encodeURIComponent(t.id)) : "") + "</div>" +
       ((t ? t.headline : "") || p.title ? '<div class="sub">' + esc((t && t.headline) || p.title) + "</div>" : "") + (t ? T.pdfButtons(t, ctx) : "") + "</div>" + (t ? T.pdfBox(t, ctx) : "");
     if (!t) {
@@ -802,6 +802,16 @@
       const r = await api("DELETE", "/talent/" + encodeURIComponent(S.talent.id) + "/files/" + encodeURIComponent(fid));
       S.busy = false; if (seq !== loadSeq) { render(); return; }
       if (r && r.ok) { S.talent = r.data; flash("Deleted.", true); } else flash((r && r.error) || "Couldn't delete it. Try again.", false);
+      return;
+    }
+    if (act === "note-ask") { S.noteAsk = b.getAttribute("data-nid"); render(); const y = root.getElementById("rp-note-yes"); if (y) y.focus(); return; }
+    if (act === "note-keep") { S.noteAsk = ""; render(); return; }
+    if (act === "note-del") {
+      const nid = b.getAttribute("data-nid"), seq = loadSeq; if (!S.talent || S.busy) return;
+      S.busy = true; S.noteAsk = ""; render();
+      const r = await api("DELETE", "/talent/" + encodeURIComponent(S.talent.id) + "/notes/" + encodeURIComponent(nid));
+      S.busy = false; if (seq !== loadSeq) { render(); return; }
+      if (r && r.ok) { S.talent = r.data; flash("Note deleted.", true); } else flash((r && r.error) || "Couldn't delete it. Try again.", false);
       return;
     }
     if (act === "file-pick") { pick("", ".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.rtf"); return; }

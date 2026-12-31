@@ -188,3 +188,4 @@ select:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .doc-x { flex: none; border: 0; background: none; color: var(--ink-soft); cursor: pointer; font-size: 13px; width: 32px; height: 32px; border-radius: 8px; }
 .doc-x:hover { background: var(--surface-2); color: var(--critical); } .doc-x:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
 .doc-n .doc-ask { margin-top: 4px; color: var(--ink); font-weight: 600; } .doc-ask .link { margin-left: 8px; } .doc-ask .doc-yes { color: var(--critical); }
+.note-ask { margin-top: 6px; font-size: 13px; font-weight: 600; } .note-ask .link { margin-left: 8px; } .note-ask .doc-yes { color: var(--critical); }

@@ -205,6 +205,7 @@ extApi.get("/talent/:id/nimbl.pdf", async (req, res) => {
 extApi.post("/talent/:id/jobs", wrap(async (req) => { const b = req.body || {}; await hiring.assign(as(req), req.params.id, b.matchId ? { matchId: b.matchId } : { leadId: b.leadId, url: b.url, jobTitle: b.jobTitle, score: b.score, reasons: b.reasons, gaps: b.gaps }); return extCandidate.journey(pool, req.params.id); }));
 extApi.put("/jobs/:id", wrap(async (req) => extCandidate.journey(pool, (await hiring.change(as(req), req.params.id, { stage: (req.body || {}).stage })).id)));
 extApi.post("/talent/:id/roles", wrap((req) => extCandidate.markRole(as(req), req.params.id, req.body)));
+extApi.delete("/talent/:id/notes/:noteId", wrap((req) => extCandidate.deleteNote(as(req), req.params.id, req.params.noteId)));
 extApi.delete("/talent/:id/files/:fileId", wrap((req) => extCandidate.deleteFile(as(req), req.params.id, req.params.fileId)));
 extApi.post("/role-suggestions", wrap((req) => extCandidate.suggestRoles(pool, req.body)));
 extApi.get("/me", wrap((req) => ext.me(pool, req.extUser, req.extKeyId, isOwner(req))));
