@@ -1479,3 +1479,10 @@ button.sum-fact{background:none;color:var(--ink);font:inherit;text-align:left;cu
 /* People who could suit a job */
 .hi-could{margin:6px 0 10px;} .hi-could .hi-ideas li{flex-direction:row;align-items:center;gap:4px 12px;padding:7px 0;flex-wrap:wrap;} .hi-could .hi-ideas li:first-child{padding-top:6px;}
 .hi-cand{flex:1;min-width:200px;} .hi-cand p{margin-top:1px;} .hi-could .hi-do{margin:0;}
+
+/* A private link to one call sheet, and the page behind it */
+.ck-share{margin-top:14px;} .ck-link{display:flex;gap:8px;margin-bottom:10px;} .ck-link input{flex:1;min-width:0;font:inherit;font-size:.9rem;color:var(--ink);background:var(--paper);border:1px solid var(--edge);border-radius:10px;padding:8px 12px;} .ck-share .btn-link{margin-right:14px;}
+.gc{max-width:760px;margin:0 auto;padding:20px 16px 60px;} .gc-logo{height:26px;width:auto;display:block;}
+.gc-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;} .gc-bar [role=status]{font-size:.9rem;color:var(--ink-soft);} .gc-bar .bad{color:var(--critical);font-weight:700;}
+.gc-end{text-align:center;padding:60px 10px;} .gc-end h2{font-size:1.5rem;}
+@media (max-width:560px){.ck-link{flex-direction:column;} .gc .ck-head{flex-direction:column;} .gc .ck-btns{justify-content:flex-start;}}

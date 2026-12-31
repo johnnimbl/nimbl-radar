@@ -197,6 +197,20 @@ window.RadarScreening = function (ctx) {
     return out;
   }
 
+  // A private link to this sheet alone, for someone who shouldn't see the rest of Radar (server/calllink.js).
+  var sharing = {}, links = {};
+  function renderShare(s) {
+    if (!sharing[s.id]) return "";
+    var l = links[s.id], to = esc((s.interviewer || "").split(" ")[0]);
+    return '<div class="ck-card ck-share"><div class="ck-h"><h3>' + (to ? "Send this sheet to " + to : "Send this sheet to someone") + '</h3><button type="button" class="btn-link" data-sc="share">Close</button></div>' +
+      (!l ? '<p class="ck-sub">Loading…</p>' : !l.hash ? '<p>They can read the preparation, fill in the answers and finish the notes, without signing in. They can\'t see anything else in Radar, and the client\'s name isn\'t shown.</p><button type="button" class="btn btn-primary" data-sc="link-new">Make a private link</button>'
+        : '<div class="ck-link"><input type="text" readonly id="ck-link" aria-label="Private link" value="' + esc(window.location.origin + "/call#" + l.hash) + '"><button type="button" class="btn btn-primary" data-sc="link-copy">Copy link</button></div>' +
+          '<p class="ck-sub">Works until ' + ctx.fmtDate(l.until) + ', or until you save the call to their profile. ' + (l.finishedAt ? "<strong>They\'ve finished the notes.</strong>" : l.openedAt ? "It\'s been opened." : "Not opened yet.") + ' Anyone with the link can open it, so send it only to the person making the call.</p>' +
+          '<button type="button" class="btn-link" data-sc="link-new">Make a new link</button> <button type="button" class="btn-link jd-del" data-sc="link-off">Turn it off</button>') + '</div>';
+  }
+  function setLink(s, method) {
+    return api(method, "/api/screenings/" + s.id + "/link").then(function (l) { links[s.id] = l; ctx.render(); return l; }).catch(say);
+  }
   function renderPrep(s) {
     var soon = s.status === "prep" || s.status === "booked", b = s.brief, n = notesFor(s), a = s.about || {}, name = esc(first(s));
     var role = editing[s.id + "role"], who = editing[s.id + "who"], qs = editing[s.id + "qs"];
@@ -284,7 +298,8 @@ window.RadarScreening = function (ctx) {
     return '<div class="ck"><div class="ck-top"><button type="button" class="btn-link" data-sc="list">← All call sheets</button><span class="ck-sub" data-sc-saved role="status">' + (unsaved ? "Saving…" : "") + '</span></div>' +
       '<header class="ck-head"><div><h2>' + esc(s.talentName) + '</h2><p>' + esc(s.roleTitle) + (s.company && t === "prep" ? " · " + esc(s.company) : "") + '<br>' + when(s) + (s.interviewer ? " · " + esc(s.interviewer) + " is calling" : "") + ' ' + edit(s, "det", "Change") + '</p></div>' +
         '<div class="ck-btns">' + (/^https:\/\/meet\.google\.com\//.test(s.meetLink || "") ? '<a class="btn btn-primary" href="' + esc(s.meetLink) + '" target="_blank" rel="noopener">Join the call</a>' : "") +
-          (s.jdId ? '<a class="btn" href="/api/job-descriptions/' + encodeURIComponent(s.jdId) + '/pdf" target="_blank" rel="noopener">Job description</a>' : "") + '<button type="button" class="btn" data-sc="candidate" data-id="' + esc(s.talentId) + '">Their profile</button></div></header>' +
+          (s.jdId ? '<a class="btn" href="/api/job-descriptions/' + encodeURIComponent(s.jdId) + '/pdf" target="_blank" rel="noopener">Job description</a>' : "") + '<button type="button" class="btn" data-sc="candidate" data-id="' + esc(s.talentId) + '">Their profile</button>' +
+          (s.status === "reviewed" ? "" : '<button type="button" class="btn" data-sc="share" aria-expanded="' + !!sharing[s.id] + '">Share the sheet</button>') + '</div></header>' + renderShare(s) +
       (det ? '<div class="ck-card"><div class="ck-two">' + text("Who\'s calling", "interviewer", s.interviewer, "e.g. Brian") + text("Call date", "callDate", s.callDate, "", "date", s.inCalendar) + text("Time", "callTime", s.callTime, "e.g. 19:00 Spain", "", s.inCalendar) +
         '<label class="ck-f"><span>Status</span><select data-sc-f="status" data-sc-status' + (s.status === "reviewed" ? " disabled" : "") + '>' + Object.keys(STATUS).map(function (k) { return k === "reviewed" && s.status !== "reviewed" ? "" : opt(k, STATUS[k], s.status); }).join("") + '</select></label></div>' +
         '<button type="button" class="btn-link jd-del" data-sc="remove">Delete this call sheet</button></div>' : "") +
@@ -398,6 +413,13 @@ window.RadarScreening = function (ctx) {
     else if (!s) return;
     else if (a === "tab") { tab[s.id] = b.dataset.v; try { window.sessionStorage.setItem("scr-tab-" + s.id, b.dataset.v); } catch (err) { /* ignore */ } ctx.render(); window.scrollTo(0, 0); }
     else if (a === "depth") { s.depth = b.dataset.v; save(s.id, { depth: s.depth }, true); ctx.render(); }
+    else if (a === "share") { sharing[s.id] = !sharing[s.id]; ctx.render(); if (sharing[s.id]) setLink(s, "GET"); }
+    else if (a === "link-new") {
+      if (links[s.id] && links[s.id].hash && !window.confirm("Make a new link? The one you've already sent will stop working.")) return;
+      flush().then(function () { return setLink(s, "POST"); });
+    }
+    else if (a === "link-off") setLink(s, "DELETE").then(function (l) { if (l) ctx.toast("The link is off."); });
+    else if (a === "link-copy") { var li = document.getElementById("ck-link"); li.select(); navigator.clipboard.writeText(li.value).then(function () { ctx.toast("Link copied."); }, function () { ctx.toast("Couldn't copy. The link is selected, so copy it by hand."); }); }
     else if (a === "edit") { var k = s.id + b.dataset.part; editing[k] = !editing[k]; ctx.render(); }
     else if (a === "choose") { var f = b.dataset.f.split(".")[1], v = s.outcome[f] === b.dataset.v ? "" : b.dataset.v, p = {}; s.outcome[f] = v; p[f] = v; save(s.id, { outcome: p }, true); ctx.render(); }
     else if (a === "copy") { navigator.clipboard.writeText(recap(s)).then(function () { ctx.toast("Copied."); }, function () { ctx.toast("Couldn't copy. Select the text and copy it by hand."); }); }

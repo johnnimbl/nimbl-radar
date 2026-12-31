@@ -348,6 +348,17 @@ alter table screenings add column if not exists transcript_state text not null d
 alter table screenings add column if not exists call_minutes integer not null default 0;
 create index if not exists screenings_talent_idx on screenings(talent_id);
 alter table screenings enable row level security;
+-- A private link to one call sheet (server/calllink.js). One per sheet; making a new one replaces it.
+create table if not exists screening_links (
+  screening_id text primary key references screenings(id) on delete cascade,
+  nonce text not null,
+  expires_at timestamptz not null,
+  created_by text not null default '',
+  created_at timestamptz not null default now(),
+  opened_at timestamptz,
+  finished_at timestamptz
+);
+alter table screening_links enable row level security;
 
 -- Privacy: when the person was told Nimbl holds their details, how, and when to delete the record.
 -- New candidates get 12 months; people added before this have no date until someone sets one.

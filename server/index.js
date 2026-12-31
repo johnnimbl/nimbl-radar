@@ -12,6 +12,7 @@ const { listFiles, saveFile, getFile, deleteFile, MAX_FILE_BYTES } = require("./
 const { listJds, getJd, createJd, updateJd, deleteJd, snapshotJd } = require("./jds");
 const { setRoleClosed, promoteRole } = require("./roles");
 const { findEmail } = require("./emailfinder");
+const calllink = require("./calllink");
 const companyli = require("./companyli");
 const { renderJobDescriptionPdf, renderProfilePdf } = require("./jdpdf");
 const talent = require("./talent");
@@ -545,6 +546,22 @@ app.get("/api/screenings", ensureAuthenticated, screen((req, db) => { pull(); re
 app.post("/api/screenings/:id/transcript", ensureAuthenticated, screen(async (req, db) => { const said = await calendar.pullOne(db, req.params.id); return { said, sheet: await screening.get(db, req.params.id) }; }));
 app.delete("/api/screenings/:id/transcript", ensureAuthenticated, screen((req, db) => screening.forgetTranscript(db, req.params.id)));
 app.get("/api/screenings/:id", ensureAuthenticated, screen((req, db) => screening.get(db, req.params.id)));
+app.get("/api/screenings/:id/link", ensureAuthenticated, screen((req, db) => calllink.current(db, req.params.id)));
+app.post("/api/screenings/:id/link", ensureAuthenticated, screen((req, db) => calllink.create(db, req.params.id, emailOf(req))));
+app.delete("/api/screenings/:id/link", ensureAuthenticated, screen((req, db) => calllink.off(db, req.params.id)));
+// The page behind that link: no sign-in, and nothing but the one sheet.
+const guest = (fn) => async (req, res) => {
+  res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" });
+  if (calllink.limited(req.ip)) return res.status(429).json({ error: "Too many tries. Wait ten minutes and open the link again." });
+  try { res.json(await fn(req, req.get("x-call-key"))); } catch (err) {
+    if (err.status === 404) calllink.missed(req.ip);
+    if (!err.status) console.error(err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : "That didn't save. Try again." });
+  }
+};
+app.get("/call", (req, res) => { res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" }); res.sendFile(path.join(__dirname, "..", "public", "call.html")); });
+app.get("/api/call", guest((req, key) => calllink.read(pool, key)));
+app.put("/api/call", guest((req, key) => calllink.write((who) => actorPool(pool, who), pool, key, req.body)));
 app.post("/api/screenings", ensureAuthenticated, screen((req, db) => screening.create(db, req.body || {}, emailOf(req))));
 app.put("/api/screenings/:id", ensureAuthenticated, screen((req, db) => screening.update(db, req.params.id, req.body || {})));
 app.post("/api/screenings/:id/apply", ensureAuthenticated, screen((req, db) => screening.apply(db, req.params.id, (req.body || {}).keys)));
