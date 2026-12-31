@@ -1546,14 +1546,14 @@
   }
 
   function renderTalentBoard(items) {
-    return '<div class="board tb-board">' + TALENT_STAGES.map(function (s) {
+    return '<div class="board tb-board" data-scroll="tb">' + TALENT_STAGES.map(function (s) {
       var cards = items.filter(function (t) { return t.stage === s; }).sort(function (a, b) {
         var ca = talentCheckIn(a), cb = talentCheckIn(b);
         return (ca ? ca.sort : 99) - (cb ? cb.sort : 99) || (a.name || "").localeCompare(b.name || "");
       });
       return '<div class="board-col' + (cards.length ? '' : ' is-empty') + '" data-stage="' + s + '" data-board="talent">' +
         '<div class="board-head"><span title="' + escapeHtml(TALENT_STAGE_HINT[s]) + '">' + s + '</span><span class="mono">' + cards.length + '</span></div>' +
-        '<div class="board-body">' + (cards.length ? cards.map(renderTalentBoardCard).join("") : '<div class="board-empty">' + escapeHtml(TALENT_STAGE_HINT[s]) + '</div>') + '</div>' +
+        '<div class="board-body" data-scroll="tb-' + s + '">' + (cards.length ? cards.map(renderTalentBoardCard).join("") : '<div class="board-empty">' + escapeHtml(TALENT_STAGE_HINT[s]) + '</div>') + '</div>' +
       '</div>';
     }).join("") + '</div>';
   }
@@ -1598,7 +1598,7 @@
   }
 
   // Messages read like a chat, latest at the bottom. Calls and notes, and everything together, are newest first.
-  var TL_SHOW = 4, tlTab = {}, tlOpen = {}, keptScroll = {};
+  var TL_SHOW = 4, tlTab = {}, tlOpen = {}, keptScroll = {}, keptLeft = {};
   function isMessage(a) { return a.type === "LinkedIn message" || a.type === "Email" || a.type === "WhatsApp"; }
   function renderTalentTimeline(t) {
     var acts = t.activities || [], msgs = acts.filter(isMessage), rest = acts.filter(function (a) { return !isMessage(a); });
@@ -1625,10 +1625,11 @@
     '</section>';
   }
   // The page is redrawn often; a scrolled list stays where it was. A chat opens at its latest message.
-  document.addEventListener("scroll", function (e) { var k = e.target.getAttribute && e.target.getAttribute("data-scroll"); if (k) keptScroll[k] = e.target.scrollTop; }, true);
+  document.addEventListener("scroll", function (e) { var k = e.target.getAttribute && e.target.getAttribute("data-scroll"); if (k) { keptScroll[k] = e.target.scrollTop; keptLeft[k] = e.target.scrollLeft; } }, true);
   function keepScroll() {
     [].forEach.call(document.querySelectorAll("[data-scroll]"), function (el) {
       var k = el.getAttribute("data-scroll");
+      if (keptLeft[k]) el.scrollLeft = keptLeft[k];
       el.scrollTop = k in keptScroll ? keptScroll[k] : el.getAttribute("data-end") === "1" ? el.scrollHeight : 0;
     });
   }

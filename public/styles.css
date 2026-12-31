@@ -1494,3 +1494,15 @@ button.sum-fact{background:none;color:var(--ink);font:inherit;text-align:left;cu
 .dv-jump{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px;} .dv-jump .chip{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 @media (max-width:560px){.gc .ck-tabs{top:0;} .ck-tabs button{font-size:.84rem;padding:10px 4px;}}
 .find-un{margin-top:14px;padding:12px 16px;border:1px dashed var(--edge);border-radius:14px;font-size:.92rem;line-height:1.6;} .find-un .tal-link{font-size:inherit;}
+/* Talent board: every stage on screen at once. The board is as tall as the window and each stage scrolls by itself,
+   so on a narrow window the sideways scrollbar is always in view too. */
+#app:has(.tb-board){padding-bottom:16px;}
+.tb-board{align-items:stretch;height:calc(100vh - 226px);height:calc(100dvh - 226px);min-height:420px;padding-bottom:4px;}
+.tb-board .board-col{flex:1 1 0;min-width:158px;max-height:100%;}
+.tb-board .board-col.is-empty{flex:0 0 104px;min-width:104px;}
+.tb-board .board-head{flex:none;}
+.tb-board .board-body{overflow-y:auto;min-height:0;overscroll-behavior-y:auto;scrollbar-width:thin;}
+.tb-board .kb-card{flex:none;overflow-wrap:break-word;} .tb-board .kb-top{flex-wrap:wrap;gap:4px 8px;}
+@media (max-width:1000px){.tb-board{height:calc(100dvh - 276px);}}
+#app:has(.tb-board) .tal-hint{display:none;}
+@media (max-width:760px){.tb-board{scroll-snap-type:x proximity;height:calc(100dvh - 130px);} .tb-board .board-col:not(.is-empty){flex:0 0 78%;scroll-snap-align:start;}}
