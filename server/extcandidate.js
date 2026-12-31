@@ -1,6 +1,7 @@
 // What the Chrome extension shows about a candidate: where they are in the process, what has been
 // said, and the open roles in Radar that could suit them. Reads only, except saving messages the
 // person chose to save and marking a role as a match or not a match.
+const { countryOf, regionOf } = require("./places");
 const T = require("./talent");
 const { extOf } = require("./files");
 const { ownText, parseLinkedinPdf } = require("./nimblcv");
@@ -251,7 +252,7 @@ function scoreRole(person, r, today) {
   has.sort((a, b) => W[b] - W[a]).slice(0, 4).forEach((s) => good.push(s));
   if (missing.length) check.push("Not on their profile: " + missing.sort((a, b) => W[b] - W[a]).slice(0, 3).join(", "));
   // Where the job can be done.
-  const latam = LATAM.test(person.location);
+  const latam = LATAM.test(person.location) || regionOf(countryOf(person.location)) === "Latin America";
   const place = /\b(pune|bangalore|bengaluru|india|offshore)\b/.test(low) ? "India" : /\blondon\b/.test(low) ? "London" : /\bisrael\b/.test(low) ? "Israel" : "";
   if (place) { score -= 35; check.unshift("Based in " + place); }
   else if (/brazil[- ]only/.test(low) && !/bra[sz]il/i.test(person.location)) { score -= 35; check.unshift("Only open to people in Brazil"); }

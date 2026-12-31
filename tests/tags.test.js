@@ -33,6 +33,10 @@ test("questions in plain words", () => {
   assert.deepStrictEqual(ask("Java or Python"), ["Java or Python"]); assert.deepStrictEqual(ask("Java and Python"), ["Java", "Python"]);
   assert.deepStrictEqual(ask("who hasn't replied"), ["Hasn't replied"]); assert.deepStrictEqual(ask("never contacted"), ["Never contacted"]);
   assert.deepStrictEqual(ask("Contacted about Marketing Cloud, never replied"), ["Hasn't replied about Salesforce Marketing Cloud"]);
+  assert.deepStrictEqual(ask("BA romania"), ["In Romania", "Salesforce Consultant / BA"]);
+  assert.deepStrictEqual(ask("someone who is a dev in Colombia"), ["In Colombia", "Developer"]);
+  assert.deepStrictEqual(ask("java devs in Brasil or Czech Republic"), ["In Czechia or Brazil", "Java", "Developer"]);
+  assert.deepStrictEqual(ask("salesforce dev in Curitiba"), ["In Curitiba", "Salesforce Developer"]);
   assert.deepStrictEqual(ask("(((  or and ???"), []);
 });
 
@@ -107,4 +111,23 @@ test("recent searches, your roles and what the team looks for", { skip: !DB && "
   assert.strictEqual((await S.list(pool, kai)).saved, null); await assert.rejects(S.save(pool, me, "x"), { status: 400 });
   assert.deepStrictEqual((await S.forget(pool, me, "lwc " + x)).recent.map((r) => r.q), ["CPQ " + x]); assert.strictEqual((await S.forget(pool, me, "")).recent.length, 0);
   assert.strictEqual((await S.list(pool, kai)).recent.length, 1);
+});
+
+test("which country a location is in", () => {
+  const { countryOf: c, regionOf: r } = require("../server/places");
+  const want = { "Greater Buenos Aires": "Argentina", "Bogot\u00e1 D.C. Metropolitan Area": "Colombia", "Timisoara Metropolitan Area": "Romania", "Belgrade Metropolitan Area": "Serbia", "Barcelona, Venezuela": "Venezuela", "Belfast, Northern Ireland, United Kingdom": "United Kingdom", "Albuquerque, New Mexico, United States": "United States", "C\u00f3rdoba": "", "": "" };
+  Object.entries(want).forEach(([l, x]) => assert.strictEqual(c(l), x, l));
+  assert.ok(r("Serbia") === "Europe" && r("Mexico") === "Latin America" && r("India") === "" && r("") === "");
+});
+
+test("a country finds people saved with only a city, and says who can't be placed", { skip: !DB && "set TEST_DATABASE_URL" }, async (t) => {
+  const pool = new Pool({ connectionString: DB, ssl: false }); t.after(() => pool.end());
+  const { find } = require("../server/talentsearch"), x = "plc" + Date.now();
+  const add = (n, l, h) => pool.query("insert into talent (id, name, location, headline) values ($1,$2,$3,$4)", [x + n, x + " " + n, l, h || "Software Engineer"]);
+  t.after(() => 0); await add("a", "Bogot\u00e1 D.C. Metropolitan Area", "Senior Consultant | Developer"); await add("b", "Cali, Colombia"); await add("c", "C\u00f3rdoba"); await add("d", "Lima, Peru"); await add("e", "Colombia", "Learning & Development | eLearning Developer");
+  const ask = async (q) => { const v = await find(pool, { q: q + " " + x }, "", "2026-12-31"); return [v.items.map((i) => i.name.slice(-1)).join(""), v.unsure.map((i) => i.name.slice(-1)).join("")]; };
+  assert.deepStrictEqual(await ask("dev in Colombia"), ["ba", "c"]);
+  assert.deepStrictEqual((await ask("latam devs"))[0].split("").sort().join(""), "abd");
+  assert.deepStrictEqual(await ask("europe devs"), ["", "c"]);
+  await pool.query("delete from talent where id like $1", [x + "%"]);
 });

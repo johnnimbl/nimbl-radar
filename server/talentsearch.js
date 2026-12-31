@@ -3,6 +3,7 @@
 // the page shows how the question was understood, and each result says why it's there.
 const T = require("../public/tags");
 const tagging = require("./tags");
+const { countryOf, regionOf, SAID } = require("./places");
 const { STAGES } = require("./talent");
 const { flat } = T;
 
@@ -10,18 +11,20 @@ const day = (d) => (d ? (d instanceof Date ? d.toISOString().slice(0, 10) : Stri
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // "architects" also finds an architect.
 const word = (s) => new RegExp("(^|[^a-z0-9])" + (/[^su]s$/.test(s) && s.length > 4 ? esc(s.slice(0, -1)) + "s?" : esc(s)) + "(?![a-z0-9])");
-const REGIONS = {
-  "Latin America": /argentina|bolivia|brazil|brasil|buenos aires|sao paulo|chile|colombia|costa rica|dominican|ecuador|el salvador|guatemala|honduras|mexico|nicaragua|panama|paraguay|peru|uruguay|venezuela/,
-  "Europe": /spain|portugal|poland|romania|bulgaria|croatia|czech|slovakia|nitra|hungary|serbia|albania|lithuania|latvia|estonia|ireland|united kingdom|england|scotland|germany|france|italy|netherlands|belgium|greece|slovenia|macedonia|bosnia|montenegro|ukraine|austria|sweden|norway|denmark|finland/,
-};
+const REGIONS = ["Latin America", "Europe"]; // which countries are in each: places.js
 const REGION_WORDS = [["Latin America", /\b(latam|latin america|south america)\b/], ["Europe", /\b(europe|european|eu)\b/]];
 // What people type for a tag, beyond its own name. Longest first when matching.
 const ALIAS = { "Javascript": ["typescript", "js"], "React": ["reactjs", "react.js"], "Vue.js": ["vue"], "NodeJS": ["node", "node.js"], "Golang": ["go lang"], ".NET": ["dotnet", "dot net", "c#"], "Data Engineer": ["data engineers", "data engineering"], "Data Scientist": ["data science"],
   "Machine Learning Engineer": ["machine learning", "ml engineer"], "Salesforce Developer": ["salesforce dev", "sf developer", "sf dev", "salesforce engineer"], "Salesforce QA": ["salesforce tester", "qa"], "Salesforce TA": ["technical architect", "salesforce technical architect"], "Salesforce SA": ["solution architect", "solutions architect", "salesforce solution architect", "salesforce architect"],
   "Full Stack Engineer": ["full stack", "fullstack", "full-stack", "full stack developer"], "Devops Engineer": ["devops"], "CPQ": ["revenue cloud"], "LWC": ["lightning web components", "lightning web component"], "Salesforce Tech Lead": ["tech lead", "technical lead"], "Salesforce Marketing Cloud": ["marketing cloud", "sfmc"],
-  "Marketing Automation": ["pardot", "marketo", "hubspot"], "Mulesoft Developer": ["mulesoft"], "Salesforce Consultant / BA": ["salesforce consultant", "salesforce ba", "business analyst", "functional analyst"], "CDP": ["data cloud", "data 360"], "CRM Analytics": ["einstein analytics", "tableau crm"], "Project Manager": ["pm", "scrum master"],
+  "Marketing Automation": ["pardot", "marketo", "hubspot"], "Mulesoft Developer": ["mulesoft"], "Salesforce Consultant / BA": ["salesforce consultant", "salesforce ba", "ba", "business analyst", "functional analyst"], "CDP": ["data cloud", "data 360"], "CRM Analytics": ["einstein analytics", "tableau crm"], "Project Manager": ["pm", "scrum master"],
   "MS Dynamics": ["dynamics", "dynamics 365"], "Adobe Experience Manager": ["aem"], "Sales Operations Manager": ["sales operations", "revops", "sales ops"], "Agent Force": ["agentforce"], "Forward Deployed Engineer": ["fde", "forward deployed"], "Salesforce Admin": ["salesforce administrator", "administrator", "admin", "sf admin"], "Android": [], "iOS": ["swift"] };
 const PHRASES = T.TAGS.flatMap((t) => [flat(t)].concat(ALIAS[t] || []).map((p) => [p, t])).sort((a, b) => b[0].length - a[0].length);
+// Any kind of developer: "dev", "Java developers", "programmer". Goes by their headline and job tags, not by a passing
+// mention or a "Platform Developer" certificate, and not by e-learning developers.
+const DEV_ASKED = /\b(?:(?:software |web )?(?:devs?|developers?|programmers?|coders?)|software engineers?)\b/;
+const DEV = /\b(?:dev|developer|programmer|desarrollador[a]?|desenvolvedor[a]?|programador[a]?|software (?:development )?engineer|(?:full ?-?stack|front ?-?end|back ?-?end|web|mobile|apex)(?: software)? engineer)\b/;
+const isDev = (p) => DEV.test(flat(p.headline).replace(/\be-?learning developer|developer (?:associate|i{1,2}\b)/g, " ")) || p.tags.some((t) => ["Salesforce Developer", "Full Stack Engineer", "Mulesoft Developer"].includes(t));
 const STOP = new Set(("a an the i we me my our us you all any some who whom that which with without and or of for in on at to from by is are was were be been have has had do does did can could show find get give list search want need looking look people person persons candidate candidates talent profile profiles someone everybody everyone anyone them they their there role roles job jobs position positions " +
   "surrounding around about regarding re related based located lives living near certain example please like experience experienced good great strong knows know knowledge skill skills already ever before last past recent recently since time times not no never yet only also as well what where when how many much tag tags tagged added joined s t").split(" "));
 const ABOUT = "(?:about|for|on|regarding|re|around|surrounding|concerning|with)";
@@ -97,11 +100,13 @@ function parse(q, people, today) {
 
   // where
   for (const [label, re] of REGION_WORDS) if (take(re)) f.push({ type: "place", region: label });
+  // A country, however it's written ("Brasil", "Czech Republic"), finds everyone there even when their location only names a city.
+  const country = [];
+  for (const [said, name] of SAID) if (take(new RegExp("(?<![a-z0-9])" + esc(said) + "(?![a-z0-9])")) && !country.includes(name)) country.push(name);
   const places = new Set();
   people.forEach((p) => flat(p.location).split(/,| area| province|greater /).map((x) => x.trim()).filter((x) => x.length > 3).forEach((x) => places.add(x)));
-  if (take(/\bbrasil\b/)) s += " brazil ";
   const found = [...places].sort((a, b) => b.length - a.length).filter((x) => { const re = word(x); if (!re.test(s)) return false; s = s.replace(re, " ~ "); return true; });
-  if (found.length) f.push({ type: "place", any: found });
+  if (found.length || country.length) f.push({ type: "place", any: found, country });
 
   // where they are with us
   const stages = STAGES.filter((x) => { const re = new RegExp("\\b" + flat(x) + "\\b"); if (!re.test(s)) return false; s = s.replace(re, "~"); return true; });
@@ -115,6 +120,7 @@ function parse(q, people, today) {
   const plain = s, tags = subjects();
   let g = null;
   tags.forEach((t, i) => { if (i && /\bor\b/.test(plain.slice(tags[i - 1].at, t.at))) g.any.push(t.tag); else f.push((g = { type: "tag", any: [t.tag] })); });
+  if (take(DEV_ASKED)) f.push({ type: "job", job: "Developer" });
   s.replace(/~+/g, " ").split(/[^a-z0-9+#.]+/).map((w) => w.replace(/^\.+|\.+$/g, "")).filter((w) => w.length > 1 && !STOP.has(w)).forEach((w) => f.push({ type: "word", any: [w] }));
   return f.map(clean).filter(Boolean);
 }
@@ -137,9 +143,10 @@ function clean(f) {
     return { type: "contact", how: f.how, about, by, since, label: { yes: "Contacted", never: "Never contacted", replied: "Replied", noreply: "Hasn't replied" }[f.how] + (about.length ? " about " + or(about.map((x) => x.tag || x.word)) : "") + (by ? " by " + (by === "me" ? "me" : cap(by)) : "") + (since ? " since " + nice(since) : "") };
   }
   if (f.type === "added" && date(f.since)) return { type: "added", since: f.since, label: "Added since " + nice(f.since) };
-  if (f.type === "place") { if (REGIONS[f.region]) return { type: "place", region: f.region, label: "In " + f.region }; const any = list(f.any).map(flat); return any.length ? { type: "place", any, label: "In " + or(any.map(cap)) } : null; }
+  if (f.type === "place") { if (REGIONS.includes(f.region)) return { type: "place", region: f.region, label: "In " + f.region }; const any = list(f.any).map(flat), country = list(f.country).filter((x) => SAID.some((y) => y[1] === x)); return any.length || country.length ? { type: "place", any, country, label: "In " + or(country.concat(any.map(cap))) } : null; }
   if (f.type === "stage") { const any = list(f.any).filter((x) => STAGES.includes(x)); return any.length ? { type: "stage", any, label: "Stage: " + or(any) } : null; }
   if (f.type === "flag") { const label = { share: "OK to share", rate: "Rate known or mentioned", nocv: "No CV or LinkedIn PDF" }[f.flag]; return label ? { type: "flag", flag: f.flag, label } : null; }
+  if (f.type === "job") return f.job === "Developer" ? { type: "job", job: "Developer", label: "Developer" } : null;
   if (f.type === "word") { const any = list(f.any, 60).map(flat).filter(Boolean); return any.length ? { type: "word", any, label: "“" + or(any) + "”" } : null; }
   return null;
 }
@@ -156,7 +163,8 @@ function test(f, p, me) {
     const hits = p.certs.filter((c) => !f.any.length || f.any.some((x) => (x.cert ? c === x.cert : x.has === "salesforce" ? !/aws|databricks|snowflake|azure|copado|dbt|pmp|scrum|product owner|mulesoft/i.test(c) : flat(c).includes(x.has))));
     return hits.length ? yes((hits.length === 1 ? "Certificate: " : "Certificates: ") + hits.slice(0, 4).join(", ") + (hits.length > 4 ? " and " + (hits.length - 4) + " more" : "")) : no;
   }
-  if (f.type === "place") { const l = flat(p.location); return (f.region ? REGIONS[f.region].test(l) : f.any.some((x) => l.includes(x))) ? yes("") : no; }
+  if (f.type === "place") { const l = flat(p.location); if (f.region ? regionOf(p.country) === f.region : f.country.includes(p.country) || f.any.some((x) => l.includes(x))) return yes("");
+    return { ok: false, unsure: f.region || f.country.length ? !p.country : !l }; }
   if (f.type === "stage") return f.any.includes(p.stage) ? yes("") : no;
   if (f.type === "added") return p.added >= f.since ? yes("Added " + nice(p.added)) : no;
   if (f.type === "flag") {
@@ -165,6 +173,7 @@ function test(f, p, me) {
     const r = p.glance.facts.find((x) => x.label === "Rate"); // rate
     return r ? yes("Rate: " + r.value) : p.glance.rateHint ? yes("They wrote on " + nice(p.glance.rateHint.date) + ": “" + p.glance.rateHint.text + "”") : no;
   }
+  if (f.type === "job") return isDev(p) ? yes("") : no;
   if (f.type === "word") {
     for (const w of f.any) { const re = word(w); if (re.test(p.top)) return yes(""); const hit = p.long.find((x) => re.test(flat(x[1]))); if (hit) return yes(hit[0] + ": “" + snippet(hit[1], re) + "”"); }
     return no;
@@ -201,11 +210,11 @@ async function people(pool) {
   const A = by(acts.rows), F = by(files.rows), C = by(calls.rows), M = by(matches.rows);
   return t.rows.map((r) => {
     const v = tagging.read(r), tags = tagging.withEdits(v.tags, ed[r.id]), a = A[r.id] || [], c = C[r.id] || [];
-    return { id: r.id, name: r.name, headline: r.headline, location: r.location, linkedin: r.linkedin, stage: STAGES.includes(r.stage) ? r.stage : "Sourced", tags, certs: v.certs, added: day(r.created_at), last: day(r.last_contacted), share: !!r.ok_to_share, hasCv: !!F[r.id],
+    return { id: r.id, name: r.name, headline: r.headline, location: r.location, country: countryOf(r.location), linkedin: r.linkedin, stage: STAGES.includes(r.stage) ? r.stage : "Sourced", tags, certs: v.certs, added: day(r.created_at), last: day(r.last_contacted), share: !!r.ok_to_share, hasCv: !!F[r.id],
       glance: tagging.glance(r, tags, v.certs, a, c),
       acts: a.map((x) => ({ type: x.type, direction: x.direction, summary: x.summary, date: day(x.activity_date), author: String(x.author || "").toLowerCase() })),
       roles: c.map((x) => ({ how: "had a call sheet for", title: x.role_title, skills: "", roleType: "", company: x.company || "" })).concat((M[r.id] || []).map((x) => ({ how: "was put forward for", title: x.job_title, skills: "", roleType: x.role_type || "", company: x.company }))),
-      top: flat([r.name, r.headline, r.location, r.practice, r.seniority, r.availability].concat(r.skills || [], v.certs, tags).join(" , ")),
+      top: flat([r.name, r.headline, r.location, countryOf(r.location), r.practice, r.seniority, r.availability].concat(r.skills || [], v.certs, tags).join(" , ")),
       long: [["Notes", r.notes], ["Summary", r.summary]].concat(a.filter((x) => !TALK.has(x.type)).map((x) => ["Note, " + nice(day(x.activity_date)), x.summary]), [["On their profile", r.source_text]]).filter((x) => x[1]) };
   });
 }
@@ -216,15 +225,19 @@ async function find(pool, body, me, today) {
   const all = await people(pool);
   const filters = Array.isArray(body.filters) ? body.filters.slice(0, 20).map(clean).filter(Boolean) : parse(String(body.q || "").slice(0, 300), all, today);
   if (!filters.length) return { filters, items: [], total: all.length };
-  const items = [];
+  // "Greater Buenos Aires (Argentina)": so it's clear why they came up.
+  const at = (p) => (p.country && p.location && !SAID.some((x) => x[1] === p.country && flat(p.location).includes(x[0])) ? p.location + " (" + p.country + ")" : p.location);
+  const items = [], unsure = [];
   all.forEach((p) => {
     const r = filters.map((f) => test(f, p, String(me || "").toLowerCase()));
-    if (r.every((x) => x.ok)) items.push({ id: p.id, name: p.name, headline: p.headline, location: p.location, linkedin: p.linkedin, stage: p.stage, tags: p.tags, last: p.last, why: r.map((x) => x.why).filter(Boolean),
-      rank: filters.reduce((n, f) => n + (f.type === "tag" ? Math.min(...f.any.map((t) => p.tags.indexOf(t)).filter((i) => i !== -1)) : 0), 0) });
+    if (r.every((x) => x.ok)) items.push({ id: p.id, name: p.name, headline: p.headline, location: at(p), linkedin: p.linkedin, stage: p.stage, tags: p.tags, last: p.last, why: r.map((x) => x.why).filter(Boolean),
+      rank: filters.reduce((n, f) => n + (f.type === "tag" ? Math.min(...f.any.map((t) => p.tags.indexOf(t)).filter((i) => i !== -1)) : f.type === "job" ? (DEV.test(flat(p.headline).split("|")[0]) ? 0 : 1) : 0), 0) });
+    // Fits everything else, but nobody can tell where they are: say so instead of leaving them out silently.
+    else if (r.every((x) => x.ok || x.unsure)) unsure.push({ id: p.id, name: p.name, location: p.location });
   });
   items.sort((a, b) => a.rank - b.rank || String(b.last).localeCompare(String(a.last)) || a.name.localeCompare(b.name));
   // When nobody passes everything, say what each part finds by itself.
   const alone = items.length || filters.length < 2 ? [] : filters.map((f) => ({ label: f.label, n: all.filter((p) => test(f, p, me).ok).length }));
-  return { filters, items, total: all.length, alone };
+  return { filters, items, unsure, total: all.length, alone };
 }
 module.exports = { parse, find, clean };

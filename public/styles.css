@@ -1493,3 +1493,4 @@ button.sum-fact{background:none;color:var(--ink);font:inherit;text-align:left;cu
 .dv-pdf{display:block;width:100%;height:min(82vh,900px);min-height:420px;margin-top:14px;border:1px solid var(--edge);border-radius:8px;background:var(--surface-2);} .dv-img{display:block;max-width:100%;height:auto;margin:14px auto 0;border-radius:8px;}
 .dv-jump{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px;} .dv-jump .chip{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 @media (max-width:560px){.gc .ck-tabs{top:0;} .ck-tabs button{font-size:.84rem;padding:10px 4px;}}
+.find-un{margin-top:14px;padding:12px 16px;border:1px dashed var(--edge);border-radius:14px;font-size:.92rem;line-height:1.6;} .find-un .tal-link{font-size:inherit;}
