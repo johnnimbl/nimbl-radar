@@ -107,7 +107,7 @@ window.RadarFind = function (ctx) {
     if (text) run({ q: text });
     ctx.render(); window.scrollTo(0, 0);
   }
-  /* ---------------- before searching: your roles, recent searches, what's trending ---------------- */
+  /* ---------------- before searching: saved searches, recent searches, what's trending ---------------- */
   function loadKept() {
     if (keptBusy) return; keptBusy = true;
     api("GET", "/api/talent-searches").then(function (r) { kept = r; }).catch(function () { kept = kept || { recent: [], saved: null, team: [] }; }).finally(function () { keptBusy = false; draw(); });
@@ -139,10 +139,10 @@ window.RadarFind = function (ctx) {
   function askBtn(text, cls, inside) { return '<button type="button" class="' + cls + '" data-find="ask" data-q="' + esc(text) + '">' + inside + '</button>'; }
   function landing() {
     if (!kept) { loadKept(); return '<div class="empty">Loading your searches…</div>'; }
-    var roles = '<section><div class="fh-h"><h3>Your roles</h3><button type="button" class="btn-link" data-find="roles-edit">' + (changing ? "Done" : "Change") + '</button></div><div class="fh-roles">' + mine().map(function (x) {
+    var roles = '<section><div class="fh-h"><h3>Saved searches</h3><button type="button" class="btn-link" data-find="roles-edit">' + (changing ? "Done" : "Change") + '</button></div><div class="fh-roles">' + mine().map(function (x) {
       var tag = tagOf(x.q), n = tag ? tagged(tag) : x.found;
       return '<div class="fh-role">' + askBtn(x.q, "fh-go", '<strong>' + esc(x.q) + '</strong><span>' + (n === null ? "Search" : plural(n, "candidate")) + '</span>') +
-        (changing ? '<button type="button" class="fh-x" data-find="role-off" data-q="' + esc(x.q) + '" aria-label="Take ' + esc(x.q) + ' off your roles">×</button>' : "") + '</div>';
+        (changing ? '<button type="button" class="fh-x" data-find="role-off" data-q="' + esc(x.q) + '" aria-label="Take ' + esc(x.q) + ' off your saved searches">×</button>' : "") + '</div>';
     }).join("") + '</div>' + (changing ? '<form class="fh-add" data-find-role><input type="text" id="role-new" list="role-tags" value="' + esc(adding) + '" placeholder="Add a role or a search, e.g. Marketing Cloud architects in Poland" aria-label="Add a role or a search" autocomplete="off"><datalist id="role-tags">' + T.TAGS.map(function (t) { return '<option value="' + esc(t) + '">'; }).join("") + '</datalist><button type="submit" class="btn btn-sm">Add</button></form>' : "") + '</section>';
     var recent = '<section class="fh-box"><div class="fh-h"><h3>Recent searches</h3>' + (kept.recent.length ? '<button type="button" class="btn-link" data-find="forget" data-q="">Clear all</button>' : "") + '</div>' + (kept.recent.length ? '<ul>' + kept.recent.map(function (x) {
       return '<li>' + askBtn(x.q, "fh-row", '<strong>' + esc(x.q) + '</strong><span>' + plural(x.found, "candidate") + " · " + when(x.at) + '</span>') + '<button type="button" class="fh-x" data-find="forget" data-q="' + esc(x.q) + '" aria-label="Forget ' + esc(x.q) + '">×</button></li>';
@@ -165,7 +165,7 @@ window.RadarFind = function (ctx) {
     if (!res.filters.length) return '<div class="empty">Radar couldn\'t find anything to search for in that. Try a skill, a certificate, a country or who you\'ve contacted.</div>';
     var un = res.unsure || [], unsure = un.length ? '<div class="find-un"><strong>' + (un.length === 1 ? "1 more could fit" : un.length + " more could fit") + ', but Radar can\'t tell which country they\'re in.</strong> Add it to their location and they\'ll come up next time: ' + un.slice(0, 12).map(function (p) { return '<button type="button" class="tal-link" data-action="talent-open" data-tid="' + esc(p.id) + '">' + esc(p.name || "(no name)") + '</button> (' + esc(p.location || "no location") + ')'; }).join(", ") + (un.length > 12 ? " and " + (un.length - 12) + " more" : "") + '.</div>' : "";
     if (!res.items.length) return f + '<div class="empty"><strong>Nobody matches all of that.</strong>' + ((res.alone || []).length ? '<br>By itself: ' + res.alone.map(function (a) { return esc(a.label) + " (" + a.n + ")"; }).join(", ") + '. Take one off to widen the search.' : "") + '</div>' + unsure;
-    var star = asked && !altered && kept ? '<button type="button" class="btn btn-sm" data-find="' + (isKept(asked) ? "role-off" : "role-on") + '" data-q="' + esc(asked) + '" aria-pressed="' + isKept(asked) + '">' + (isKept(asked) ? "★ In your roles" : "☆ Add to your roles") + '</button>' : "";
+    var star = asked && !altered && kept ? '<button type="button" class="btn btn-sm" data-find="' + (isKept(asked) ? "role-off" : "role-on") + '" data-q="' + esc(asked) + '" aria-pressed="' + isKept(asked) + '">' + (isKept(asked) ? "★ Saved" : "☆ Save this search") + '</button>' : "";
     return f + '<div class="fh-count"><p class="find-n">' + res.items.length + (res.items.length === 1 ? " candidate" : " candidates") + '</p>' + star + '</div><div class="find-list">' + res.items.map(function (p) {
       return '<article class="find-row"><div class="find-m"><div><button type="button" class="tal-link" data-action="talent-open" data-tid="' + esc(p.id) + '">' + esc(p.name || "(no name)") + '</button> ' + ctx.stagePill(p.stage) + '</div><div class="th-sub">' + esc([T.shortHeadline(p.headline), p.location].filter(Boolean).join(" · ")) + '</div>' +
         p.why.map(function (w) { return '<div class="find-why">' + esc(w) + '</div>'; }).join("") + chips("talent", p.id, p.tags, false, 6) + '</div><div class="find-s"><span class="th-sub">' + (p.last ? "Last contact " + ctx.fmtDate(p.last) : "No contact logged") + '</span>' +
@@ -188,7 +188,7 @@ window.RadarFind = function (ctx) {
   document.addEventListener("submit", function (e) {
     if (e.target.matches && e.target.matches("[data-find-role]")) {
       e.preventDefault(); var v = document.getElementById("role-new").value.trim(); if (!v) return;
-      if (isKept(v)) { ctx.toast("That's already one of your roles."); return; }
+      if (isKept(v)) { ctx.toast("That's already saved."); return; }
       adding = ""; keep(mine().map(function (x) { return x.q; }).concat(v)).then(function () { var i = document.getElementById("role-new"); if (i) i.focus(); });
     }
   });
