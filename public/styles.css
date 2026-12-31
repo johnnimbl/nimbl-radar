@@ -1502,7 +1502,7 @@ button.sum-fact{background:none;color:var(--ink);font:inherit;text-align:left;cu
 .tb-board .board-col.is-empty{flex:0 0 104px;min-width:104px;}
 .tb-board .board-head{flex:none;}
 .tb-board .board-body{overflow-y:auto;min-height:0;overscroll-behavior-y:auto;scrollbar-width:thin;}
-.tb-board .kb-card{flex:none;overflow-wrap:break-word;} .tb-board .kb-top{flex-wrap:wrap;gap:4px 8px;}
+.tb-board .kb-card{flex:none;overflow-wrap:break-word;} .tb-board .kb-top{flex-wrap:wrap;gap:4px 8px;} .tb-board .kb-name{white-space:normal;overflow:visible;}
 @media (max-width:1000px){.tb-board{height:calc(100dvh - 276px);}}
 #app:has(.tb-board) .tal-hint{display:none;}
 @media (max-width:760px){.tb-board{scroll-snap-type:x proximity;height:calc(100dvh - 130px);} .tb-board .board-col:not(.is-empty){flex:0 0 78%;scroll-snap-align:start;}}

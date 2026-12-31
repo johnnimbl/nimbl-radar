@@ -1545,10 +1545,12 @@
       '</div>' + renderPrivacyDue(items);
   }
 
+  // On the board, only a check-in someone planned. How long since the last contact is on the profile, the overview and the extension.
+  function boardCheckIn(t) { return isIsoDate(t.nextCheckIn) ? talentCheckIn(t) : null; }
   function renderTalentBoard(items) {
     return '<div class="board tb-board" data-scroll="tb">' + TALENT_STAGES.map(function (s) {
       var cards = items.filter(function (t) { return t.stage === s; }).sort(function (a, b) {
-        var ca = talentCheckIn(a), cb = talentCheckIn(b);
+        var ca = boardCheckIn(a), cb = boardCheckIn(b);
         return (ca ? ca.sort : 99) - (cb ? cb.sort : 99) || (a.name || "").localeCompare(b.name || "");
       });
       return '<div class="board-col' + (cards.length ? '' : ' is-empty') + '" data-stage="' + s + '" data-board="talent">' +
@@ -1560,7 +1562,7 @@
 
   function renderTalentBoardCard(t) {
     var m = topMatch(t);
-    var c = talentCheckIn(t);
+    var c = boardCheckIn(t);
     var meta = [t.seniority, talentCountry(t), t.yearsExperience ? t.yearsExperience + "+ yrs" : ""].filter(Boolean);
     return '<div class="kb-card tb-card"' + (readOnly ? '' : ' draggable="true" data-drag="talent|' + escapeHtml(t.id) + '"') + '>' +
       '<div class="kb-top">' + nameBtn(t, "kb-name") + checkBadge(c) + '</div>' +
