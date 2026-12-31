@@ -15,7 +15,7 @@ const stageName = (s) => (s === "Sourced" ? "New" : s === "Parked" ? "Not availa
 const JS = require("../public/jobstages");
 const MATCH_STATUSES = ["suggested", "added", "dismissed"];
 const ACTIVITY_TYPES = ["Call", "LinkedIn message", "Email", "WhatsApp", "Note", "Put forward", "Client feedback"];
-const FILE_KINDS = ["CV", "LinkedIn PDF", "Call notes", "Other"];
+const FILE_KINDS = ["CV", "LinkedIn PDF", "Work sample", "Call notes", "Other"];
 // John's screening call, kept to known keys.
 const SCREENING_KEYS = { callDate: 10, english: 40, usHours: 40, notice: 120, certsVerified: 40, interest: 40, rating: 1, strengths: 2000, concerns: 2000 };
 const INFORMED_HOW = ["LinkedIn message", "Email", "On a call", "They applied"];

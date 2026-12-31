@@ -203,7 +203,7 @@ window.RadarScreening = function (ctx) {
     if (!sharing[s.id]) return "";
     var l = links[s.id], to = esc((s.interviewer || "").split(" ")[0]);
     return '<div class="ck-card ck-share"><div class="ck-h"><h3>' + (to ? "Send this sheet to " + to : "Send this sheet to someone") + '</h3><button type="button" class="btn-link" data-sc="share">Close</button></div>' +
-      (!l ? '<p class="ck-sub">Loading…</p>' : !l.path ? '<p>They can read the preparation, fill in the answers and finish the notes, without signing in. They\'ll see the client\'s name, the job description and the LinkedIn link, but nothing else in Radar.</p><button type="button" class="btn btn-primary" data-sc="link-new">Make a private link</button>'
+      (!l ? '<p class="ck-sub">Loading…</p>' : !l.path ? '<p>They can read the preparation, fill in the answers and finish the notes, without signing in. They\'ll see the client\'s name, the job description, and the CV, work samples and LinkedIn page, but nothing else in Radar.</p><button type="button" class="btn btn-primary" data-sc="link-new">Make a private link</button>'
         : '<div class="ck-link"><input type="text" readonly id="ck-link" aria-label="Private link" value="' + esc(window.location.origin + l.path) + '"><button type="button" class="btn btn-primary" data-sc="link-copy">Copy link</button></div>' +
           '<p class="ck-sub">Works until ' + ctx.fmtDate(l.until) + ', or until you save the call to their profile. ' + (l.finishedAt ? "<strong>They\'ve finished the notes.</strong>" : l.openedAt ? "It\'s been opened." : "Not opened yet.") + ' Anyone with the link can open it, so send it only to the person making the call.</p>' +
           '<button type="button" class="btn-link" data-sc="link-new">Make a new link</button> <button type="button" class="btn-link jd-del" data-sc="link-off">Turn it off</button>') + '</div>';
@@ -289,8 +289,14 @@ window.RadarScreening = function (ctx) {
         : '<button type="button" class="btn btn-primary ck-next" data-sc="review">Save to ' + esc(first(s)) + '\'s profile</button>');
   }
 
+  function renderDocs(s) {
+    var files = s.files || [], some = files.some(function (f) { return !f.caller; });
+    return '<div class="ck-card"><div class="ck-h"><h3>' + esc(first(s)) + '\'s documents</h3><button type="button" class="btn-link" data-sc="candidate" data-id="' + esc(s.talentId) + '">Add or change on their profile</button></div>' +
+      (files.length ? '<ul class="ck-docs">' + files.map(function (f) { return '<li><a href="/api/talent-files/' + encodeURIComponent(f.id) + '" target="_blank" rel="noopener">' + esc(f.name) + '</a><span>' + esc(f.kind) + " · " + ctx.fmtDate(f.date) + (f.caller ? "" : " · only in Radar") + '</span></li>'; }).join("") + '</ul>' : '<p class="ck-sub">No documents yet.</p>') +
+      '<p class="ck-sub">Someone with the private link can open CVs, work samples and LinkedIn PDFs.' + (some ? ' The ones marked "only in Radar" stay hidden from them. To share one, change its type to "Work sample" on the profile.' : "") + '</p></div>';
+  }
   // The open step survives a refresh in the middle of a call.
-  function savedTab(id) { try { var v = window.sessionStorage.getItem("scr-tab-" + id); return /^(prep|call|after)$/.test(v || "") ? v : ""; } catch (e) { return ""; } }
+  function savedTab(id) { try { var v = window.sessionStorage.getItem("scr-tab-" + id); return /^(prep|call|after|docs)$/.test(v || "") ? v : ""; } catch (e) { return ""; } }
   function renderSheet(id) {
     var s = sheets[id];
     if (!s) { loadSheet(id); return '<div class="tal">' + '<div class="empty">Loading screening sheet…</div></div>'; }
@@ -307,9 +313,9 @@ window.RadarScreening = function (ctx) {
       (det ? '<div class="ck-card"><div class="ck-two">' + text("Who\'s calling", "interviewer", s.interviewer, "e.g. Brian") + text("Call date", "callDate", s.callDate, "", "date", s.inCalendar) + text("Time", "callTime", s.callTime, "e.g. 19:00 Spain", "", s.inCalendar) +
         '<label class="ck-f"><span>Status</span><select data-sc-f="status" data-sc-status' + (s.status === "reviewed" ? " disabled" : "") + '>' + Object.keys(STATUS).map(function (k) { return k === "reviewed" && s.status !== "reviewed" ? "" : opt(k, STATUS[k], s.status); }).join("") + '</select></label></div>' +
         '<button type="button" class="btn-link jd-del" data-sc="remove">Delete this call sheet</button></div>' : "") +
-      '<div class="ck-tabs" role="tablist">' + [["prep", "1. Prepare"], ["call", "2. Call"], ["after", "3. Notes"]].map(function (x) {
+      '<div class="ck-tabs" role="tablist">' + [["prep", "1. Prepare"], ["call", "2. Call"], ["after", "3. Notes"], ["docs", "Documents"]].map(function (x) {
         return '<button type="button" role="tab" aria-selected="' + (t === x[0]) + '" data-sc="tab" data-v="' + x[0] + '">' + x[1] + '</button>';
-      }).join("") + '</div>' + (t === "prep" ? renderPrep(s) : t === "call" ? renderCall(s) : renderAfter(s)) + '</div>';
+      }).join("") + '</div>' + (t === "prep" ? renderPrep(s) : t === "call" ? renderCall(s) : t === "docs" ? renderDocs(s) : renderAfter(s)) + '</div>';
   }
 
   function renderForm(t) {

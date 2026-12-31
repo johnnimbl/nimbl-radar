@@ -1929,7 +1929,7 @@
       (t.files || []).map(function (f) {
         return '<div class="file-item"><span class="file-ext">' + escapeHtml((f.ext || "file").toUpperCase()) + '</span>' +
           '<a class="file-name" href="/api/talent-files/' + encodeURIComponent(f.id) + '" target="_blank" rel="noopener">' + escapeHtml(f.name) + '</a>' +
-          '<span class="file-meta">' + (readOnly ? escapeHtml(f.kind) : '<select class="kind-pick" data-action="talent-filekind" data-fid="' + escapeHtml(f.id) + '" aria-label="Type of ' + escapeHtml(f.name) + '">' + ["CV", "LinkedIn PDF", "Call notes", "Other"].map(function (k) { return '<option' + (f.kind === k ? ' selected' : '') + '>' + k + '</option>'; }).join("") + '</select>') + ' · ' + fmtSize(f.size) + ' · ' + fmtDate(f.uploadedAt.slice(0, 10)) + '</span>' +
+          '<span class="file-meta">' + (readOnly ? escapeHtml(f.kind) : '<select class="kind-pick" data-action="talent-filekind" data-fid="' + escapeHtml(f.id) + '" aria-label="Type of ' + escapeHtml(f.name) + '">' + ["CV", "LinkedIn PDF", "Work sample", "Call notes", "Other"].map(function (k) { return '<option' + (f.kind === k ? ' selected' : '') + '>' + k + '</option>'; }).join("") + '</select>') + ' · ' + fmtSize(f.size) + ' · ' + fmtDate(f.uploadedAt.slice(0, 10)) + '</span>' +
           (readOnly ? '' : '<button type="button" class="act-del" data-action="talent-file-del" data-fid="' + escapeHtml(f.id) + '" aria-label="Delete ' + escapeHtml(f.name) + '">✕</button>') + '</div>';
       }).join("") +
       (readOnly ? '' : '<div class="td-up drop-zone" data-drop="docs" data-tid="' + escapeHtml(t.id) + '">' +

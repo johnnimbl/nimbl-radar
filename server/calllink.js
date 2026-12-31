@@ -2,8 +2,8 @@
 // The link is /c#<ten-letter code> (the first ones were /call#<sheet id>.<key>, and still open). The part after # never reaches the server's address logs: the page
 // sends it in a header. The key is worked out from SESSION_SECRET and a random value kept per link, so the
 // database alone can't be used to open one. A new link, or turning it off, stops the old one straight away.
-// It shows the client and the Nimbl job description for this call, never the candidate's rate or files,
-// the transcript, or anyone else's sheet.
+// It shows the client and the Nimbl job description for this call, plus what the candidate sent us (CV, work, LinkedIn PDF).
+// Never their rate, other files, the transcript, or anyone else's sheet.
 const crypto = require("crypto");
 const screening = require("./screening");
 
@@ -62,6 +62,7 @@ function guestView(s, link) {
     name: s.talentName, headline: s.about.headline, location: s.about.location, linkedin: /^https:\/\/([a-z]+\.)?linkedin\.com\//.test(s.about.linkedin) ? s.about.linkedin : "",
     // The job description opens in its own tab, so its address carries a key that opens nothing else.
     company: s.company, client: s.client, jd: s.jdId ? "/api/call/jd/" + s.id + "." + keyFor(s.id, link.nonce, "jd") : "",
+    files: s.files.filter((f) => f.caller).map((f) => ({ name: f.name, kind: f.kind, date: f.date, url: "/api/call/file/" + encodeURIComponent(f.id) + "/" + s.id + "." + keyFor(s.id, link.nonce, "file:" + f.id) })),
     roleTitle: s.roleTitle, interviewer: s.interviewer, callDate: s.callDate, callTime: s.callTime, meetLink: /^https:\/\/meet\.google\.com\//.test(s.meetLink) ? s.meetLink : "",
     depth: s.depth, brief: s.brief, prepNotes: s.prepNotes, questions: s.questions, answers: s.answers, outcome: s.outcome, finished: !!link.finished_at,
   };
@@ -83,6 +84,13 @@ async function write(poolFor, pool, given, body) {
 
 const jdOf = async (pool, given) => (await open(pool, given, "jd")).s.jdId;
 
+// Each document has its own key too. It has to be this candidate's, and still be of a kind the caller may see.
+async function fileOf(pool, fileId, given) {
+  const { s } = await open(pool, given, "file:" + fileId);
+  if (!s.files.some((f) => f.id === fileId && f.caller)) throw fail(404, GONE);
+  return fileId;
+}
+
 // 40 wrong keys in ten minutes from one address and it has to wait.
 const misses = new Map();
 function limited(ip) { const m = misses.get(ip); return !!m && Date.now() - m.at < 600000 && m.n >= 40; }
@@ -91,4 +99,4 @@ function missed(ip) {
   if (!m || Date.now() - m.at >= 600000) misses.set(ip, { n: 1, at: Date.now() }); else m.n++;
   if (misses.size > 5000) misses.clear();
 }
-module.exports = { current, create, off, read, write, jdOf, limited, missed };
+module.exports = { current, create, off, read, write, jdOf, fileOf, limited, missed };

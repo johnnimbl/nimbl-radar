@@ -563,14 +563,16 @@ const guest = (fn) => async (req, res) => {
 };
 app.get(["/c", "/call"], (req, res) => { res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" }); res.sendFile(path.join(__dirname, "..", "public", "call.html")); });
 app.get("/api/call", guest((req, key) => calllink.read(pool, key)));
-app.get("/api/call/jd/:key", async (req, res) => {
+const guestFile = (send) => async (req, res) => {
   res.set({ "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" });
   if (calllink.limited(req.ip)) return res.status(429).send("Too many tries. Wait ten minutes and open the link again.");
-  try { await sendJdPdf(req, res, await calllink.jdOf(pool, req.params.key)); } catch (err) {
+  try { await send(req, res); } catch (err) {
     if (err.status === 404) calllink.missed(req.ip); else if (!err.status) console.error(err);
-    res.status(err.status || 500).send(err.status ? err.message : "Failed to build the PDF.");
+    res.status(err.status || 500).send(err.status ? err.message : "That didn't open. Try again.");
   }
-});
+};
+app.get("/api/call/jd/:key", guestFile(async (req, res) => sendJdPdf(req, res, await calllink.jdOf(pool, req.params.key))));
+app.get("/api/call/file/:id/:key", guestFile(async (req, res) => sendTalentFile(res, await calllink.fileOf(pool, req.params.id, req.params.key))));
 app.put("/api/call", guest((req, key) => calllink.write((who) => actorPool(pool, who), pool, key, req.body)));
 app.post("/api/screenings", ensureAuthenticated, screen((req, db) => screening.create(db, req.body || {}, emailOf(req))));
 app.put("/api/screenings/:id", ensureAuthenticated, screen((req, db) => screening.update(db, req.params.id, req.body || {})));
@@ -756,9 +758,9 @@ app.post(
     } catch (err) { console.error(err); res.status(500).json({ error: "Couldn't read that file." }); }
   }
 );
-app.get("/api/talent-files/:id", ensureAuthenticated, async (req, res) => {
+async function sendTalentFile(res, id) {
   try {
-    const f = await talent.getTalentFile(pool, req.params.id);
+    const f = await talent.getTalentFile(pool, id);
     if (!f) return res.status(404).send("File not found.");
     res.set({
       "Content-Type": f.contentType,
@@ -769,7 +771,8 @@ app.get("/api/talent-files/:id", ensureAuthenticated, async (req, res) => {
     });
     res.end(f.data);
   } catch (err) { console.error(err); res.status(500).send("Failed to load the file."); }
-});
+}
+app.get("/api/talent-files/:id", ensureAuthenticated, (req, res) => sendTalentFile(res, req.params.id));
 app.put("/api/talent-files/:id", ensureAuthenticated, async (req, res) => {
   try { res.json(await talent.getTalent(pool, await extCandidate.setFileKind(actorPool(pool, emailOf(req)), req.params.id, (req.body || {}).kind))); }
   catch (err) { if (!err.status) console.error(err); res.status(err.status || 500).json({ error: err.status ? err.message : "Couldn't change that." }); }

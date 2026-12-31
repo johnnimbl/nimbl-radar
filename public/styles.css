@@ -1487,3 +1487,7 @@ button.sum-fact{background:none;color:var(--ink);font:inherit;text-align:left;cu
 .gc-end{text-align:center;padding:60px 10px;} .gc-end h2{font-size:1.5rem;}
 @media (max-width:560px){.ck-link{flex-direction:column;} .gc .ck-head{flex-direction:column;} .gc .ck-btns{justify-content:flex-start;}}
 .ck .ck-links{display:flex;gap:18px;flex-wrap:wrap;margin:0;font-weight:600;} .ck-links a{color:var(--teal);}
+/* Documents on a call sheet */
+.ck .ck-docs{list-style:none;margin:0 0 12px;padding:0;} .ck .ck-docs li{display:flex;flex-direction:column;gap:2px;margin:0;padding:12px 0;border-bottom:1px solid var(--hair);} .ck-docs a{color:var(--ink);font-weight:600;overflow-wrap:anywhere;} .ck-docs span{color:var(--ink-soft);font-size:.92rem;}
+.ck .ck-docs li:first-child{padding-top:2px;}
+@media (max-width:560px){.gc .ck-tabs{top:0;} .ck-tabs button{font-size:.84rem;padding:10px 4px;}}

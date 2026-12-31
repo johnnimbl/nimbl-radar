@@ -139,7 +139,16 @@ async function row(pool, id) {
   if (!r.rowCount) throw fail(404, "That screening sheet no longer exists.");
   return r.rows[0];
 }
-const get = async (pool, id) => toJson(await row(pool, id), true);
+// Their documents, CV first. `caller`: what someone with a private link may open too: what the candidate sent, never
+// call notes or anything filed as "Other", which could be a contract.
+const FOR_CALLER = ["CV", "Work sample", "LinkedIn PDF"];
+async function get(pool, id) {
+  const r = await row(pool, id), out = toJson(r, true);
+  const f = (await pool.query("select id, name, kind, uploaded_at from talent_files where talent_id = $1 order by uploaded_at desc", [r.talent_id])).rows;
+  const at = (k) => (FOR_CALLER.indexOf(k) + 1) || 9;
+  out.files = f.map((x) => ({ id: x.id, name: x.name, kind: x.kind, date: x.uploaded_at.toISOString().slice(0, 10), caller: FOR_CALLER.includes(x.kind) })).sort((a, b) => at(a.kind) - at(b.kind));
+  return out;
+}
 
 async function create(pool, body, email) {
   const t = await pool.query("select 1 from talent where id = $1", [String(body.talentId)]);

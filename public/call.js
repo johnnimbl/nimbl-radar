@@ -87,6 +87,10 @@
       '<div class="ck-card"><h3>US hours</h3>' + seg("usHours") + area("Gaps", "gaps", 2) + area("Samples asked for", "samples", 2) + area("Next step", "nextStep", 2) + '</div>' +
       (s.finished ? '<div class="ck-done"><span>✓ Sent. You can still change your notes until they\'re signed off.</span></div>' : '<button type="button" class="btn btn-primary ck-next" data-finish>I\'ve finished: send my notes</button>');
   }
+  function docs() {
+    return '<div class="ck-card"><h3>Documents from ' + esc(first()) + '</h3>' + (s.files.length ? '<ul class="ck-docs">' + s.files.map(function (f) {
+      return '<li><a href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer">' + esc(f.name) + '</a><span>' + esc(f.kind) + '</span></li>'; }).join("") + '</ul><p class="ck-sub">They open in a new tab, so your notes stay where they are. Please don\'t pass them on.</p>' : '<p class="ck-sub">Nothing yet.</p>') + '</div>';
+  }
   function when() {
     if (!s.callDate) return "";
     var d = s.callDate.split("-");
@@ -95,7 +99,7 @@
   function draw() {
     box.innerHTML = '<header class="ck-head"><div><h2>' + esc(s.name) + '</h2><p>' + esc(s.roleTitle) + (s.company ? " · " + esc(s.company) : "") + (when() ? "<br>" + esc(when()) : "") + (s.headline ? "<br>" + esc(s.headline) + (s.location ? ", " + esc(s.location) : "") : "") + '</p></div><div class="ck-btns">' +
       (s.meetLink ? '<a class="btn btn-primary" href="' + esc(s.meetLink) + '" target="_blank" rel="noopener noreferrer">Join the call</a>' : "") + (s.jd ? '<a class="btn" href="' + esc(s.jd) + '" target="_blank" rel="noopener noreferrer">Job description</a>' : "") + (s.linkedin ? '<a class="btn" href="' + esc(s.linkedin) + '" target="_blank" rel="noopener noreferrer">LinkedIn</a>' : "") + '</div></header>' +
-      '<div class="ck-tabs" role="tablist">' + [["prep", "1. Prepare"], ["call", "2. Call"], ["after", "3. Notes"]].map(function (x) { return '<button type="button" role="tab" aria-selected="' + (tab === x[0]) + '" data-tab="' + x[0] + '">' + x[1] + '</button>'; }).join("") + '</div>' + (tab === "prep" ? prep() : tab === "call" ? callTab() : after());
+      '<div class="ck-tabs" role="tablist">' + [["prep", "1. Prepare"], ["call", "2. Call"], ["after", "3. Notes"], ["docs", "Documents"]].map(function (x) { return '<button type="button" role="tab" aria-selected="' + (tab === x[0]) + '" data-tab="' + x[0] + '">' + x[1] + '</button>'; }).join("") + '</div>' + (tab === "prep" ? prep() : tab === "call" ? callTab() : tab === "docs" ? docs() : after());
   }
 
   /* ---- events ---- */
@@ -127,7 +131,7 @@
   if (!key) return end("This link isn't complete", "Copy the whole link from the message and open it again.");
   call("GET").then(function (r) {
     s = r; depth = r.depth; document.title = "Call sheet: " + r.name;
-    try { tab = /^(prep|call|after)$/.test(window.sessionStorage.getItem("call-tab") || "") ? window.sessionStorage.getItem("call-tab") : r.finished ? "after" : "prep"; } catch (x) { /* fine */ }
+    try { tab = /^(prep|call|after|docs)$/.test(window.sessionStorage.getItem("call-tab") || "") ? window.sessionStorage.getItem("call-tab") : r.finished ? "after" : "prep"; } catch (x) { /* fine */ }
     draw();
   }).catch(function (e) { end(e.status === 410 ? "This call is signed off" : e.status ? "This link isn't working" : "Can't reach Radar", e.status ? e.message : "Check your connection, then refresh the page."); });
 })();
