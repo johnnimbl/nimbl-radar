@@ -1,4 +1,5 @@
 require("dotenv").config();
+const fs = require("fs");
 const path = require("path");
 const express = require("express");
 const passport = require("passport");
@@ -561,7 +562,10 @@ const guest = (fn) => async (req, res) => {
     res.status(err.status || 500).json({ error: err.status ? err.message : "That didn't save. Try again." });
   }
 };
-app.get(["/c", "/call"], (req, res) => { res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" }); res.sendFile(path.join(__dirname, "..", "public", "call.html")); });
+app.get(["/c", "/call"], (req, res) => { res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" }); 
+  const origin = (process.env.PUBLIC_URL || req.protocol + "://" + req.get("host")).replace(/\/+$/, "").replace(/["<>&]/g, "");
+  res.type("html").send(fs.readFileSync(path.join(__dirname, "..", "public", "call.html"), "utf8").replace("{{origin}}", origin));
+});
 app.get("/api/call", guest((req, key) => calllink.read(pool, key)));
 const guestFile = (send) => async (req, res) => {
   res.set({ "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" });
