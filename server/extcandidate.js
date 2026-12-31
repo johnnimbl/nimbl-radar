@@ -404,7 +404,9 @@ async function home(pool) {
   };
 }
 
-async function search(pool, text) {
+// Names first, whoever they belong to. Then candidates, asked the same way as on Radar's own Talent search ("dev in
+// Colombia", "certified in Data Cloud"). Then clients whose job title fits.
+async function search(pool, text, me) {
   const words = fold(text).split(" ").filter(Boolean);
   if (words.join("").length < 2) return { items: [] };
   const [t, c, l] = await Promise.all([
@@ -422,7 +424,13 @@ async function search(pool, text) {
   c.rows.forEach((r) => test(r.name, r.title + " " + r.company, { kind: "Client", id: r.id, leadId: r.lead_id, sub: [r.title, r.company].filter(Boolean).join(" · "), linkedin: r.linkedin }));
   l.rows.forEach((r) => test(r.company, "", { kind: "Company", leadId: r.id, sub: r.status, linkedin: "" }));
   hits.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
-  return { items: hits.slice(0, 20).map((h) => ({ kind: h.kind, id: h.id || "", leadId: h.leadId || "", name: h.name, sub: h.sub || "", linkedin: h.linkedin || "" })) };
+  const asked = await require("./talentsearch").find(pool, { q: String(text || "").slice(0, 300) }, me);
+  const question = asked.filters.some((f) => f.type !== "word"), named = hits.filter((h) => h.rank < 2), seen = new Set(named.filter((h) => h.kind === "Talent").map((h) => h.id));
+  const found = asked.items.filter((p) => !seen.has(p.id)).map((p) => ({ kind: "Talent", id: p.id, name: p.name, linkedin: p.linkedin, sub: [shortHeadline(p.headline), p.location].filter(Boolean).join(" · "), why: (p.why || [])[0] || "" }));
+  found.forEach((p) => seen.add(p.id));
+  // Half-typed words ("archit") still find people, but not once it's a question Radar understands.
+  const rest = hits.filter((h) => h.rank === 2 && (h.kind !== "Talent" || (!question && !seen.has(h.id)))), all = named.concat(found, rest);
+  return { total: all.length, understood: question ? asked.filters.map((f) => f.label) : [], unsure: question ? asked.unsure.map((p) => p.name) : [], items: all.slice(0, 30).map((h) => ({ kind: h.kind, id: h.id || "", leadId: h.leadId || "", name: h.name, sub: h.sub || "", linkedin: h.linkedin || "", why: h.why || "" })) };
 }
 
 module.exports = { setFileKind, fileKind, useWords, journey, addNote, setAbout, addFile, deleteFile, deleteNote, findByName, saveMessages, suggestRoles, suggestPeople, markRole, home, search, readPerson, scoreRole, rank };

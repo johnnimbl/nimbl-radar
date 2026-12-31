@@ -89,10 +89,16 @@
     return '<div class="gs"><input type="search" id="gs" placeholder="Search people and companies" aria-label="Search people and companies" autocomplete="off" value="' + esc(value) + '"><div class="gs-list" id="gs-list" hidden></div></div>';
   }
   // Results under the search box. People open on LinkedIn when Radar has their profile.
-  function hits(items, ctx) {
-    if (!items.length) return "<p>Nobody in Radar matches that.</p>";
-    return items.slice(0, 8).map((h) => '<a ' + profileAttrs(ctx, h.linkedin, h.kind === "Talent" ? talentHash(h) : leadHash({ leadId: h.leadId, contactId: h.kind === "Client" ? h.id : "" })) + '><span class="gs-kind">' + h.kind +
-      '</span><span class="gs-text"><strong>' + esc(h.name) + "</strong><span>" + esc(h.sub) + "</span></span></a>").join("") + (items.length > 8 ? "<p>Keep typing to narrow it down.</p>" : "");
+  // r: { items, total, understood, unsure } from Radar. A question shows how it was understood and links to the full search.
+  function hits(r, ctx) {
+    const items = r.items || [], asked = r.understood || [], unsure = r.unsure || [], total = r.total || items.length;
+    const all = asked.length ? '<a class="gs-all" target="_blank" rel="noopener" href="' + esc(ctx.radarUrl + "/#talent/search/" + encodeURIComponent(ctx.q)) + '">' + (items.length ? "See them all in Radar" : "Open this search in Radar") + " ↗</a>" : "";
+    return (asked.length ? '<p class="gs-asked">' + asked.map((x) => "<span>" + esc(x) + "</span>").join("") + "</p>" : "") +
+      (items.length ? "" : "<p>Nobody in Radar matches " + (asked.length > 1 ? "all of that" : "that") + ".</p>") +
+      items.map((h) => '<a class="gs-hit" ' + profileAttrs(ctx, h.linkedin, h.kind === "Talent" ? talentHash(h) : leadHash({ leadId: h.leadId, contactId: h.kind === "Client" ? h.id : "" })) + '><span class="gs-kind">' + h.kind +
+        '</span><span class="gs-text"><strong>' + esc(h.name) + "</strong><span>" + esc(h.sub) + "</span>" + (h.why ? '<span class="gs-why">' + esc(h.why) + "</span>" : "") + "</span></a>").join("") +
+      (total > items.length ? "<p>And " + (total - items.length) + " more.</p>" : "") +
+      (unsure.length ? "<p>Could also fit, but Radar doesn't know their country: " + esc(unsure.slice(0, 5).join(", ")) + (unsure.length > 5 ? " and " + (unsure.length - 5) + " more" : "") + ".</p>" : "") + all;
   }
 
   function delta(now, before, period) {

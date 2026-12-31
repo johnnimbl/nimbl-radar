@@ -51,7 +51,7 @@ document.addEventListener("input", (e) => {
     const box2 = document.getElementById("gs-list");
     if (q !== query.trim() || !box2) return;
     box2.hidden = false;
-    box2.innerHTML = r && r.ok ? window.RadarHome.hits(r.data.items, { radarUrl, popup: true }) : "<p>Couldn't search just now.</p>";
+    box2.innerHTML = r && r.ok ? window.RadarHome.hits(r.data, { radarUrl, popup: true, q: q }) : "<p>Couldn't search just now.</p>";
   }, 250);
 });
 

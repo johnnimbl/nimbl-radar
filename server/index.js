@@ -181,7 +181,7 @@ extApi.get("/home", wrap(async (req) => {
   const [base, more] = await Promise.all([ext.home(pool, { me: req.query.scope === "me" ? req.extUser : "" }), extCandidate.home(pool)]);
   return Object.assign(base, more);
 }));
-extApi.get("/search", wrap((req) => extCandidate.search(pool, req.query.q)));
+extApi.get("/search", wrap((req) => extCandidate.search(pool, req.query.q, req.extUser)));
 extApi.get("/talent/:id", wrap(async (req) => {
   const t = await extCandidate.journey(pool, req.params.id);
   if (!t) throw Object.assign(new Error("That candidate isn't in Radar any more."), { status: 404 });

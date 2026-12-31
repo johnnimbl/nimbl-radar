@@ -33,6 +33,11 @@ test("questions in plain words", () => {
   assert.deepStrictEqual(ask("Java or Python"), ["Java or Python"]); assert.deepStrictEqual(ask("Java and Python"), ["Java", "Python"]);
   assert.deepStrictEqual(ask("who hasn't replied"), ["Hasn't replied"]); assert.deepStrictEqual(ask("never contacted"), ["Never contacted"]);
   assert.deepStrictEqual(ask("Contacted about Marketing Cloud, never replied"), ["Hasn't replied about Salesforce Marketing Cloud"]);
+  assert.deepStrictEqual(ask("change managers in Mexico"), ["In Mexico", "Change Management"]);
+  assert.deepStrictEqual(ask("prosci certified"), ["Certificate: Prosci"]);
+  { const p = (headline, text) => T.forPerson({ headline, text, skills: [] }).includes("Change Management");
+    assert.ok(p("HR Leader & Change Management Consultant", "") && p("Learning Designer | Prosci Certified", "") && p("Instructional Designer | Learning & Change Lead", "") && p("Consultora", "Gesti\u00f3n del cambio. ".repeat(5)));
+    assert.ok(!p("Salesforce Business Analyst", "change management twice, change management") && !p("Developer", "change the lead status")); }
   assert.deepStrictEqual(ask("BA romania"), ["In Romania", "Salesforce Consultant / BA"]);
   assert.deepStrictEqual(ask("someone who is a dev in Colombia"), ["In Colombia", "Developer"]);
   assert.deepStrictEqual(ask("java devs in Brasil or Czech Republic"), ["In Czechia or Brazil", "Java", "Developer"]);

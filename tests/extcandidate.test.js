@@ -111,5 +111,8 @@ test("journey, messages and matches", { skip: !DB && "set TEST_DATABASE_URL" }, 
   assert.strictEqual(L.contact, null);
   assert.strictEqual((await require("../server/ext").lookup(pool, { linkedin: "", name: "zoe test" + n })).talent.id, id); // from messages: name only
   assert.ok((await X.search(pool, "zoe test" + n)).items.some((h) => h.id === id));
+  { const q = "qs" + n; for (const [i, l, h] of [["1", "Greater Buenos Aires", "Salesforce Developer"], ["2", "Lima, Peru", "Salesforce Developer"], ["3", "Rosario, Argentina", "Learning & Development"]]) await pool.query("insert into talent (id, name, location, headline) values ($1,$2,$3,$4)", [q + i, q + " " + i, l, h]);
+    const r = await X.search(pool, "dev in Argentina", "john@nimbl.ai"); assert.deepStrictEqual(r.understood, ["In Argentina", "Developer"]); assert.deepStrictEqual(r.items.filter((h) => h.id.startsWith(q)).map((h) => h.id), [q + "1"]);
+    const part = await X.search(pool, q.slice(0, -1)); assert.ok(part.items.length === 3 && !part.understood.length, "half a name still works"); await pool.query("delete from talent where id like $1", [q + "%"]); }
   assert.ok((await X.home(pool)).talent.toAnswer.some((p) => p.id === id));
 });

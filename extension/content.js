@@ -1011,12 +1011,12 @@
     const r = await api("GET", "/search?q=" + encodeURIComponent(q));
     if (q !== S.query.trim() || !box()) return;
     box().hidden = false;
-    box().innerHTML = r && r.ok ? window.RadarHome.hits(r.data.items, { radarUrl: r.radarUrl }) : "<p>Couldn't search just now.</p>";
+    box().innerHTML = r && r.ok ? window.RadarHome.hits(r.data, { radarUrl: r.radarUrl, q: q }) : "<p>Couldn't search just now.</p>";
   }
   root.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && S.pdfMenu) { closeMenu(); const m = root.getElementById("rp-pdfbtn"); if (m) m.focus(); return; }
     if (e.target.id !== "gs") return;
-    const l = root.getElementById("gs-list"), a = l && !l.hidden && l.querySelector("a");
+    const l = root.getElementById("gs-list"), a = l && !l.hidden && (l.querySelector(".gs-all") || l.querySelector("a")); // a question opens the full search, a name opens the first person
     if (e.key === "Escape") { S.query = ""; e.target.value = ""; if (l) l.hidden = true; } else if (e.key === "Enter" && a) a.click();
   });
   // Keep LinkedIn's keyboard shortcuts from firing while typing in the panel.
