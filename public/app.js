@@ -3933,32 +3933,29 @@
     var last = leadLastActivity(l);
     var today = todayStr();
     var due = isIsoDate(ci.nextCheckIn) && ci.nextCheckIn <= today;
-    var placedHtml = placed.length ? placed.map(function (c) {
-      var start = c.startDate || "";
-      var mo = monthsSince(start);
-      var end = c.endDate || "";
-      var endDays = isIsoDate(end) ? diffDays(end, today) : null;
-      return '<div class="acc-row">' +
-        '<div class="acc-who"><strong>' + escapeHtml(c.name || "(no name)") + '</strong>' + (c.jobTitle ? ' · ' + escapeHtml(c.jobTitle) : '') + '</div>' +
-        '<div class="acc-meta">' + (start ? 'Started ' + fmtDate(start) + (mo !== null ? ' · ' + (mo === 0 ? 'under a month' : mo + (mo === 1 ? ' month' : ' months')) : '') : 'Start date not set') +
-          (endDays !== null ? ' · <span class="' + (endDays <= 30 ? 'acc-warn' : '') + '">Contract ends ' + fmtDate(end) + (endDays >= 0 ? ' (' + endDays + 'd)' : ' (ended)') + '</span>' : '') + '</div>' +
-        (readOnly ? '' : '<label class="acc-end">Started <input type="date" value="' + escapeHtml(start) + '" data-hi-start="' + escapeHtml(c.id) + '"></label><label class="acc-end">Contract end <input type="date" value="' + escapeHtml(end) + '" data-hi-end="' + escapeHtml(c.id) + '"></label>') +
-      '</div>';
-    }).join("") : '<p class="acc-empty">Nobody placed yet. Move someone to Placed on a job above.</p>';
+    // How long they've been there: days for the first two months, then months.
+    function since(start) {
+      var n = isIsoDate(start) ? diffDays(today, start) : null, mo = monthsSince(start);
+      return n === null ? "" : n < 0 ? "starts in " + (-n) + (n === -1 ? " day" : " days") : n === 0 ? "today" : n < 60 ? n + (n === 1 ? " day" : " days") + " so far" : mo + " months so far";
+    }
+    function dateCell(label, value, attr, note, who) {
+      return '<div class="acc-date"><span class="acc-l">' + label + '</span>' + (readOnly ? '<span>' + (value ? fmtDate(value) : "Not set") + '</span>' : '<input type="date" value="' + escapeHtml(value) + '" ' + attr + ' aria-label="' + label + ', ' + escapeHtml(who) + '">') + (note ? '<small>' + note + '</small>' : '') + '</div>';
+    }
+    var placedHtml = placed.length ? '<ul class="acc-list">' + placed.map(function (c) {
+      var end = c.endDate || "", left = isIsoDate(end) ? diffDays(end, today) : null;
+      var endNote = left === null ? "" : '<span class="' + (left <= 30 ? 'acc-warn' : '') + '">' + (left < 0 ? "ended" : left === 0 ? "ends today" : left + (left === 1 ? " day" : " days") + " left") + '</span>';
+      return '<li><div class="acc-who"><button type="button" class="acc-name" data-action="talent-open" data-tid="' + escapeHtml(c.talentId) + '">' + escapeHtml(c.name || "(no name)") + '</button>' + (c.jobTitle ? '<span>' + escapeHtml(c.jobTitle) + '</span>' : '') + '</div>' +
+        dateCell("Started", c.startDate || "", 'data-hi-start="' + escapeHtml(c.id) + '"', since(c.startDate || ""), c.name || "") + dateCell("Contract ends", end, 'data-hi-end="' + escapeHtml(c.id) + '"', endNote, c.name || "") + '</li>';
+    }).join("") + '</ul>' : '<p class="acc-empty">Nobody placed yet. Move someone to Placed on a job above.</p>';
+    function fact(label, value, note, cls) { return '<div class="acc-f' + (cls ? ' ' + cls : '') + '"><span class="acc-l">' + label + '</span><strong>' + value + '</strong>' + (note ? '<small>' + note + '</small>' : '') + '</div>'; }
     return '<section class="cc-sec acc"><h3>Client account</h3>' +
-      '<div class="acc-stats">' +
-        '<div><span class="mono">' + placed.length + '</span> placed</div>' +
-        '<div><span class="mono">' + inProcess.length + '</span> in process</div>' +
-        '<div><span class="mono">' + openRoleCount(l) + '</span> open role' + (openRoleCount(l) === 1 ? '' : 's') + '</div>' +
-        '<div>Last touch <strong>' + (last ? fmtDate(last) : 'none') + '</strong></div>' +
+      '<div class="acc-facts">' +
+        fact("Placed", placed.length) + fact("In process", inProcess.length) + fact("Open jobs", openRoleCount(l)) +
+        (main ? fact("Main contact", escapeHtml(main.name || "(unnamed)"), [main.title, main.owner ? main.owner + "'s contact" : ""].filter(Boolean).map(escapeHtml).join(" · "), "acc-wide") : "") +
+        fact("Last contact", last ? fmtDate(last) : "None logged") +
+        '<label class="acc-f"><span class="acc-l">Next check-in' + (due ? ' <span class="due-badge due-overdue">Due</span>' : '') + '</span><input type="date" value="' + escapeHtml(ci.nextCheckIn || "") + '" data-action="set-checkin" data-id="' + l.id + '"' + d + '></label>' +
       '</div>' +
-      '<div class="acc-main">' +
-        (main ? '<div class="acc-contact">Main contact: <strong>' + escapeHtml(main.name || "(unnamed)") + '</strong>' + (main.title ? ' · ' + escapeHtml(main.title) : '') +
-          (main.owner ? ' <span class="owner-badge">' + escapeHtml(main.owner) + '\'s contact</span>' : '') + '</div>' : '') +
-        '<label class="acc-check">Next check-in <input type="date" value="' + escapeHtml(ci.nextCheckIn || "") + '" data-action="set-checkin" data-id="' + l.id + '"' + d + '>' +
-          (due ? '<span class="due-badge due-overdue">Due</span>' : '') + '</label>' +
-      '</div>' +
-      '<h4>Placed</h4>' + placedHtml +
+      '<h4>People placed here</h4>' + placedHtml +
     '</section>';
   }
 
