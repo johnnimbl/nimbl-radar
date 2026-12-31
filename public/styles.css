@@ -1486,3 +1486,4 @@ button.sum-fact{background:none;color:var(--ink);font:inherit;text-align:left;cu
 .gc-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;} .gc-bar [role=status]{font-size:.9rem;color:var(--ink-soft);} .gc-bar .bad{color:var(--critical);font-weight:700;}
 .gc-end{text-align:center;padding:60px 10px;} .gc-end h2{font-size:1.5rem;}
 @media (max-width:560px){.ck-link{flex-direction:column;} .gc .ck-head{flex-direction:column;} .gc .ck-btns{justify-content:flex-start;}}
+.ck .ck-links{display:flex;gap:18px;flex-wrap:wrap;margin:0;font-weight:600;} .ck-links a{color:var(--teal);}

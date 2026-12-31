@@ -211,12 +211,16 @@ window.RadarScreening = function (ctx) {
   function setLink(s, method) {
     return api(method, "/api/screenings/" + s.id + "/link").then(function (l) { links[s.id] = l; ctx.render(); return l; }).catch(say);
   }
+  function clientCard(s) {
+    var c = s.client || {}, links = (c.site ? '<a href="' + esc(c.site) + '" target="_blank" rel="noopener noreferrer">' + (c.careers ? "Careers page" : "Website") + ' ↗</a>' : "") + (c.linkedin ? '<a href="' + esc(c.linkedin) + '" target="_blank" rel="noopener noreferrer">LinkedIn page ↗</a>' : "");
+    return s.company && (c.about || links) ? '<div class="ck-card"><h3>The client: ' + esc(s.company) + '</h3>' + (c.about ? '<p>' + esc(c.about) + '</p>' : "") + (links ? '<p class="ck-links">' + links + '</p>' : "") + '</div>' : "";
+  }
   function renderPrep(s) {
     var soon = s.status === "prep" || s.status === "booked", b = s.brief, n = notesFor(s), a = s.about || {}, name = esc(first(s));
     var role = editing[s.id + "role"], who = editing[s.id + "who"], qs = editing[s.id + "qs"];
     return depthPicker(s) +
       '<div class="ck-card"><div class="ck-h"><h3>The role in 30 seconds</h3>' + edit(s, "role") + '</div>' + (role ? area("In plain English", "brief.summary", b.summary, 6) + area("What they must have", "brief.check", b.check, 4, "What the client won't do without")
-        : (rich(b.summary) || '<p class="ck-sub">Nothing written yet.</p>') + (b.check ? '<h4>What they must have</h4>' + rich(b.check) : "")) + '<p class="ck-warn">Don\'t name the client or quote a rate on the call.</p></div>' +
+        : (rich(b.summary) || '<p class="ck-sub">Nothing written yet.</p>') + (b.check ? '<h4>What they must have</h4>' + rich(b.check) : "")) + '<p class="ck-warn">Don\'t name the client or quote a rate on the call.</p></div>' + clientCard(s) +
       '<div class="ck-card"><div class="ck-h"><h3>About ' + name + '</h3>' + edit(s, "who") + '</div>' + (a.headline || a.location ? '<p><strong>' + esc(window.RadarTags.shortHeadline(a.headline)) + '</strong>' + (a.location ? (a.headline ? "<br>" : "") + esc(a.location) : "") + '</p>' : "") + (a.summary && !/^ranked /i.test(a.summary) ? '<p>' + esc(a.summary) + '</p>' : "") +
         (who ? area("Worth asking " + name, "prepNotes", s.prepNotes, 7, "Gaps in their profile, things to confirm. Start each line with a dash.") : n ? '<h4>Worth asking ' + name + '</h4>' + rich(n) : '<p class="ck-sub">Nothing noted to ask them in particular.</p>') + '</div>' +
       (b.terms.length ? '<div class="ck-card"><h3>Words explained</h3>' + b.terms.map(function (t) { return '<details><summary>' + esc(t.term) + '</summary><p>' + esc(t.meaning) + '</p></details>'; }).join("") + '</div>' : "") +

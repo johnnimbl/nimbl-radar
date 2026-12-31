@@ -61,9 +61,13 @@
     return '<div class="ck-card ck-kind"><h3>How long have you got?</h3><div class="ck-seg" role="group">' + Object.keys(DEPTH).map(function (k) { return '<button type="button" aria-pressed="' + (depth === k) + '" data-depth="' + k + '"><strong>' + DEPTH[k][0] + '</strong><small>' + DEPTH[k][1] + '</small></button>'; }).join("") + '</div><p class="ck-sub">' + shown().length + ' questions.</p></div>';
   }
   function asks() { return String(s.prepNotes || "").replace(/^\s*ask .{1,40} in particular:?\s*/i, "").trim(); }
+  function clientCard(s) {
+    var c = s.client || {}, links = (c.site ? '<a href="' + esc(c.site) + '" target="_blank" rel="noopener noreferrer">' + (c.careers ? "Careers page" : "Website") + ' ↗</a>' : "") + (c.linkedin ? '<a href="' + esc(c.linkedin) + '" target="_blank" rel="noopener noreferrer">LinkedIn page ↗</a>' : "");
+    return s.company && (c.about || links) ? '<div class="ck-card"><h3>The client: ' + esc(s.company) + '</h3>' + (c.about ? '<p>' + esc(c.about) + '</p>' : "") + (links ? '<p class="ck-links">' + links + '</p>' : "") + '</div>' : "";
+  }
   function prep() {
     var b = s.brief, n = asks();
-    return kind() + '<div class="ck-card"><h3>The role in 30 seconds</h3>' + rich(b.summary) + (b.check ? '<h4>What they must have</h4>' + rich(b.check) : "") + '<p class="ck-warn">The client is ' + (s.company ? "<strong>" + esc(s.company) + "</strong>, but don\'t" : "confidential: don\'t") + ' name them or quote a rate on the call.</p></div>' +
+    return kind() + '<div class="ck-card"><h3>The role in 30 seconds</h3>' + rich(b.summary) + (b.check ? '<h4>What they must have</h4>' + rich(b.check) : "") + '<p class="ck-warn">The client is ' + (s.company ? "<strong>" + esc(s.company) + "</strong>, but don\'t" : "confidential: don\'t") + ' name them or quote a rate on the call.</p></div>' + clientCard(s) +
       (n ? '<div class="ck-card"><h3>Worth asking ' + esc(first()) + '</h3>' + rich(n) + '</div>' : "") +
       (b.terms.length ? '<div class="ck-card"><h3>Words explained</h3>' + b.terms.map(function (t) { return '<details><summary>' + esc(t.term) + '</summary><p>' + esc(t.meaning) + '</p></details>'; }).join("") + '</div>' : "") +
       '<div class="ck-card"><h3>The questions</h3><ol class="ck-ol">' + shown().map(function (q) { return '<li>' + esc(q.q) + '</li>'; }).join("") + '</ol></div><button type="button" class="btn btn-primary ck-next" data-tab="call">Start the call</button>';

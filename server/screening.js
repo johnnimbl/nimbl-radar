@@ -98,8 +98,17 @@ function starter(jd) {
   };
 }
 
-const SELECT = `select s.*, t.name talent_name, t.headline talent_headline, t.location talent_location, t.linkedin talent_linkedin, t.summary talent_summary, t.rate talent_rate, l.company from screenings s
+const SELECT = `select s.*, t.name talent_name, t.headline talent_headline, t.location talent_location, t.linkedin talent_linkedin, t.summary talent_summary, t.rate talent_rate, l.company, l.company_profile, l.website company_site, l.client_info->>'linkedin' company_linkedin from screenings s
   join talent t on t.id = s.talent_id left join leads l on l.id = s.lead_id`;
+
+// Who the client is, from the company's own page in Radar. What it says about their job ads is no use on a call.
+const JOB_ADS = /careers? (board|page|site)|jobs? (board|page|posting)|roles page|\bopenings?\b|\breqs\b|open (\S+ ){0,3}(roles|positions)|currently lists|\bpost(ed|ing)\b|\bbench\b|\bATS\b|\bis also live\b/i;
+function clientOf(r) {
+  const web = (u, ok) => { try { const x = new URL(String(u || "").trim()); return /^https?:$/.test(x.protocol) && (!ok || ok.test(x.hostname)) ? x.href : ""; } catch (e) { return ""; } };
+  const all = String(r.company_profile || "").trim().split(/(?<=[.!?])\s+(?=[A-Z0-9])/), kept = all.filter((x) => !JOB_ADS.test(x));
+  const site = web(r.company_site);
+  return { about: (kept.length ? kept : all.slice(0, 1)).join(" ").slice(0, 900), site, careers: /(^|\.)(rippling|greenhouse|lever|ashbyhq|workable|bamboohr|breezy|jobvite|recruitee|teamtailor)\./i.test(site ? new URL(site).hostname : ""), linkedin: web(r.company_linkedin, /(^|\.)linkedin\.com$/) };
+}
 
 function toJson(r, full) {
   const questions = withQuick(cleanQuestions(r.questions));
@@ -114,7 +123,7 @@ function toJson(r, full) {
     asked: questions.filter((q) => obj(obj(r.answers)[q.id]).done).length, total: questions.length,
     reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at ? r.reviewed_at.toISOString() : "", updatedAt: r.updated_at.toISOString(),
   };
-  if (full) Object.assign(out, { brief: cleanBrief(r.brief), questions, answers: obj(r.answers), prepNotes: r.prep_notes, transcript: r.transcript, suggestions,
+  if (full) Object.assign(out, { brief: cleanBrief(r.brief), questions, answers: obj(r.answers), prepNotes: r.prep_notes, transcript: r.transcript, suggestions, client: clientOf(r),
     about: { headline: r.talent_headline || "", location: r.talent_location || "", linkedin: r.talent_linkedin || "", summary: r.talent_summary || "", rate: r.talent_rate || "" } });
   return out;
 }

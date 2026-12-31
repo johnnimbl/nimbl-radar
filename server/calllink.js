@@ -50,7 +50,7 @@ function guestView(s, link) {
   return {
     name: s.talentName, headline: s.about.headline, location: s.about.location, linkedin: /^https:\/\/([a-z]+\.)?linkedin\.com\//.test(s.about.linkedin) ? s.about.linkedin : "",
     // The job description opens in its own tab, so its address carries a key that opens nothing else.
-    company: s.company, jd: s.jdId ? "/api/call/jd/" + s.id + "." + keyFor(s.id, link.nonce, "jd") : "",
+    company: s.company, client: s.client, jd: s.jdId ? "/api/call/jd/" + s.id + "." + keyFor(s.id, link.nonce, "jd") : "",
     roleTitle: s.roleTitle, interviewer: s.interviewer, callDate: s.callDate, callTime: s.callTime, meetLink: /^https:\/\/meet\.google\.com\//.test(s.meetLink) ? s.meetLink : "",
     depth: s.depth, brief: s.brief, prepNotes: s.prepNotes, questions: s.questions, answers: s.answers, outcome: s.outcome, finished: !!link.finished_at,
   };
