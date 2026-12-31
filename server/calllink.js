@@ -2,7 +2,8 @@
 // The link is /call#<sheet id>.<key>. The part after # never reaches the server's address logs: the page
 // sends it in a header. The key is worked out from SESSION_SECRET and a random value kept per link, so the
 // database alone can't be used to open one. A new link, or turning it off, stops the old one straight away.
-// It never sends the client's name, the candidate's rate or files, the transcript, or anyone else's sheet.
+// It shows the client and the Nimbl job description for this call, never the candidate's rate or files,
+// the transcript, or anyone else's sheet.
 const crypto = require("crypto");
 const screening = require("./screening");
 
@@ -11,9 +12,9 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 const GONE = "This link doesn't work any more. Ask whoever sent it for a new one.";
 const day = (d) => d.toISOString().slice(0, 10);
 
-function keyFor(id, nonce) {
+function keyFor(id, nonce, use) {
   if (!process.env.SESSION_SECRET && process.env.NODE_ENV === "production") throw fail(500, "Links are off until SESSION_SECRET is set on the server.");
-  return crypto.createHmac("sha256", "radar-call-link:" + (process.env.SESSION_SECRET || "dev")).update(id + ":" + nonce).digest("base64url");
+  return crypto.createHmac("sha256", "radar-call-link:" + (process.env.SESSION_SECRET || "dev")).update(id + ":" + nonce + (use ? ":" + use : "")).digest("base64url");
 }
 const shape = (r) => (r ? { hash: r.screening_id + "." + keyFor(r.screening_id, r.nonce), until: day(r.expires_at), openedAt: r.opened_at ? r.opened_at.toISOString() : "", finishedAt: r.finished_at ? r.finished_at.toISOString() : "" } : { hash: "" });
 
@@ -37,10 +38,10 @@ async function off(pool, id) {
 }
 
 // For the person with the link. Every wrong key gets the same answer, whatever was wrong with it.
-async function open(pool, given) {
+async function open(pool, given, use) {
   const m = /^([a-zA-Z0-9_-]{4,80})\.([A-Za-z0-9_-]{43})$/.exec(String(given || ""));
   const r = m && (await pool.query("select * from screening_links where screening_id = $1 and expires_at > now()", [m[1]])).rows[0];
-  if (!r || !crypto.timingSafeEqual(Buffer.from(keyFor(r.screening_id, r.nonce)), Buffer.from(m[2]))) throw fail(404, GONE);
+  if (!r || !crypto.timingSafeEqual(Buffer.from(keyFor(r.screening_id, r.nonce, use)), Buffer.from(m[2]))) throw fail(404, GONE);
   const s = await screening.get(pool, r.screening_id).catch(() => { throw fail(404, GONE); });
   if (s.status === "reviewed") throw fail(410, "This call has been signed off, so the sheet is closed. Thank you!");
   return { s, link: r };
@@ -48,6 +49,8 @@ async function open(pool, given) {
 function guestView(s, link) {
   return {
     name: s.talentName, headline: s.about.headline, location: s.about.location, linkedin: /^https:\/\/([a-z]+\.)?linkedin\.com\//.test(s.about.linkedin) ? s.about.linkedin : "",
+    // The job description opens in its own tab, so its address carries a key that opens nothing else.
+    company: s.company, jd: s.jdId ? "/api/call/jd/" + s.id + "." + keyFor(s.id, link.nonce, "jd") : "",
     roleTitle: s.roleTitle, interviewer: s.interviewer, callDate: s.callDate, callTime: s.callTime, meetLink: /^https:\/\/meet\.google\.com\//.test(s.meetLink) ? s.meetLink : "",
     depth: s.depth, brief: s.brief, prepNotes: s.prepNotes, questions: s.questions, answers: s.answers, outcome: s.outcome, finished: !!link.finished_at,
   };
@@ -67,6 +70,8 @@ async function write(poolFor, pool, given, body) {
   return guestView(await screening.update(db, s.id, patch), link);
 }
 
+const jdOf = async (pool, given) => (await open(pool, given, "jd")).s.jdId;
+
 // 40 wrong keys in ten minutes from one address and it has to wait.
 const misses = new Map();
 function limited(ip) { const m = misses.get(ip); return !!m && Date.now() - m.at < 600000 && m.n >= 40; }
@@ -75,4 +80,4 @@ function missed(ip) {
   if (!m || Date.now() - m.at >= 600000) misses.set(ip, { n: 1, at: Date.now() }); else m.n++;
   if (misses.size > 5000) misses.clear();
 }
-module.exports = { current, create, off, read, write, limited, missed };
+module.exports = { current, create, off, read, write, jdOf, limited, missed };

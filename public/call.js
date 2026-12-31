@@ -63,7 +63,7 @@
   function asks() { return String(s.prepNotes || "").replace(/^\s*ask .{1,40} in particular:?\s*/i, "").trim(); }
   function prep() {
     var b = s.brief, n = asks();
-    return kind() + '<div class="ck-card"><h3>The role in 30 seconds</h3>' + rich(b.summary) + (b.check ? '<h4>What they must have</h4>' + rich(b.check) : "") + '<p class="ck-warn">Don\'t name the client or quote a rate on the call.</p></div>' +
+    return kind() + '<div class="ck-card"><h3>The role in 30 seconds</h3>' + rich(b.summary) + (b.check ? '<h4>What they must have</h4>' + rich(b.check) : "") + '<p class="ck-warn">The client is ' + (s.company ? "<strong>" + esc(s.company) + "</strong>, but don\'t" : "confidential: don\'t") + ' name them or quote a rate on the call.</p></div>' +
       (n ? '<div class="ck-card"><h3>Worth asking ' + esc(first()) + '</h3>' + rich(n) + '</div>' : "") +
       (b.terms.length ? '<div class="ck-card"><h3>Words explained</h3>' + b.terms.map(function (t) { return '<details><summary>' + esc(t.term) + '</summary><p>' + esc(t.meaning) + '</p></details>'; }).join("") + '</div>' : "") +
       '<div class="ck-card"><h3>The questions</h3><ol class="ck-ol">' + shown().map(function (q) { return '<li>' + esc(q.q) + '</li>'; }).join("") + '</ol></div><button type="button" class="btn btn-primary ck-next" data-tab="call">Start the call</button>';
@@ -89,8 +89,8 @@
     return new Date(+d[0], d[1] - 1, +d[2]).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) + (s.callTime ? ", " + s.callTime + (/[a-z]/i.test(s.callTime) ? "" : " Spain time") : "");
   }
   function draw() {
-    box.innerHTML = '<header class="ck-head"><div><h2>' + esc(s.name) + '</h2><p>' + esc(s.roleTitle) + (when() ? "<br>" + esc(when()) : "") + (s.headline ? "<br>" + esc(s.headline) + (s.location ? ", " + esc(s.location) : "") : "") + '</p></div><div class="ck-btns">' +
-      (s.meetLink ? '<a class="btn btn-primary" href="' + esc(s.meetLink) + '" target="_blank" rel="noopener noreferrer">Join the call</a>' : "") + (s.linkedin ? '<a class="btn" href="' + esc(s.linkedin) + '" target="_blank" rel="noopener noreferrer">LinkedIn</a>' : "") + '</div></header>' +
+    box.innerHTML = '<header class="ck-head"><div><h2>' + esc(s.name) + '</h2><p>' + esc(s.roleTitle) + (s.company ? " · " + esc(s.company) : "") + (when() ? "<br>" + esc(when()) : "") + (s.headline ? "<br>" + esc(s.headline) + (s.location ? ", " + esc(s.location) : "") : "") + '</p></div><div class="ck-btns">' +
+      (s.meetLink ? '<a class="btn btn-primary" href="' + esc(s.meetLink) + '" target="_blank" rel="noopener noreferrer">Join the call</a>' : "") + (s.jd ? '<a class="btn" href="' + esc(s.jd) + '" target="_blank" rel="noopener noreferrer">Job description</a>' : "") + (s.linkedin ? '<a class="btn" href="' + esc(s.linkedin) + '" target="_blank" rel="noopener noreferrer">LinkedIn</a>' : "") + '</div></header>' +
       '<div class="ck-tabs" role="tablist">' + [["prep", "1. Prepare"], ["call", "2. Call"], ["after", "3. Notes"]].map(function (x) { return '<button type="button" role="tab" aria-selected="' + (tab === x[0]) + '" data-tab="' + x[0] + '">' + x[1] + '</button>'; }).join("") + '</div>' + (tab === "prep" ? prep() : tab === "call" ? callTab() : after());
   }
 

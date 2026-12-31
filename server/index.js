@@ -517,9 +517,9 @@ app.put("/api/job-descriptions/:id", ensureAuthenticated, async (req, res) => {
 app.delete("/api/job-descriptions/:id", ensureAuthenticated, async (req, res) => {
   try { await deleteJd(actorPool(pool, emailOf(req)), req.params.id); res.json({ ok: true }); } catch (err) { console.error(err); res.status(500).json({ error: "Failed to delete the job description." }); }
 });
-app.get("/api/job-descriptions/:id/pdf", ensureAuthenticated, async (req, res) => {
+async function sendJdPdf(req, res, id) {
   try {
-    const jd = await getJd(pool, req.params.id);
+    const jd = await getJd(pool, id);
     if (!jd) return res.status(404).send("Job description not found.");
     const pdf = await renderJobDescriptionPdf(jd);
     const name = "Nimbl.ai - " + ((jd.content && jd.content.title) || "Job description").replace(/[\\/:*?"<>|]+/g, " ").trim() + ".pdf";
@@ -531,7 +531,8 @@ app.get("/api/job-descriptions/:id/pdf", ensureAuthenticated, async (req, res) =
     });
     res.end(pdf);
   } catch (err) { console.error(err); res.status(500).send("Failed to build the PDF."); }
-});
+}
+app.get("/api/job-descriptions/:id/pdf", ensureAuthenticated, (req, res) => sendJdPdf(req, res, req.params.id));
 
 // --- Agent drafts (written by the morning scan; never sent by the app) ---------
 // --- Screening sheets (server/screening.js) --------------------------------------
@@ -561,6 +562,14 @@ const guest = (fn) => async (req, res) => {
 };
 app.get("/call", (req, res) => { res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" }); res.sendFile(path.join(__dirname, "..", "public", "call.html")); });
 app.get("/api/call", guest((req, key) => calllink.read(pool, key)));
+app.get("/api/call/jd/:key", async (req, res) => {
+  res.set({ "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" });
+  if (calllink.limited(req.ip)) return res.status(429).send("Too many tries. Wait ten minutes and open the link again.");
+  try { await sendJdPdf(req, res, await calllink.jdOf(pool, req.params.key)); } catch (err) {
+    if (err.status === 404) calllink.missed(req.ip); else if (!err.status) console.error(err);
+    res.status(err.status || 500).send(err.status ? err.message : "Failed to build the PDF.");
+  }
+});
 app.put("/api/call", guest((req, key) => calllink.write((who) => actorPool(pool, who), pool, key, req.body)));
 app.post("/api/screenings", ensureAuthenticated, screen((req, db) => screening.create(db, req.body || {}, emailOf(req))));
 app.put("/api/screenings/:id", ensureAuthenticated, screen((req, db) => screening.update(db, req.params.id, req.body || {})));

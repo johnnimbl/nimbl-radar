@@ -14,8 +14,9 @@ test("call link", { skip: !url }, async () => {
     await pool.query("update screenings set transcript = 'SECRET-words' where id = $1", [a.id]);
     const { hash } = await link.create(pool, a.id, "x"), key = hash.split(".")[1], gone = { status: 404 };
     const seen = await link.read(pool, hash);
-    assert.ok(!/SECRET|transcript"|talentId|leadId|company/.test(JSON.stringify(seen)));
+    assert.ok(!/SECRET|transcript"|talentId|leadId/.test(JSON.stringify(seen)));
     for (const bad of ["", "x", b.id + "." + key, a.id + "." + "A".repeat(43)]) await assert.rejects(link.read(pool, bad), gone);
+    await assert.rejects(link.jdOf(pool, hash), gone); // the job description has its own key, and it opens nothing else
     const q = seen.questions[0].id;
     await link.write(() => pool, pool, hash, { answers: { [q]: { note: "yes" }, nope: { note: "no" } }, status: "reviewed", brief: { summary: "changed" }, transcript: "changed" });
     const now = await screening.get(pool, a.id);
