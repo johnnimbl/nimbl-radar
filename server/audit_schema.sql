@@ -358,6 +358,8 @@ create table if not exists screening_links (
   opened_at timestamptz,
   finished_at timestamptz
 );
+alter table screening_links add column if not exists code_mark text;
+create unique index if not exists screening_links_code_idx on screening_links(code_mark);
 alter table screening_links enable row level security;
 
 -- Privacy: when the person was told Nimbl holds their details, how, and when to delete the record.

@@ -203,8 +203,8 @@ window.RadarScreening = function (ctx) {
     if (!sharing[s.id]) return "";
     var l = links[s.id], to = esc((s.interviewer || "").split(" ")[0]);
     return '<div class="ck-card ck-share"><div class="ck-h"><h3>' + (to ? "Send this sheet to " + to : "Send this sheet to someone") + '</h3><button type="button" class="btn-link" data-sc="share">Close</button></div>' +
-      (!l ? '<p class="ck-sub">Loading…</p>' : !l.hash ? '<p>They can read the preparation, fill in the answers and finish the notes, without signing in. They\'ll see the client\'s name, the job description and the LinkedIn link, but nothing else in Radar.</p><button type="button" class="btn btn-primary" data-sc="link-new">Make a private link</button>'
-        : '<div class="ck-link"><input type="text" readonly id="ck-link" aria-label="Private link" value="' + esc(window.location.origin + "/call#" + l.hash) + '"><button type="button" class="btn btn-primary" data-sc="link-copy">Copy link</button></div>' +
+      (!l ? '<p class="ck-sub">Loading…</p>' : !l.path ? '<p>They can read the preparation, fill in the answers and finish the notes, without signing in. They\'ll see the client\'s name, the job description and the LinkedIn link, but nothing else in Radar.</p><button type="button" class="btn btn-primary" data-sc="link-new">Make a private link</button>'
+        : '<div class="ck-link"><input type="text" readonly id="ck-link" aria-label="Private link" value="' + esc(window.location.origin + l.path) + '"><button type="button" class="btn btn-primary" data-sc="link-copy">Copy link</button></div>' +
           '<p class="ck-sub">Works until ' + ctx.fmtDate(l.until) + ', or until you save the call to their profile. ' + (l.finishedAt ? "<strong>They\'ve finished the notes.</strong>" : l.openedAt ? "It\'s been opened." : "Not opened yet.") + ' Anyone with the link can open it, so send it only to the person making the call.</p>' +
           '<button type="button" class="btn-link" data-sc="link-new">Make a new link</button> <button type="button" class="btn-link jd-del" data-sc="link-off">Turn it off</button>') + '</div>';
   }
@@ -419,7 +419,7 @@ window.RadarScreening = function (ctx) {
     else if (a === "depth") { s.depth = b.dataset.v; save(s.id, { depth: s.depth }, true); ctx.render(); }
     else if (a === "share") { sharing[s.id] = !sharing[s.id]; ctx.render(); if (sharing[s.id]) setLink(s, "GET"); }
     else if (a === "link-new") {
-      if (links[s.id] && links[s.id].hash && !window.confirm("Make a new link? The one you've already sent will stop working.")) return;
+      if (links[s.id] && links[s.id].path && !window.confirm("Make a new link? The one you've already sent will stop working.")) return;
       flush().then(function () { return setLink(s, "POST"); });
     }
     else if (a === "link-off") setLink(s, "DELETE").then(function (l) { if (l) ctx.toast("The link is off."); });

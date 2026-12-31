@@ -561,7 +561,7 @@ const guest = (fn) => async (req, res) => {
     res.status(err.status || 500).json({ error: err.status ? err.message : "That didn't save. Try again." });
   }
 };
-app.get("/call", (req, res) => { res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" }); res.sendFile(path.join(__dirname, "..", "public", "call.html")); });
+app.get(["/c", "/call"], (req, res) => { res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" }); res.sendFile(path.join(__dirname, "..", "public", "call.html")); });
 app.get("/api/call", guest((req, key) => calllink.read(pool, key)));
 app.get("/api/call/jd/:key", async (req, res) => {
   res.set({ "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" });

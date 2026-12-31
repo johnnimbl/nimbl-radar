@@ -1,5 +1,5 @@
 // A private link to ONE call sheet, for whoever is making the call but shouldn't see the rest of Radar.
-// The link is /call#<sheet id>.<key>. The part after # never reaches the server's address logs: the page
+// The link is /c#<ten-letter code> (the first ones were /call#<sheet id>.<key>, and still open). The part after # never reaches the server's address logs: the page
 // sends it in a header. The key is worked out from SESSION_SECRET and a random value kept per link, so the
 // database alone can't be used to open one. A new link, or turning it off, stops the old one straight away.
 // It shows the client and the Nimbl job description for this call, never the candidate's rate or files,
@@ -16,32 +16,43 @@ function keyFor(id, nonce, use) {
   if (!process.env.SESSION_SECRET && process.env.NODE_ENV === "production") throw fail(500, "Links are off until SESSION_SECRET is set on the server.");
   return crypto.createHmac("sha256", "radar-call-link:" + (process.env.SESSION_SECRET || "dev")).update(id + ":" + nonce + (use ? ":" + use : "")).digest("base64url");
 }
-const shape = (r) => (r ? { hash: r.screening_id + "." + keyFor(r.screening_id, r.nonce), until: day(r.expires_at), openedAt: r.opened_at ? r.opened_at.toISOString() : "", finishedAt: r.finished_at ? r.finished_at.toISOString() : "" } : { hash: "" });
+// The short code: ten letters and numbers, none that look alike (0/O, 1/l/I). Only a keyed fingerprint of it is stored.
+const ABC = "23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
+const codeFor = (id, nonce) => Array.from(Buffer.from(keyFor(id, nonce, "code"), "base64url").subarray(0, 10), (b) => ABC[b % ABC.length]).join("");
+const markOf = (code) => keyFor("code", code, "mark");
+const shape = (r) => (r ? { path: "/c#" + codeFor(r.screening_id, r.nonce), until: day(r.expires_at), openedAt: r.opened_at ? r.opened_at.toISOString() : "", finishedAt: r.finished_at ? r.finished_at.toISOString() : "" } : { path: "" });
 
 // For the team: the link as it stands, a new one, or none.
 async function current(pool, id) {
-  return shape((await pool.query("select * from screening_links where screening_id = $1 and expires_at > now()", [String(id)])).rows[0]);
+  const r = (await pool.query("select * from screening_links where screening_id = $1 and expires_at > now()", [String(id)])).rows[0];
+  // A link from before short codes gets one too. The long one already sent keeps working.
+  if (r && !r.code_mark) await pool.query("update screening_links set code_mark = $2 where screening_id = $1", [r.screening_id, markOf(codeFor(r.screening_id, r.nonce))]);
+  return shape(r);
 }
 async function create(pool, id, email) {
   const s = await screening.get(pool, id);
   if (s.status === "reviewed") throw fail(400, "This call sheet has been signed off. Reopen it first.");
   const call = s.callDate ? Date.parse(s.callDate + "T23:59:59Z") + DAYS_AFTER_CALL * DAY : 0;
   const until = new Date(Math.max(call, Date.now() + (s.callDate ? 2 : DAYS_NO_DATE) * DAY));
-  const r = await pool.query(`insert into screening_links (screening_id, nonce, expires_at, created_by) values ($1,$2,$3,$4)
-    on conflict (screening_id) do update set nonce = excluded.nonce, expires_at = excluded.expires_at, created_by = excluded.created_by, created_at = now(), opened_at = null, finished_at = null returning *`,
-    [s.id, crypto.randomBytes(24).toString("hex"), until, String(email || "").slice(0, 200)]);
+  const nonce = crypto.randomBytes(24).toString("hex");
+  const r = await pool.query(`insert into screening_links (screening_id, nonce, expires_at, created_by, code_mark) values ($1,$2,$3,$4,$5)
+    on conflict (screening_id) do update set nonce = excluded.nonce, code_mark = excluded.code_mark, expires_at = excluded.expires_at, created_by = excluded.created_by, created_at = now(), opened_at = null, finished_at = null returning *`,
+    [s.id, nonce, until, String(email || "").slice(0, 200), markOf(codeFor(s.id, nonce))]);
   return shape(r.rows[0]);
 }
 async function off(pool, id) {
   await pool.query("delete from screening_links where screening_id = $1", [String(id)]);
-  return { hash: "" };
+  return { path: "" };
 }
 
 // For the person with the link. Every wrong key gets the same answer, whatever was wrong with it.
 async function open(pool, given, use) {
-  const m = /^([a-zA-Z0-9_-]{4,80})\.([A-Za-z0-9_-]{43})$/.exec(String(given || ""));
-  const r = m && (await pool.query("select * from screening_links where screening_id = $1 and expires_at > now()", [m[1]])).rows[0];
-  if (!r || !crypto.timingSafeEqual(Buffer.from(keyFor(r.screening_id, r.nonce, use)), Buffer.from(m[2]))) throw fail(404, GONE);
+  given = String(given || "");
+  let r = null;
+  if (!use && /^[2-9a-zA-Z]{10}$/.test(given)) r = (await pool.query("select * from screening_links where code_mark = $1 and expires_at > now()", [markOf(given)])).rows[0];
+  const m = r ? null : /^([a-zA-Z0-9_-]{4,80})\.([A-Za-z0-9_-]{43})$/.exec(given);
+  if (m) r = (await pool.query("select * from screening_links where screening_id = $1 and expires_at > now()", [m[1]])).rows[0];
+  if (!r || (m && !crypto.timingSafeEqual(Buffer.from(keyFor(r.screening_id, r.nonce, use)), Buffer.from(m[2])))) throw fail(404, GONE);
   const s = await screening.get(pool, r.screening_id).catch(() => { throw fail(404, GONE); });
   if (s.status === "reviewed") throw fail(410, "This call has been signed off, so the sheet is closed. Thank you!");
   return { s, link: r };

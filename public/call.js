@@ -123,6 +123,7 @@
   window.addEventListener("beforeunload", function (e) { if (dirty() && !closed) e.preventDefault(); });
   window.addEventListener("hashchange", function () { window.location.reload(); });
 
+  key = key.trim();
   if (!key) return end("This link isn't complete", "Copy the whole link from the message and open it again.");
   call("GET").then(function (r) {
     s = r; depth = r.depth; document.title = "Call sheet: " + r.name;
