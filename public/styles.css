@@ -1488,6 +1488,8 @@ button.sum-fact{background:none;color:var(--ink);font:inherit;text-align:left;cu
 @media (max-width:560px){.ck-link{flex-direction:column;} .gc .ck-head{flex-direction:column;} .gc .ck-btns{justify-content:flex-start;}}
 .ck .ck-links{display:flex;gap:18px;flex-wrap:wrap;margin:0;font-weight:600;} .ck-links a{color:var(--teal);}
 /* Documents on a call sheet */
-.ck .ck-docs{list-style:none;margin:0 0 12px;padding:0;} .ck .ck-docs li{display:flex;flex-direction:column;gap:2px;margin:0;padding:12px 0;border-bottom:1px solid var(--hair);} .ck-docs a{color:var(--ink);font-weight:600;overflow-wrap:anywhere;} .ck-docs span{color:var(--ink-soft);font-size:.92rem;}
-.ck .ck-docs li:first-child{padding-top:2px;}
+.gc-bar{margin-bottom:18px;} .gc #sheet{display:contents;} .gc #docs[hidden]{display:none;} .gc #docs{margin-top:0;}
+.dv{scroll-margin-top:84px;} .dv-top{display:flex;justify-content:space-between;align-items:center;gap:10px 16px;flex-wrap:wrap;} .dv-top>div:first-child{flex:1 1 240px;min-width:0;} .dv-top strong{display:block;overflow-wrap:anywhere;line-height:1.35;} .dv-top span{color:var(--ink-soft);font-size:.92rem;} .dv-do{display:flex;gap:8px;flex-wrap:wrap;}
+.dv-pdf{display:block;width:100%;height:min(82vh,900px);min-height:420px;margin-top:14px;border:1px solid var(--edge);border-radius:8px;background:var(--surface-2);} .dv-img{display:block;max-width:100%;height:auto;margin:14px auto 0;border-radius:8px;}
+.dv-jump{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px;} .dv-jump .chip{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 @media (max-width:560px){.gc .ck-tabs{top:0;} .ck-tabs button{font-size:.84rem;padding:10px 4px;}}

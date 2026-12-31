@@ -57,8 +57,9 @@ window.RadarScreening = function (ctx) {
     if (fetching[id] || (quiet && unsaved)) return; fetching[id] = true;
     api("GET", "/api/screenings/" + encodeURIComponent(id)).then(function (s) {
       if (quiet && (unsaved || typing())) return;
-      var changed = JSON.stringify(s) !== JSON.stringify(sheets[id]); sheets[id] = s;
-      if (changed) ctx.render();
+      var was = JSON.stringify((sheets[id] || {}).files), changed = JSON.stringify(s) !== JSON.stringify(sheets[id]); sheets[id] = s;
+      // Someone typing answers elsewhere shouldn't reload the document being read here.
+      if (changed && !(quiet && tab[id] === "docs" && JSON.stringify(s.files) === was)) ctx.render();
     }).catch(function (e) { if (!quiet) { sheets[id] = { missing: e.message }; ctx.render(); } }).finally(function () { fetching[id] = false; });
   }
 
@@ -291,9 +292,8 @@ window.RadarScreening = function (ctx) {
 
   function renderDocs(s) {
     var files = s.files || [], some = files.some(function (f) { return !f.caller; });
-    return '<div class="ck-card"><div class="ck-h"><h3>' + esc(first(s)) + '\'s documents</h3><button type="button" class="btn-link" data-sc="candidate" data-id="' + esc(s.talentId) + '">Add or change on their profile</button></div>' +
-      (files.length ? '<ul class="ck-docs">' + files.map(function (f) { return '<li><a href="/api/talent-files/' + encodeURIComponent(f.id) + '" target="_blank" rel="noopener">' + esc(f.name) + '</a><span>' + esc(f.kind) + " · " + ctx.fmtDate(f.date) + (f.caller ? "" : " · only in Radar") + '</span></li>'; }).join("") + '</ul>' : '<p class="ck-sub">No documents yet.</p>') +
-      '<p class="ck-sub">Someone with the private link can open CVs, work samples and LinkedIn PDFs.' + (some ? ' The ones marked "only in Radar" stay hidden from them. To share one, change its type to "Work sample" on the profile.' : "") + '</p></div>';
+    return (files.length ? window.RadarDocs.render(files.map(function (f) { return { name: f.name, sub: f.kind + " · " + ctx.fmtDate(f.date) + (f.caller ? "" : " · only in Radar"), url: "/api/talent-files/" + encodeURIComponent(f.id) }; })) : '<div class="ck-card"><p class="ck-sub">No documents yet.</p></div>') +
+      '<p class="ck-sub">Someone with the private link can open CVs, work samples and LinkedIn PDFs.' + (some ? ' The ones marked "only in Radar" stay hidden from them. To share one, change its type to "Work sample" on the profile.' : "") + ' <button type="button" class="btn-link" data-sc="candidate" data-id="' + esc(s.talentId) + '">Add or change documents</button></p>';
   }
   // The open step survives a refresh in the middle of a call.
   function savedTab(id) { try { var v = window.sessionStorage.getItem("scr-tab-" + id); return /^(prep|call|after|docs)$/.test(v || "") ? v : ""; } catch (e) { return ""; } }

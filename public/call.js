@@ -2,7 +2,7 @@
 // Notes save as they're typed. If the connection drops they stay here and keep trying.
 (function () {
   "use strict";
-  var key = window.location.hash.slice(1), box = document.getElementById("sheet"), saved = document.getElementById("saved");
+  var key = window.location.hash.slice(1), box = document.getElementById("sheet"), saved = document.getElementById("saved"), paper = document.getElementById("docs");
   var s = null, tab = "prep", depth = "", pending = {}, timer = null, busy = false, closed = false;
   var DEPTH = { quick: ["Quick intro", "about 15 min"], standard: ["Screening", "about 30 min"], deep: ["In depth", "about 45 min"] };
   var CHOICES = {
@@ -23,7 +23,7 @@
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw Object.assign(new Error(j.error || "Something went wrong."), { status: r.status }); return j; }); });
   }
   function mark(t, bad) { saved.textContent = t; saved.className = bad ? "bad" : ""; }
-  function end(title, text) { closed = true; box.innerHTML = '<div class="gc-end"><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p></div>'; }
+  function end(title, text) { closed = true; paper.hidden = true; box.innerHTML = '<div class="gc-end"><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p></div>'; }
 
   /* ---- saving ---- */
   function dirty() { return Object.keys(pending).length > 0; }
@@ -87,9 +87,10 @@
       '<div class="ck-card"><h3>US hours</h3>' + seg("usHours") + area("Gaps", "gaps", 2) + area("Samples asked for", "samples", 2) + area("Next step", "nextStep", 2) + '</div>' +
       (s.finished ? '<div class="ck-done"><span>✓ Sent. You can still change your notes until they\'re signed off.</span></div>' : '<button type="button" class="btn btn-primary ck-next" data-finish>I\'ve finished: send my notes</button>');
   }
+  // The documents stay loaded behind the other steps, so going back to one finds the same page of it.
   function docs() {
-    return '<div class="ck-card"><h3>Documents from ' + esc(first()) + '</h3>' + (s.files.length ? '<ul class="ck-docs">' + s.files.map(function (f) {
-      return '<li><a href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer">' + esc(f.name) + '</a><span>' + esc(f.kind) + '</span></li>'; }).join("") + '</ul><p class="ck-sub">They open in a new tab, so your notes stay where they are. Please don\'t pass them on.</p>' : '<p class="ck-sub">Nothing yet.</p>') + '</div>';
+    if (!paper.innerHTML) paper.innerHTML = s.files.length ? window.RadarDocs.render(s.files.map(function (f) { return { name: f.name, sub: f.kind, url: f.url }; })) + '<p class="ck-sub">Please don\'t pass these on.</p>' : '<div class="ck-card"><p class="ck-sub">No documents from ' + esc(first()) + ' yet.</p></div>';
+    return "";
   }
   function when() {
     if (!s.callDate) return "";
@@ -97,6 +98,7 @@
     return new Date(+d[0], d[1] - 1, +d[2]).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) + (s.callTime ? ", " + s.callTime + (/[a-z]/i.test(s.callTime) ? "" : " Spain time") : "");
   }
   function draw() {
+    paper.hidden = tab !== "docs";
     box.innerHTML = '<header class="ck-head"><div><h2>' + esc(s.name) + '</h2><p>' + esc(s.roleTitle) + (s.company ? " · " + esc(s.company) : "") + (when() ? "<br>" + esc(when()) : "") + (s.headline ? "<br>" + esc(s.headline) + (s.location ? ", " + esc(s.location) : "") : "") + '</p></div><div class="ck-btns">' +
       (s.meetLink ? '<a class="btn btn-primary" href="' + esc(s.meetLink) + '" target="_blank" rel="noopener noreferrer">Join the call</a>' : "") + (s.jd ? '<a class="btn" href="' + esc(s.jd) + '" target="_blank" rel="noopener noreferrer">Job description</a>' : "") + (s.linkedin ? '<a class="btn" href="' + esc(s.linkedin) + '" target="_blank" rel="noopener noreferrer">LinkedIn</a>' : "") + '</div></header>' +
       '<div class="ck-tabs" role="tablist">' + [["prep", "1. Prepare"], ["call", "2. Call"], ["after", "3. Notes"], ["docs", "Documents"]].map(function (x) { return '<button type="button" role="tab" aria-selected="' + (tab === x[0]) + '" data-tab="' + x[0] + '">' + x[1] + '</button>'; }).join("") + '</div>' + (tab === "prep" ? prep() : tab === "call" ? callTab() : tab === "docs" ? docs() : after());

@@ -572,7 +572,7 @@ const guestFile = (send) => async (req, res) => {
   }
 };
 app.get("/api/call/jd/:key", guestFile(async (req, res) => sendJdPdf(req, res, await calllink.jdOf(pool, req.params.key))));
-app.get("/api/call/file/:id/:key", guestFile(async (req, res) => sendTalentFile(res, await calllink.fileOf(pool, req.params.id, req.params.key))));
+app.get("/api/call/file/:id/:key", guestFile(async (req, res) => sendTalentFile(req, res, await calllink.fileOf(pool, req.params.id, req.params.key))));
 app.put("/api/call", guest((req, key) => calllink.write((who) => actorPool(pool, who), pool, key, req.body)));
 app.post("/api/screenings", ensureAuthenticated, screen((req, db) => screening.create(db, req.body || {}, emailOf(req))));
 app.put("/api/screenings/:id", ensureAuthenticated, screen((req, db) => screening.update(db, req.params.id, req.body || {})));
@@ -758,21 +758,24 @@ app.post(
     } catch (err) { console.error(err); res.status(500).json({ error: "Couldn't read that file." }); }
   }
 );
-async function sendTalentFile(res, id) {
+// ?download saves it. Otherwise PDFs and pictures open, and Radar's own pages (nobody else's) may show them inside a call sheet.
+async function sendTalentFile(req, res, id) {
   try {
     const f = await talent.getTalentFile(pool, id);
     if (!f) return res.status(404).send("File not found.");
     res.set({
       "Content-Type": f.contentType,
       "Content-Length": String(f.data.length),
-      "Content-Disposition": (f.inline ? "inline" : "attachment") + "; filename*=UTF-8''" + encodeURIComponent(f.name),
+      "Content-Disposition": (f.inline && !("download" in req.query) ? "inline" : "attachment") + "; filename*=UTF-8''" + encodeURIComponent(f.name),
       "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Content-Security-Policy": "frame-ancestors 'self'",
       "Cache-Control": "private, no-store",
     });
     res.end(f.data);
   } catch (err) { console.error(err); res.status(500).send("Failed to load the file."); }
 }
-app.get("/api/talent-files/:id", ensureAuthenticated, (req, res) => sendTalentFile(res, req.params.id));
+app.get("/api/talent-files/:id", ensureAuthenticated, (req, res) => sendTalentFile(req, res, req.params.id));
 app.put("/api/talent-files/:id", ensureAuthenticated, async (req, res) => {
   try { res.json(await talent.getTalent(pool, await extCandidate.setFileKind(actorPool(pool, emailOf(req)), req.params.id, (req.body || {}).kind))); }
   catch (err) { if (!err.status) console.error(err); res.status(err.status || 500).json({ error: err.status ? err.message : "Couldn't change that." }); }
